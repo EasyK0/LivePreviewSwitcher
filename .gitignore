@@ -1,0 +1,13 @@
+# built programs and logs
+*.exe
+*.log
+dist/
+# live user config (the program rewrites it)
+EVE-X-Preview.json
+*.json.backup*
+__pycache__/
+# raw test output
+tests/results/
+# local output of the test tools
+tools/val_*.txt
+tools/loadgen_*.txt
