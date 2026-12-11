@@ -8,6 +8,16 @@ An extended build of **[EVE-X-Preview](https://github.com/g0nzo83/EVE-X-Preview)
 
 Based on EVE-X-Preview v1.0.4 by **g0nzo83**, MIT-licensed. All credit for the original program goes to its author.
 
+## Screenshots
+
+Screenshots use made-up demo windows, not real game clients.
+
+![Switching between clients](docs/demo.gif)
+
+| Thumbnails | Switching | Settings |
+| --- | --- | --- |
+| ![Thumbnails over the desktop](docs/thumbnails.png) | ![Active-client border moved to another client](docs/switching.png) | ![Settings window](docs/settings.png) |
+
 ## What's added
 
 | Variant | Additions |
