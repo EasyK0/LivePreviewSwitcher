@@ -4,6 +4,8 @@ All notable changes to LivePreviewSwitcher. Adding a new version at the top publ
 
 ## [Unreleased]
 
+- README screenshots and a short GIF on demo windows.
+
 ## [1.4.0] - 2026-12-09
 
 - `CONTRIBUTING.md`: new changes go to the Test variant (`build/diag_patches.py`) first, checks to run before a pull request, fair-play rule and what is never committed. README: "Contributing" section linking it and `SECURITY.md`.
