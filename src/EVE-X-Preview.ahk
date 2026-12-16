@@ -1,5 +1,6 @@
 ; <COMPILER: v1.1.37.01>
 #Requires AutoHotkey v2.0
+SetWorkingDir A_ScriptDir  ; settings file next to the program, whatever the shortcut's "Start in"
 default_JSON := "
 (
 {
@@ -294,7 +295,9 @@ if (nl := InStr(txt, "`n", , -1)) {
 chunk := SubStr(txt, 1, nl)
 c.pos += nl * 2
 p := 1
-while (p := RegExMatch(chunk, "Channel changed to Local\s*:\s*([^\r\n*]+)", &m, p)) {
+; only the game's own line (a pilot typing the text in chat gets "Name > ..." first);
+; any client language: "EVE System > <text with Local/Lokal/Локал> : <system>"
+while (p := RegExMatch(chunk, "im)^[^\[\r\n]*\[ [\d.: ]+ \] EVE System > [^\r\n]*(?:local|lokal|Локал)[^\r\n]* : ([^\r\n*]+)", &m, p)) {
 c.system := Trim(m[1])
 p += m.Len
 }
@@ -1286,8 +1289,7 @@ CleanTitle(title) {
 Return RegExReplace(title, "^(?i)eve(?:\s*-\s*)?\b", "")
 }
 SaveJsonToFile() {
-FileDelete("EVE-X-Preview.json")
-FileAppend(JSON.Dump(This._JSON, , "    "), "EVE-X-Preview.json")
+SaveSettingsJson(JSON.Dump(This._JSON, , "    "))
 }
 }
 Class ThumbWindow extends Propertys {
@@ -2253,8 +2255,7 @@ else if Result = "No"
 This._JSON["_Profiles"][Obj.value] := This.default_JSON["_Profiles"]["Default"]
 else
 Return 0
-FileDelete("EVE-X-Preview.json")
-FileAppend(JSON.Dump(This._JSON, , "    "), "EVE-X-Preview.json")
+SaveSettingsJson(JSON.Dump(This._JSON, , "    "))
 This.SelectProfile_DDL.Delete()
 This.SelectProfile_DDL.Add(This.Profiles_to_Array())
 ControlChooseString(Obj.value, This.SelectProfile_DDL, "EVE-X-Preview - Settings")
@@ -3051,6 +3052,18 @@ if !(A_IsCompiled)
 TraySetIcon("icon.ico",,true)
 OnError(Error_Handler)
 Call := Main_Class()
+; Writes the settings to a .tmp file and then moves it over the real one, so a crash
+; or power cut while saving never leaves a half-written file. The previous file is
+; kept as EVE-X-Preview.json.bak.
+SaveSettingsJson(text, backup := true) {
+tmp := "EVE-X-Preview.json.tmp"
+if FileExist(tmp)
+FileDelete(tmp)
+FileAppend(text, tmp)
+if (backup && FileExist("EVE-X-Preview.json"))
+FileCopy("EVE-X-Preview.json", "EVE-X-Preview.json.bak", 1)
+FileMove(tmp, "EVE-X-Preview.json", 1)
+}
 Load_JSON() {
 DJSON := JSON.Load(default_JSON)
 if !(FileExist("EVE-X-Preview.json")) {
@@ -3067,15 +3080,13 @@ _JSON := JsonMergeNoOverwrite(
 DJSON,
 JSON.Load(FileRead("EVE-X-Preview.json"))
 )
-FileDelete("EVE-X-Preview.json")
-FileAppend(JSON.Dump(_JSON,,"    " ), "EVE-X-Preview.json")
+SaveSettingsJson(JSON.Dump(_JSON,,"    " ))
 }
 catch as e  {
 value := MsgBox("The settings file is corrupted. Do you want to create a new one?",,"OKCancel")
 if (value = "Cancel")
 ExitApp()
-FileDelete("EVE-X-Preview.json")
-FileAppend(JSON.Dump(DJSON,, "    "), "EVE-X-Preview.json")
+SaveSettingsJson(JSON.Dump(DJSON,, "    "), false)
 _JSON :=  JSON.Load(FileRead("EVE-X-Preview.json"))
 }
 }
