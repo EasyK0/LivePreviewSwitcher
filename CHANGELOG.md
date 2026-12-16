@@ -4,6 +4,11 @@ All notable changes to LivePreviewSwitcher. Adding a new version at the top publ
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-16
+
+- Settings are saved safely: written to `EVE-X-Preview.json.tmp` first and then moved over the real file, with the previous file kept as `EVE-X-Preview.json.bak`. A crash or power cut while saving no longer leaves a broken settings file and lost profiles. When the file is broken anyway, the last good copy stays in the `.bak` file.
+- The program always uses the settings file next to the exe (`SetWorkingDir A_ScriptDir`), also when a shortcut has another "Start in" folder.
+- System names under the thumbnails: only the game's own `EVE System >` line counts, so a pilot typing "Channel changed to Local : X" in Local can no longer change the shown system. Clients in Polish or Russian are read too (any line with Local, Lokal or Локал).
 - README screenshots and a short GIF on demo windows.
 
 ## [1.4.0] - 2026-12-09
