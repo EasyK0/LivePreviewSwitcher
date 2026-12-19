@@ -4,6 +4,10 @@ All notable changes to LivePreviewSwitcher. Adding a new version at the top publ
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-19
+
+- Every release now has the High, Systems and Ultimate exes attached, built by the Release workflow from the official EVE-X-Preview 1.0.4 exe (checked by its SHA-256) and the scripts in `src/`. README: "Download" section.
+
 ## [1.5.0] - 2026-12-16
 
 - Settings are saved safely: written to `EVE-X-Preview.json.tmp` first and then moved over the real file, with the previous file kept as `EVE-X-Preview.json.bak`. A crash or power cut while saving no longer leaves a broken settings file and lost profiles. When the file is broken anyway, the last good copy stays in the `.bak` file.
