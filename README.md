@@ -8,6 +8,10 @@ An extended build of **[EVE-X-Preview](https://github.com/g0nzo83/EVE-X-Preview)
 
 Based on EVE-X-Preview v1.0.4 by **g0nzo83**, MIT-licensed. All credit for the original program goes to its author.
 
+## Download
+
+Get `EVE-X-Preview-Ultimate.exe` (or High / Systems, see the table below) from the [latest release](https://github.com/EasyK0/LivePreviewSwitcher/releases/latest) and run it; no install is needed. The settings file is created next to the exe. The exes are not code-signed, so Windows SmartScreen may warn the first time: choose "More info", then "Run anyway".
+
 ## Screenshots
 
 Screenshots use made-up demo windows, not real game clients.
