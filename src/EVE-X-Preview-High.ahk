@@ -2674,6 +2674,9 @@ catch as e  {
 value := MsgBox("The settings file is corrupted. Do you want to create a new one?",,"OKCancel")
 if (value = "Cancel")
 ExitApp()
+; Later saves replace the .bak file, so the last good copy gets a name of its own.
+if FileExist("EVE-X-Preview.json.bak")
+FileMove("EVE-X-Preview.json.bak", "EVE-X-Preview.json." A_Now ".bak")
 SaveSettingsJson(JSON.Dump(DJSON,, "    "), false)
 _JSON :=  JSON.Load(FileRead("EVE-X-Preview.json"))
 }
