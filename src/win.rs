@@ -61,21 +61,21 @@ pub fn cursor() -> (i32, i32) {
     unsafe { GetCursorPos(&mut p) };
     (p.x, p.y)
 }
-/// Does the window belong to the game (exefile.exe)?
-pub fn is_game(h: HWND) -> bool {
+/// Does the window belong to the game (exefile.exe)? None = Windows did not tell.
+pub fn is_game(h: HWND) -> Option<bool> {
     // SAFETY: the process handle is closed, the buffer is as long as stated
     unsafe {
         let mut pid = 0;
         GetWindowThreadProcessId(h, &mut pid);
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if p.is_null() {
-            return false;
+            return None;
         }
         let mut buf = [0u16; 1024];
         let mut n = buf.len() as u32;
         let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut n) != 0;
         CloseHandle(p);
-        ok && String::from_utf16_lossy(&buf[..n as usize]).to_lowercase().ends_with("\\exefile.exe")
+        ok.then(|| String::from_utf16_lossy(&buf[..n as usize]).to_lowercase().ends_with("\\exefile.exe"))
     }
 }
 /// `sub` in the EVE logs folder, in Documents or, when that was moved, in the user folder.

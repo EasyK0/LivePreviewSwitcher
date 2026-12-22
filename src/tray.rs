@@ -140,7 +140,10 @@ pub fn menu() {
         TRACK => _ = app::with(|a| a.toggle_tracking()),
         SAVE_CLIENTS => _ = app::with(|a| a.save_client_positions()),
         SAVE_THUMBS => _ = app::with(|a| a.save_thumb_positions()),
-        RELOAD => _ = app::with(|a| a.rebuild()),
+        RELOAD => {
+            gui::close();
+            app::with(|a| a.reload());
+        }
         // SAFETY: our own window
         EXIT => _ = unsafe { DestroyWindow(main) },
         id if id >= PROFILE => {

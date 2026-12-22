@@ -1,7 +1,7 @@
 name: Release
 
 # Publishes a GitHub release (and its tag) for the newest version in CHANGELOG.md,
-# with the High, Systems and Ultimate exes attached.
+# with the High, Systems and Ultimate exes attached. A version that is already released is left alone.
 on:
   push:
     branches: [main]
@@ -13,47 +13,35 @@ permissions:
 
 jobs:
   release:
-    # build.py writes exe resources through the Windows API.
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
-      # The official EVE-X-Preview 1.0.4 exe, the base of every variant (see README, Building).
-      BASE_URL: https://github.com/g0nzo83/EVE-X-Preview/releases/download/v1.0.4/EVE-X-Preview.exe
-      BASE_SHA256: 10E04F3620F7AD3EFD8A21C930E9AE97E7A15FC31D21170C74836DE48A174CB8
     steps:
       - uses: actions/checkout@v4
 
-      - name: Create release for the newest changelog version
-        id: release
+      - name: Find the newest changelog version
+        id: version
         shell: bash
         run: |
           ver=$(grep -m1 -oP '^## \[\K[0-9][^\]]*' CHANGELOG.md || true)
           if [ -z "$ver" ]; then echo "No version in CHANGELOG.md"; exit 0; fi
-          tag="v$ver"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag already released"; exit 0; fi
+          if gh release view "v$ver" >/dev/null 2>&1; then echo "v$ver already released"; exit 0; fi
+          grep -qx "version = \"$ver\"" Cargo.toml || { echo "Cargo.toml has another version than CHANGELOG.md ($ver)"; exit 1; }
           awk -v v="$ver" '/^## /{ if (f) exit; if (index($0, "[" v "]")) { f=1; next } } f' CHANGELOG.md > notes.md
-          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes-file notes.md
+          echo "tag=v$ver" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-python@v5
-        if: steps.release.outputs.tag
-        with:
-          python-version: "3.12"
-
-      - name: Build the exes
-        if: steps.release.outputs.tag
+      - name: Test and build the exes
+        if: steps.version.outputs.tag
         shell: pwsh
         run: |
-          python -m pip install --disable-pip-version-check pefile==2024.8.26 pillow==13.0.0
-          $base = New-Item -ItemType Directory "$env:RUNNER_TEMP\base"
-          Invoke-WebRequest $env:BASE_URL -OutFile "$base\EVE-X-Preview.exe"
-          $got = (Get-FileHash "$base\EVE-X-Preview.exe" -Algorithm SHA256).Hash
-          if ($got -ne $env:BASE_SHA256) { Write-Host "Base exe SHA-256 is $got, expected $env:BASE_SHA256"; exit 1 }
-          python build\build.py High Systems Ultimate --no-install --target $base
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo test --locked
+          if ($LASTEXITCODE) { exit 1 }
+          .\build.ps1
 
-      - name: Attach the exes to the release
-        if: steps.release.outputs.tag
+      - name: Publish the release
+        if: steps.version.outputs.tag
         shell: bash
-        run: gh release upload "${{ steps.release.outputs.tag }}" dist/EVE-X-Preview-High.exe dist/EVE-X-Preview-Systems.exe dist/EVE-X-Preview-Ultimate.exe --clobber
+        run: gh release create "${{ steps.version.outputs.tag }}" --target "$GITHUB_SHA" --title "${{ steps.version.outputs.tag }}" --notes-file notes.md dist/EVE-X-Preview-High.exe dist/EVE-X-Preview-Systems.exe dist/EVE-X-Preview-Ultimate.exe

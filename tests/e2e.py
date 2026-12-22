@@ -1,6 +1,6 @@
 """End-to-end test: starts the program with made-up game windows and uses it like a player would.
 
-  cargo build && cargo build --example fake_client && python tests/e2e.py [exe] [-k part_of_a_test_name]
+  cargo build && cargo build --example fake_client && python tests/e2e.py [exe] [-k part_of_a_test_name] [-from test_name]
 
 Takes over the screen, mouse and keyboard for about a minute. Close the game first.
 Keys are only sent while a made-up window is active, so nothing is typed into other programs.
@@ -361,6 +361,30 @@ def t_import_old_settings(w):
 def t_broken_file(w):
     open(w.json, 'w').write('{"_Profiles": {'); w.start(keep=True, wait=False); w.answer(2); assert w.app.wait(2) == 0 and open(w.json).read() == '{"_Profiles": {', 'Cancel must keep the file'
     w.start(keep=True, wait=False); w.answer(1); until(lambda: w.main() and len(w.thumbs()) == 4, 'started'); assert 'Default' in w.saved()['_Profiles']
+    kept = [f for f in os.listdir(w.dir) if f.endswith('.broken')]; assert len(kept) == 1 and open(os.path.join(w.dir, kept[0])).read() == '{"_Profiles": {', kept
+
+def t_reload_reads_the_file(w):
+    w.start(None); s = base()
+    with open(w.json, 'w', encoding='utf-8') as f: json.dump(s, f)
+    w.menu('Reload'); until(lambda: NAMES[1] in w.thumbs() and rect(w.thumbs()[NAMES[1]])[:2] == (320, 20), 'new positions'); w.focus(w.clients[NAMES[0]]); w.tap('f14'); w.active(NAMES[1])
+    w.menu('Save Thumbnail Positions'); time.sleep(0.4); assert w.saved() == s
+
+def t_file_in_use(w):
+    """Another program has the settings file open for a moment."""
+    w.start(base()); f = open(w.json); w.menu('Restore Client Positions'); time.sleep(0.8); f.close(); assert int(w.profile()['Client Settings']['TrackClientPossitions']) == 0
+    until(lambda: w.profile()['Client Settings']['TrackClientPossitions'] == 1, 'saved later'); f = open(w.json); w.menu('Restore Client Positions'); time.sleep(0.3)
+    u.PostMessageW(w.main(), 0x10, 0, 0); time.sleep(0.25); f.close(); w.app.wait(2); assert w.profile()['Client Settings']['TrackClientPossitions'] == 0, 'saved at exit'
+
+def t_no_pull_back(w):
+    """Right after a switch the player goes to a third client by hand: it must stay there."""
+    w.start(base()); w.focus(w.clients[NAMES[0]])
+    for back in (NAMES[2], NAMES[0]):
+        w.tap('f14'); w.active(NAMES[1]); time.sleep(0.09); u.keybd_event(0xE7, 0, 0, 0); u.keybd_event(0xE7, 0, 2, 0); u.SetForegroundWindow(w.clients[back])
+        until(lambda: fg() == w.clients[back], 'third client'); stays(lambda: fg() == w.clients[back], 'pulled back', 0.6)
+
+def t_gui_enter_and_esc(w):
+    w.start(base()); g_ = w.settings(); u.SetForegroundWindow(g_); f = u.GetDlgItem(g_, 101); x, y, ww, h = rect(f); u.SetWindowPos(g_, -1, 0, 0, 0, 0, 0x13); move(x + ww // 2, y + h // 2); mouse(2); mouse(4); until(lambda: fg() == g_, 'settings active')
+    for vk in (0x0D, 0x1B): u.keybd_event(vk, 0, 0, 0); u.keybd_event(vk, 0, 2, 0); time.sleep(0.1); assert visible(f) and not wins('#32770', w.app.pid)
 
 def t_bad_hotkey_warning(w):
     s = base(); s['_Profiles']['T']['Hotkeys'][0] = {NAMES[0]: 'nonsense'}; w.start(s); said = w.answer(1) if u.GetDlgItem(next(iter(wins('#32770', w.app.pid)), 0) or 0, 1) else w.answer(2); assert 'nonsense' in said and NAMES[0] in said, said
@@ -373,7 +397,7 @@ def t_gui_global(w):
     u.PostMessageW(g_, 0x10, 0, 0); until(lambda: not u.IsWindow(g_), 'closed'); time.sleep(0.2); w.focus(w.clients[NAMES[0]]); w.tap('f21'); time.sleep(0.1); w.tap('f14'); stays(lambda: fg() == w.clients[NAMES[0]], 'suspended by the new hotkey')
 
 def t_gui_profiles(w):
-    w.start(None); g_ = w.settings(); w.push(g_, 2, wait=False); assert 'create a profile' in w.answer(2)
+    w.start(None); g_ = w.settings(); w.push(g_, 4, wait=False); assert 'create a profile' in w.answer(2)
     assert not u.IsWindowEnabled(u.GetDlgItem(g_, 301))
     w.push(g_, 203, wait=False); w.answer(1, '  '); assert list(w.saved()['_Profiles']) == ['Default']
     w.push(g_, 203, wait=False); w.answer(2, 'cancelled'); w.push(g_, 203, wait=False); w.answer(1, 'One'); until(lambda: 'One' in w.saved()['_Profiles'], 'created'); assert u.IsWindowEnabled(u.GetDlgItem(g_, 301))
@@ -385,7 +409,7 @@ def t_gui_profiles(w):
     w.push(g_, 202, wait=False); assert 'cannot delete' in w.answer(2); w.choose(g_, 201, 'Copy'); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'Copy', 'chosen'); assert u.SendMessageW(u.GetDlgItem(g_, 301), 0xF0, 0, 0) == 1
 
 def t_gui_hotkeys_and_groups(w):
-    w.start(base()); g_ = w.settings(); w.push(g_, 2); w.choose(g_, 204, 'Hotkeys'); assert ctext(u.GetDlgItem(g_, 601)) == '\n'.join(NAMES)
+    w.start(base()); g_ = w.settings(); w.push(g_, 4); w.choose(g_, 204, 'Hotkeys'); assert ctext(u.GetDlgItem(g_, 601)) == '\n'.join(NAMES)
     w.type(g_, 601, f'{NAMES[0]}\n\n{NAMES[2]}'); w.type(g_, 602, 'F16\nF17\nF18'); until(lambda: w.profile()['Hotkeys'] == [{NAMES[0]: 'F16'}, {NAMES[2]: 'F18'}], lambda: str(w.profile()['Hotkeys']))
     w.choose(g_, 204, 'Hotkey Groups'); assert not u.IsWindowEnabled(u.GetDlgItem(g_, 504)); w.push(g_, 503, wait=False); w.answer(1, 'New one'); assert u.IsWindowEnabled(u.GetDlgItem(g_, 504))
     w.type(g_, 504, f'{NAMES[3]}\n{NAMES[1]}\n'); w.type(g_, 505, 'F19'); until(lambda: w.profile()['Hotkey Groups'].get('New one') == {'Characters': [NAMES[3], NAMES[1]], 'ForwardsHotkey': 'F19', 'BackwardsHotkey': ''}, 'saved')
@@ -394,13 +418,13 @@ def t_gui_hotkeys_and_groups(w):
     for k, n in (('f19', 3), ('f19', 1), ('f18', 2), ('f16', 0)): w.tap(k); w.active(NAMES[n])
 
 def t_gui_colors(w):
-    w.start(base()); g_ = w.settings(); w.push(g_, 2); w.choose(g_, 204, 'Custom Colors'); w.push(g_, 401); w.type(g_, 402, f'1: {NAMES[0]}\n2: {NAMES[1]}\nEVE - {NAMES[2]}')
+    w.start(base()); g_ = w.settings(); w.push(g_, 4); w.choose(g_, 204, 'Custom Colors'); w.push(g_, 401); w.type(g_, 402, f'1: {NAMES[0]}\n2: {NAMES[1]}\nEVE - {NAMES[2]}')
     assert ctext(u.GetDlgItem(g_, 402)) == f'1: {NAMES[0]}\n2: {NAMES[1]}\n3: {NAMES[2]}', ctext(u.GetDlgItem(g_, 402))
     w.type(g_, 403, '#FF0000\n0x00FF00\n0, 0, 255'); w.type(g_, 405, '1: 111111\n'); c = until(lambda: (c := w.profile()['Custom Colors'])['cColors']['IABordercolor'] == ['111111', ''] and c, lambda: str(w.profile()['Custom Colors']))
     assert c['cColorActive'] == 1 and c['cColors']['CharNames'] == NAMES[:3] and [x.lower() for x in c['cColors']['Bordercolor']] == ['ff0000', '00ff00', '0000ff'], c
 
 def t_gui_thumbnails(w):
-    w.start(base()); g_ = w.settings(); w.push(g_, 2); w.choose(g_, 204, 'Thumbnail Settings'); assert not u.IsWindowEnabled(u.GetDlgItem(g_, 713)); w.push(g_, 712); assert u.IsWindowEnabled(u.GetDlgItem(g_, 713))
+    w.start(base()); g_ = w.settings(); w.push(g_, 4); w.choose(g_, 204, 'Thumbnail Settings'); assert not u.IsWindowEnabled(u.GetDlgItem(g_, 713)); w.push(g_, 712); assert u.IsWindowEnabled(u.GetDlgItem(g_, 713))
     for i, v in ((713, '7'), (714, 'red'), (707, '1,2,3'), (708, '9'), (703, '20'), (705, '3'), (711, '50')): w.type(g_, i, v)
     t = until(lambda: str((t := w.profile()['Thumbnail Settings'])['ThumbnailOpacity']) == '50' and t, 'saved'); assert t['ClientHighligtColor'] == '010203' and str(t['InactiveClientBorderthickness']) == '7' and t['ShowAllColoredBorders'] == 1
     w.choose(g_, 204, 'Thumbnail Visibility'); lv = u.GetDlgItem(g_, 801); assert u.SendMessageW(lv, 0x1004, 0, 0) == 4
@@ -412,12 +436,12 @@ def t_garbage_settings(w):
     for k in t: t[k] = {'a': 1} if k.startswith('Show') else 'garbage'
     s['global_Settings'].update(ThumbnailMinimumSize=5, ThumbnailStartLocation=[], ThumbnailSnap_Distance=-99999999999, Minimize_Delay='x', ThumbnailBackgroundColor=None)
     s['_Profiles']['T'].update({'Hotkeys': {NAMES[0]: 'F13'}, 'Hotkey Groups': [1], 'Custom Colors': 'x', 'Thumbnail Positions': {NAMES[0]: {'x': 'a'}}, 'Client Possitions': 3, 'Thumbnail Visibility': []})
-    w.start(s); w.answer(2) if not u.GetDlgItem(next(iter(wins('#32770', w.app.pid)), 0) or 0, 1) else w.answer(1); g_ = w.settings(); w.push(g_, 2); assert w.app.poll() is None
+    w.start(s); w.answer(2) if not u.GetDlgItem(next(iter(wins('#32770', w.app.pid)), 0) or 0, 1) else w.answer(1); g_ = w.settings(); w.push(g_, 4); assert w.app.poll() is None
 
 def white(w, name, part):
     """White text pixels in the lower, middle or upper third of a thumbnail."""
     x, y, ww, h = rect(w.thumbs()[name]); dc = u.GetDC(None); top = y + h * part // 3
-    n = sum(g.GetPixel(W.HDC(dc), i, j) == 0xFFFFFF for i in range(x + 10, x + ww - 10, 3) for j in range(top + 8, top + h // 3 - 8, 6)); u.ReleaseDC(None, W.HDC(dc)); return n
+    n = sum(g.GetPixel(W.HDC(dc), i, j) == 0xFFFFFF for i in range(x + 10, x + ww - 10, 5) for j in range(top + 12, top + h // 3 - 8, 9)); u.ReleaseDC(None, W.HDC(dc)); return n
 def t_system_and_dps(w):
     now = time.gmtime(); stamp = time.strftime('%Y%m%d_%H%M%S', now); log = lambda: time.strftime('%Y.%m.%d %H:%M:%S', time.gmtime())
     chat = os.path.join(w.logs, 'Chatlogs', f'Local_{stamp}_1.txt'); game = os.path.join(w.logs, 'Gamelogs', f'{stamp}_1.txt'); n = NAMES[1]
@@ -434,11 +458,11 @@ def t_moved_client_and_resize(w):
     u.SetWindowPos(h, None, 300, 360, 800, 450, 0x14)
 
 def main():
-    args = sys.argv[1:]; pick = args.pop(args.index('-k') + 1) if '-k' in args else ''; args = [a for a in args if a != '-k']
+    args = sys.argv[1:]; opt = lambda o: args.pop(args.index(o) + 1) if o in args else ''; pick, first = opt('-k'), opt('-from'); args = [a for a in args if a not in ('-k', '-from')]
     exe = args[0] if args else os.path.join(ROOT, 'target', 'debug', 'EVE-X-Preview.exe'); fake = os.path.join(ROOT, 'target', 'debug', 'examples', 'fake_client.exe')
     busy = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True).stdout.lower()
     if '"exefile.exe"' in busy or '"eve-x' in busy: sys.exit('Close the game and EVE-X-Preview first.')
-    tests = [(n, f) for n, f in globals().items() if n.startswith('t_') and pick in n]; failed = []
+    tests = [(n, f) for n, f in globals().items() if n.startswith('t_') and pick in n]; failed = []; tests = tests[[n for n, _ in tests].index(first) if first else 0:]
     for n, f in tests:
         w = World(exe, fake); t0 = time.perf_counter()
         try:

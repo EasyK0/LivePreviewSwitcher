@@ -86,6 +86,7 @@ pub struct App {
     drag: Option<Drag>,
     warned: HashSet<String>,
     pub warnings: Vec<String>,
+    save_errors: u32,
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -114,6 +115,7 @@ pub fn init(main: HWND, settings: Settings) {
         drag: None,
         warned: HashSet::new(),
         warnings: vec![],
+        save_errors: 0,
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
     with(App::rebuild);
@@ -140,6 +142,7 @@ impl App {
         for c in std::mem::take(&mut self.clients) {
             destroy(&c);
         }
+        lock(&CLIENTS).clear();
         self.warned.clear();
         self.names.clear();
         self.active = null_mut();
@@ -163,10 +166,45 @@ impl App {
     }
     pub fn save(&mut self) {
         // SAFETY: timer on our own window
-        if unsafe { KillTimer(self.main, TIMER_SAVE) } != 0
-            && let Err(e) = self.settings.save()
-        {
-            self.warn(format!("The settings could not be saved: {e}\n\nMove the program to a folder you can write to."));
+        if unsafe { KillTimer(self.main, TIMER_SAVE) } == 0 {
+            return;
+        }
+        match self.settings.save() {
+            Ok(()) => self.save_errors = 0,
+            Err(e) => {
+                // often another program only has the file open for a moment
+                self.save_errors += 1;
+                self.timer(TIMER_SAVE, 1000);
+                diag::log(&format!("save failed: {e}"));
+                if self.save_errors == 3 {
+                    self.warnings.push(format!("The settings could not be saved: {e}\n\nMove the program to a folder you can write to."));
+                    post(APP_WARN, 0, 0);
+                }
+            }
+        }
+    }
+    /// Saves what is still waiting, before the settings in memory go away.
+    pub fn save_now(&mut self) {
+        for _ in 0..5 {
+            self.save();
+            if self.save_errors == 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    /// Reads the settings file again, so a file copied or edited by hand counts.
+    pub fn reload(&mut self) {
+        self.save_now();
+        match self.settings.reload() {
+            Ok(s) => {
+                self.settings = s;
+                self.rebuild();
+            }
+            Err(_) => {
+                self.rebuild();
+                self.warn("The settings file could not be read, the current settings stay in use.".into());
+            }
         }
     }
     fn update_hotkeys(&mut self) {
@@ -220,7 +258,14 @@ impl App {
             }
             seen.push(h);
             // SAFETY: state query
-            if unsafe { IsWindowVisible(h) } != 0 && *self.known.entry(h).or_insert_with(|| is_game(h)) {
+            if unsafe { IsWindowVisible(h) } == 0 {
+                continue;
+            }
+            let game = self.known.get(&h).copied().or_else(|| is_game(h));
+            if let Some(game) = game {
+                self.known.insert(h, game);
+            }
+            if game == Some(true) {
                 found.push(h);
             }
         }
@@ -501,6 +546,8 @@ impl App {
         // SAFETY: state queries
         let from = unsafe { GetForegroundWindow() };
         if from == eve && unsafe { IsIconic(eve) } == 0 {
+            // a switch to another client that is still on its way no longer counts
+            self.switch.take_if(|s| s.to != eve);
             if mask {
                 press_own_key();
             }
@@ -546,7 +593,7 @@ impl App {
                     done = false;
                     if IsIconic(s.to) != 0 {
                         ShowWindowAsync(s.to, if maximize { SW_SHOWMAXIMIZED } else { SW_RESTORE });
-                    } else if fg != s.to && !s.retried {
+                    } else if fg != s.to && !s.retried && (s.tries == 1 || !s.arrived) {
                         (s.retried, s.waiting, press) = (true, true, true);
                         diag::log("switch repeated");
                     }
@@ -580,7 +627,9 @@ impl App {
             return;
         }
         let Some(h) = list.get(i) else { return };
-        h.pending.store(false, Relaxed);
+        if !h.pending.swap(false, Relaxed) {
+            return; // meant for an older list at the same address
+        }
         let online = |name: &str| self.clients.iter().find(|c| !name.is_empty() && c.name == name).map(|c| c.eve);
         let to = match &h.action {
             Action::Suspend => {
@@ -592,7 +641,7 @@ impl App {
                 // a switch still on its way counts as done, so fast presses move on
                 // SAFETY: state query
                 let fg = unsafe { GetForegroundWindow() };
-                let now = self.switch.as_ref().filter(|s| !s.arrived && s.from == fg).map_or(fg, |s| s.to);
+                let now = self.switch.as_ref().filter(|s| !s.arrived && (s.from == fg || fg.is_null())).map_or(fg, |s| s.to);
                 let active = self.clients.iter().find(|c| c.eve == now).map_or("", |c| &c.name);
                 next_in_group(names, active, *step, |n| online(n).is_some()).and_then(online)
             }

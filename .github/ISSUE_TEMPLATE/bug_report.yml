@@ -10,14 +10,14 @@ body:
     id: variant
     attributes:
       label: Variant
-      options: [High, Systems, Ultimate, Test]
+      options: [High, Systems, Ultimate]
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: Release
-      placeholder: v1.4.0
+      placeholder: v2.0.0
     validations:
       required: true
   - type: input
@@ -36,6 +36,6 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: Diagnostic log lines (Test variant only)
+      label: Diagnostic log lines (start the program with --diag)
       description: A few relevant lines from `EVE-X-diag.log`, names replaced
       render: text

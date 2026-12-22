@@ -2,20 +2,14 @@
 
 Issues and pull requests are welcome. A few rules keep the stable builds stable.
 
-## New changes go to the Test variant first
-
-High, Systems and Ultimate are the variants people run every day. A new idea (switching, timing, log reading) is first added to the Test variant as a patch in `build/diag_patches.py`, on top of the Ultimate script. It moves to `src/EVE-X-Preview.ahk` only after it has been tried in real use and the switching test shows it is not slower. Bug fixes with a clear cause can go straight into `src/`.
-
-Every patch in `build/diag_patches.py` asserts that its target text appears exactly once, so keep the target text short and unique.
-
 ## Before opening a pull request
 
-- Syntax check every script you changed: `powershell -File tools\validate.ps1 <script>`.
-- If you touched the DPS counter, run `tests\dps\gamesim2.ahk` and compare with `tests/dps/fixtures/simgame5/result.txt`.
-- If you touched switching, run the switching test (see "Tests" in the README) and put the numbers in the pull request.
+- `cargo test` and `cargo clippy --all-targets -- -D warnings`, also with `--no-default-features` (High) and `--no-default-features --features systems` (Systems).
+- Run the end-to-end test (see "Tests" in the README). New behaviour gets a test there.
+- If you touched switching, run the switching test and put the numbers in the pull request.
 - Add a line under `## [Unreleased]` in `CHANGELOG.md`.
 
-GitHub Actions runs the syntax check and the DPS test on every pull request.
+Settings files of older versions must keep working: never rename or remove a key in `src/default.json`. The program uses the Windows API directly; please ask before adding a library.
 
 ## Keep it fair
 
