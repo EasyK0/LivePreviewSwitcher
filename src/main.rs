@@ -114,11 +114,16 @@ fn import_settings(dir: &std::path::Path) {
         Then choose the file EVE-X-Preview.json in the folder of the old program. It is copied, the old file stays as it is.\n\n\
         No = start with default settings.";
     while !to.exists() && win::message(null_mut(), text, MB_YESNO | MB_ICONQUESTION) == IDYES {
-        if let Some(from) = win::pick_settings_file()
-            && let Err(e) = std::fs::read(from).and_then(|b| std::fs::write(&to, b))
-        {
-            win::message(null_mut(), &format!("The settings could not be copied: {e}"), MB_ICONERROR);
-        }
+        let Some(from) = win::pick_settings_file() else { continue };
+        let error = match std::fs::read(from) {
+            Ok(b) if settings::parse(&b).is_none() => "This is not an EVE-X-Preview settings file, or it is damaged.".into(),
+            Ok(b) => match std::fs::write(&to, b) {
+                Ok(()) => return,
+                Err(e) => format!("The settings could not be copied: {e}"),
+            },
+            Err(e) => format!("The file could not be read: {e}"),
+        };
+        win::message(null_mut(), &error, MB_ICONERROR);
     }
 }
 fn load_settings(dir: &std::path::Path) -> Option<Settings> {
@@ -172,6 +177,8 @@ fn main() {
         TASKBAR_CREATED.store(RegisterWindowMessageW(windows_sys::w!("TaskbarCreated")), Relaxed);
         let main = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, windows_sys::w!("EVE-X-Preview"), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), null_mut(), null());
         MAIN.store(main as isize, Relaxed);
+        // also when the program runs as administrator
+        ChangeWindowMessageFilterEx(main, TASKBAR_CREATED.load(Relaxed), MSGFLT_ALLOW, null_mut());
         if !app::register_own_key(main) {
             win::message(null_mut(), "Another version of EVE-X-Preview is running. Close it first (right-click its tray icon, Exit).", MB_ICONWARNING);
             return;

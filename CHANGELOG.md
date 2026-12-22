@@ -4,6 +4,39 @@ All notable changes to LivePreviewSwitcher. Adding a new version at the top publ
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-22
+
+The whole program is rewritten in Rust. It looks and works like 1.5.2 and uses the same settings file.
+
+**Updating:** close the old program and put the new exe into its folder, or start the new exe anywhere, answer "Yes" to the question about older settings and choose your old `EVE-X-Preview.json`. Profiles, hotkeys, colours and positions are kept, also from the original EVE-X-Preview.
+
+New:
+
+- One small exe (about 750 KB instead of 1.5 MB) that no longer contains AutoHotkey. Less than half the memory, and the border of the active client appears a little sooner. Switching itself takes the same time as before.
+- On the first start in a folder without settings the program offers to take over the settings of an older version.
+- `--diag` writes a diagnostic log in every variant; it replaces the Test variant.
+
+Fixed:
+
+- Two profiles created one after the other from the default settings shared their settings until the next start.
+- A profile or group without a name could be created.
+- Lines in the "Inactive Border Color" list were numbered by the length of another list.
+- Changing the visibility of one character showed all hidden offline characters again.
+- An error appeared when a minimized client without a saved position was restored while "Restore Client Positions" was on.
+- A maximized client that was slow to come back from minimized could end up as a small window.
+- Saved client positions were off by the size of a taskbar at the top or left of the screen.
+- Suspending by hotkey and by the tray menu got out of step. Both now use one state, and the tray icon shows it. It stays on after "Reload" and profile changes.
+- A corrupted settings file is kept (`EVE-X-Preview.json.<date>.broken`) when a new one is created.
+- A save that fails because another program has the file open for a moment is repeated.
+- A held hotkey no longer types into the client it has just switched to.
+- Hotkeys no longer act while you type a name for a new profile or group.
+
+Changed:
+
+- Snapping picks the nearest corner, and a right click without moving no longer moves the thumbnail.
+- An invalid hotkey or colour gives one clear message, and the rest keeps working.
+- The AutoHotkey version is in `legacy/` and gets no more changes. The repository builds with `build.ps1` (Rust), the tests are new, and a release is built and tested before it is published.
+
 ## [1.5.2] - 2026-12-22
 
 - When the settings file is broken and a new one is created, the last good copy is kept as `EVE-X-Preview.json.<date and time>.bak`. Before, the next save replaced it with the default settings and the profiles were lost. To get them back, close the program and rename that file to `EVE-X-Preview.json`.

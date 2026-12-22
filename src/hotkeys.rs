@@ -294,6 +294,9 @@ pub struct Outcome {
 }
 /// A held key repeats at least this often (ms); a later "repeat" is a new press whose release got lost.
 const REPEAT_MAX: u32 = 1100;
+/// The first key of a combination counts as held this long (ms) after its last use, in case Windows
+/// kept its release to itself (lock screen, administrator prompt).
+const PREFIX_MAX: u32 = 30_000;
 
 #[derive(Default)]
 pub struct Engine {
@@ -313,6 +316,7 @@ impl Engine {
         if e.down { self.on_down(list, e, mods, live) } else { self.on_up(list, e, mods, live) }
     }
     fn on_down(&mut self, list: &[Hotkey], e: Event, mods: u8, live: impl Fn(&Hotkey) -> bool) -> Outcome {
+        self.prefixes.retain(|(pe, ..)| e.time.wrapping_sub(pe.time) < PREFIX_MAX);
         let repeat = self.swallowed.get(&e.id()).is_some_and(|t| e.time.wrapping_sub(*t) < REPEAT_MAX);
         let mods = mods & !Key { vk: e.vk, ..Key::default() }.mod_bits();
         // second key of a combination
@@ -324,6 +328,7 @@ impl Engine {
             let held = self.prefixes.iter().position(|(pe, ..)| p.matches(pe));
             if (held.is_some() || mods & p.mod_bits() != 0) && live(h) {
                 if let Some(n) = held {
+                    self.prefixes[n].0.time = e.time;
                     self.prefixes[n].1 = true;
                 }
                 return self.fired(h, i, e);
@@ -335,8 +340,9 @@ impl Engine {
         // first key of a combination: loses its own meaning until released
         let first = list.iter().find(|h| h.prefix.is_some_and(|p| p.mod_bits() == 0 && p.matches(&e)) && live(h));
         if let Some(h) = first {
-            if !self.prefixes.iter().any(|(pe, ..)| pe.id() == e.id()) {
-                self.prefixes.push((e, false, solo));
+            match self.prefixes.iter_mut().find(|(pe, ..)| pe.id() == e.id()) {
+                Some(p) => p.0.time = e.time,
+                None => self.prefixes.push((e, false, solo)),
             }
             if !h.prefix_tilde {
                 self.swallowed.insert(e.id(), e.time);
@@ -420,6 +426,17 @@ mod tests {
         for (s, mask) in [("LWin & 1", true), ("Alt & 1", true), ("!1", true), ("Ctrl & 1", false), ("^+1", false)] {
             assert_eq!(hk(s).needs_menu_mask(), mask, "{s}");
         }
+    }
+    #[test]
+    fn lost_release_of_a_first_key() {
+        let l = [hk("XButton1 & 1")];
+        let mut e = Engine::default();
+        e.on_event(&l, ev(5, true, 0), 0, |_| true);
+        for t in [20_000, 45_000] {
+            assert_eq!(e.on_event(&l, ev(0x31, true, t), 0, |_| true).fire, Some(0));
+            e.on_event(&l, ev(0x31, false, t), 0, |_| true);
+        }
+        assert_eq!(e.on_event(&l, ev(0x31, true, 80_000), 0, |_| true), out(false, None));
     }
     #[test]
     fn modifiers_must_match() {

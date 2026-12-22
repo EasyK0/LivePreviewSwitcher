@@ -144,6 +144,12 @@ fn find<'a>(root: &'a Value, profile: &str, path: &[&str]) -> Option<&'a Value> 
     path[1..].iter().try_fold(start, |v, k| v.get(k))
 }
 
+/// Content of a settings file. None = damaged, or some other file.
+pub fn parse(bytes: &[u8]) -> Option<Value> {
+    let json = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    serde_json::from_slice(json).ok().filter(|v: &Value| v["_Profiles"].is_object())
+}
+
 impl Settings {
     pub fn new(dir: &Path) -> Self {
         Settings { root: defaults(), default: defaults(), path: dir.join(FILE) }
@@ -158,11 +164,7 @@ impl Settings {
             }
             Err(e) => return Err(LoadError::Io(e)),
         };
-        let json = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
-        let read: Value = serde_json::from_slice(json).map_err(|_| LoadError::Corrupt)?;
-        if !read["_Profiles"].is_object() {
-            return Err(LoadError::Corrupt);
-        }
+        let read = parse(&bytes).ok_or(LoadError::Corrupt)?;
         s.root = read.clone();
         if !s.root["global_Settings"].is_object() {
             s.root["global_Settings"] = s.default["global_Settings"].clone();
@@ -363,7 +365,7 @@ impl Cfg {
                 num(&["g", "ThumbnailStartLocation", "height"], 1),
             ),
             min_size: (num(&["g", "ThumbnailMinimumSize", "width"], 1), num(&["g", "ThumbnailMinimumSize", "height"], 1)),
-            snap: on(s.get(&["g", "ThumbnailSnap"])).then(|| num(&["g", "ThumbnailSnap_Distance"], 1)),
+            snap: on(s.get(&["g", "ThumbnailSnap"])).then(|| num(&["g", "ThumbnailSnap_Distance"], 1).min(10_000)),
             minimize_delay: num(&["g", "Minimize_Delay"], 1).max(50) as u32,
             background,
             global_hotkeys: on(s.get(&["g", "Global_Hotkeys"])),

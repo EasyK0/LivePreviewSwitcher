@@ -643,7 +643,12 @@ fn new_profile() {
         ask("A profile with this name already exists", MB_ICONINFORMATION);
         return;
     }
-    let copy = s.profile() != "Default" && ask("Do you want to use the current settings for the new profile?", MB_YESNO | MB_ICONQUESTION) == IDYES;
+    let copy = s.profile() != "Default"
+        && match ask("Do you want to use the current settings for the new profile?", MB_YESNO | MB_ICONQUESTION) {
+            IDYES => true,
+            IDNO => false,
+            _ => return, // the settings window was closed meanwhile
+        };
     app::with(|a| {
         a.settings.add_profile(&name, copy);
         a.changed();
@@ -690,6 +695,9 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, w: usize, l: isize) -> is
             }
         }
         WM_ACTIVATE if w & 0xFFFF == WA_INACTIVE as usize => FOCUS.set(unsafe { GetFocus() }),
+        // Tab in a list with several lines
+        // SAFETY: our own controls
+        WM_NEXTDLGCTL => _ = unsafe { SetFocus(if l & 0xFFFF != 0 { w as HWND } else { GetNextDlgTabItem(h, GetFocus(), (w != 0) as i32) }) },
         // SAFETY: a control that is gone only makes the call fail
         WM_SETFOCUS => _ = unsafe { SetFocus(FOCUS.get()) },
         WM_DESTROY => {

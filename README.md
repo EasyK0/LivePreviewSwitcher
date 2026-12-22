@@ -53,7 +53,7 @@ Like the original, this tool **does not play for you**. There is no key or mouse
 
 Windows only lets a program change the active window right after input. For that the program presses a key that exists on no keyboard (code E8) and catches it itself. Windows may pass the release of this key to the active window; it has no meaning there. Nothing else is ever sent as a key or mouse click.
 
-The program reads only the game's own log files. It doesn't use the network or the registry, doesn't start other programs, and only writes its settings file `EVE-X-Preview.json` with its backups (plus the diagnostic log, if you ask for one).
+The program reads only the game's own log files and its settings file (on the first start also an older one, if you choose one). It doesn't use the network or the registry, doesn't start other programs, and only writes its settings file `EVE-X-Preview.json` with its backups (plus the diagnostic log, if you ask for one).
 
 ## Repository layout
 
@@ -71,10 +71,10 @@ The program reads only the game's own log files. It doesn't use the network or t
 Requires [Rust](https://rustup.rs) 1.88 or newer. This builds all three variants into `dist\`:
 
 ```
-powershell -File build.ps1
+powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-One variant only: `powershell -File build.ps1 High`. The variants are the same code with Cargo features: `systems` and `dps`.
+One variant only: add its name, for example `High`. The variants are the same code with Cargo features: `systems` and `dps`.
 
 ## Tests
 
@@ -82,8 +82,8 @@ GitHub Actions runs the unit tests and the linter and builds all variants for ea
 
 - **Unit tests:** `cargo test`. Settings files, hotkey syntax and behaviour, log reading, DPS counter (13 cases and a recorded fight).
 - **End-to-end test:** `cargo build`, `cargo build --example fake_client`, `python tests\e2e.py`. Starts the program with made-up game windows and clicks, drags, types and opens every settings page. Takes over the screen for about a minute.
-- **Load test:** `powershell -File tools\loadgen.ps1 -Chars 14 -Names <client names>` writes combat logs for a running preview and removes them afterwards. Meanwhile, `tools\monitor.ps1 -ProcId <pid>` logs CPU, memory, handles and hung or error windows.
-- **Switching test** (needs AutoHotkey v2): with the EVE clients of a profile running, `powershell -File tools\rapid.ps1 -Exes <exe>,<exe> -Labels <name>,<name> -Config <path to EVE-X-Preview.json> -PreviewProfile <profile>` clicks 60 random thumbnails at 166 ms and 100 ms intervals and measures how long until the client is in front and its border is visible.
+- **Load test** (in PowerShell): `.\tools\loadgen.ps1 -Chars 14 -Names <client names>` writes combat logs for a running preview and removes them afterwards. Meanwhile, `.\tools\monitor.ps1 -ProcId <pid>` logs CPU, memory, handles and hung or error windows.
+- **Switching test** (in PowerShell, needs AutoHotkey v2): with the EVE clients of a profile running, `.\tools\rapid.ps1 -Exes <exe>,<exe> -Labels <name>,<name> -Config <path to EVE-X-Preview.json> -PreviewProfile <profile>` clicks 60 random thumbnails at 166 ms and 100 ms intervals and measures how long until the client is in front and its border is visible.
 
 ### Switching speed (2026-12-22)
 
@@ -100,7 +100,7 @@ Switching itself is as fast as before; the border follows a little sooner. Priva
 
 ## Requirements
 
-Windows 10 or 11, 64-bit.
+Windows 10 or 11, 64-bit. If EVE runs as administrator, start this program as administrator too; otherwise Windows keeps your hotkeys from it while a client is active.
 
 ## Contributing
 
