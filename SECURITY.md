@@ -8,8 +8,8 @@ Only the latest release gets fixes. Older releases are not patched; update to th
 
 LivePreviewSwitcher is a local Windows tool. It:
 
-- reads the EVE Online log files in `Documents\EVE\logs` (Local chat and combat logs) and the window titles of running EVE clients;
-- writes only its own `EVE-X-Preview.json` settings file with its backups (`.tmp`, `.bak`), plus `EVE-X-diag.log` when started with `--diag`;
+- reads the EVE Online log files in `Documents\EVE\logs` (Local chat and combat logs), the window titles of running EVE clients and, if you choose one on the first start, the settings file of an older version;
+- writes only its own `EVE-X-Preview.json` settings file with its backups (names that start with `EVE-X-Preview.json`), plus `EVE-X-diag.log` when started with `--diag`;
 - does not use the network or the registry, does not start other programs and sends no keys or clicks to the game. The one key it presses (code E8, on no keyboard) is caught by the program itself, see "Fair play" in the [README](README.md).
 
 A report is a security issue if a build does anything outside this list, for example a network connection, writing other files, or reading files other than the EVE logs.

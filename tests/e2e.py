@@ -1,6 +1,8 @@
 """End-to-end test: starts the program with made-up game windows and uses it like a player would.
 
-  cargo build && cargo build --example fake_client && python tests/e2e.py [exe] [-k part_of_a_test_name] [-from test_name]
+  cargo build && cargo build --example fake_client && python tests/e2e.py [exe] [-k part_of_a_test_name] [-not part_of_a_test_name] [-from test_name]
+
+The log texts are only tested in Ultimate: use -not system_and_dps for the other variants
 
 Takes over the screen, mouse and keyboard for about a minute. Close the game first.
 Keys are only sent while a made-up window is active, so nothing is typed into other programs.
@@ -320,6 +322,17 @@ def t_always_maximize(w):
     for n in NAMES[1:3]: w.click(n); w.active(n); until(lambda: u.IsZoomed(w.clients[n]), 'maximized')
     for h in w.clients.values(): u.ShowWindow(h, 9)
 
+def t_stays_maximized(w):
+    """A maximized client that is slow to come back must not end up as a small window."""
+    h = w.clients[NAMES[1]]; w.start(base()); w.focus(w.clients[NAMES[0]]); u.ShowWindow(h, 3); time.sleep(0.1); u.ShowWindow(h, 6); until(lambda: u.IsIconic(h), 'minimized'); w.focus(w.clients[NAMES[0]])
+    w.tap('f14'); w.tap('f14') if fg() == w.clients[NAMES[0]] else None; w.active(NAMES[1]); stays(lambda: u.IsZoomed(h), 'must stay maximized', 0.5); w.menu('Save Client Positions'); time.sleep(0.3)
+    p = w.profile()['Client Possitions'][NAMES[1]]; assert p['IsMaximized'] == 1 and p['width'] == 800, p; u.ShowWindow(h, 9)
+
+def t_login_while_away(w):
+    s = base(); ts(s)['HideThumbnailsOnLostFocus'] = 1; h = w.client('EVE'); o = w.client('Other program', w.other); w.start(s); w.focus(h); until(lambda: visible(w.thumbs()['']), 'login thumbnail'); t = w.thumbs()['']
+    w.focus(o); until(lambda: not visible(w.thumbs()[NAMES[0]]), 'others hidden'); assert visible(t), 'the login screen stays'
+    b = C.create_unicode_buffer('EVE - Elin Marsh'); u.SendMessageW(h, 0xC, 0, C.addressof(b)); until(lambda: not visible(t), 'hidden after login', 1.5); w.focus(h); until(lambda: visible(t), 'shown')
+
 def t_positions(w):
     h = w.clients[NAMES[0]]; w.start(base()); w.focus(h); u.SetWindowPos(h, None, 333, 222, 700, 400, 0x14); assert w.menu('Restore Client Positions') is False; w.menu('Save Client Positions')
     until(lambda: w.profile()['Client Possitions'].get(NAMES[0], {}).get('x') == 333 and w.profile()['Client Settings']['TrackClientPossitions'] == 1, 'saved')
@@ -354,8 +367,10 @@ def t_import_old_settings(w):
     old = os.path.join(w.dir, 'old version'); os.makedirs(old); f = os.path.join(old, 'EVE-X-Preview.json'); s = base(); s['global_Settings']['Unknown setting'] = 'kept'
     with open(f, 'w', encoding='utf-8') as o: json.dump(s, o)
     before = open(f, 'rb').read(); w.start(None, wait=False); assert 'older version' in w.answer(6)
-    d = until(lambda: next((h for h in wins('#32770', w.app.pid) if visible(h) and u.GetDlgItem(h, 0x47C)), None), 'file dialog', 8); time.sleep(0.5)
-    b = C.create_unicode_buffer(f); u.SendMessageW(u.GetDlgItem(d, 0x47C), 0xC, 0, C.addressof(b)); time.sleep(0.2); u.PostMessageW(u.GetDlgItem(d, 1), 0xF5, 0, 0)
+    def pick(f):
+        d = until(lambda: next((h for h in wins('#32770', w.app.pid) if visible(h) and u.GetDlgItem(h, 0x47C)), None), 'file dialog', 8); time.sleep(0.5)
+        b = C.create_unicode_buffer(f); u.SendMessageW(u.GetDlgItem(d, 0x47C), 0xC, 0, C.addressof(b)); time.sleep(0.2); u.PostMessageW(u.GetDlgItem(d, 1), 0xF5, 0, 0); until(lambda: not u.IsWindow(d), 'dialog closed')
+    wrong = os.path.join(old, 'other.json'); open(wrong, 'w').write('{"a": 1}'); pick(wrong); assert 'not an EVE-X-Preview settings file' in w.answer(2); assert not os.path.exists(w.json); w.answer(6); pick(f)
     until(lambda: w.main() and len(w.thumbs()) == 4, 'started', 5); assert w.saved() == s and open(f, 'rb').read() == before; w.focus(w.clients[NAMES[0]]); w.tap('f14'); w.active(NAMES[1])
 
 def t_broken_file(w):
@@ -382,8 +397,10 @@ def t_no_pull_back(w):
         w.tap('f14'); w.active(NAMES[1]); time.sleep(0.09); u.keybd_event(0xE7, 0, 0, 0); u.keybd_event(0xE7, 0, 2, 0); u.SetForegroundWindow(w.clients[back])
         until(lambda: fg() == w.clients[back], 'third client'); stays(lambda: fg() == w.clients[back], 'pulled back', 0.6)
 
-def t_gui_enter_and_esc(w):
+def t_gui_tab_enter_and_esc(w):
     w.start(base()); g_ = w.settings(); u.SetForegroundWindow(g_); f = u.GetDlgItem(g_, 101); x, y, ww, h = rect(f); u.SetWindowPos(g_, -1, 0, 0, 0, 0, 0x13); move(x + ww // 2, y + h // 2); mouse(2); mouse(4); until(lambda: fg() == g_, 'settings active')
+    w.push(g_, 4); w.choose(g_, 204, 'Hotkeys'); x, y, ww, h = rect(u.GetDlgItem(g_, 601)); move(x + 40, y + 40); mouse(2); mouse(4); u.keybd_event(9, 0, 0, 0); u.keybd_event(9, 0, 2, 0); time.sleep(0.1)
+    info = (C.c_size_t * 9)(); C.cast(info, C.POINTER(W.DWORD))[0] = 72; u.GetGUIThreadInfo(u.GetWindowThreadProcessId(g_, None), info); assert info[2] == u.GetDlgItem(g_, 602), 'Tab goes to the next list'; w.push(g_, 3); u.PostMessageW(g_, 0x28, f, 1); time.sleep(0.1)
     for vk in (0x0D, 0x1B): u.keybd_event(vk, 0, 0, 0); u.keybd_event(vk, 0, 2, 0); time.sleep(0.1); assert visible(f) and not wins('#32770', w.app.pid)
 
 def t_bad_hotkey_warning(w):
@@ -434,9 +451,9 @@ def t_gui_thumbnails(w):
 def t_garbage_settings(w):
     s = base(); t = ts(s)
     for k in t: t[k] = {'a': 1} if k.startswith('Show') else 'garbage'
-    s['global_Settings'].update(ThumbnailMinimumSize=5, ThumbnailStartLocation=[], ThumbnailSnap_Distance=-99999999999, Minimize_Delay='x', ThumbnailBackgroundColor=None)
+    s['global_Settings'].update(ThumbnailMinimumSize=5, ThumbnailStartLocation=[], ThumbnailSnap_Distance=99999999999, Minimize_Delay='x', ThumbnailBackgroundColor=None)
     s['_Profiles']['T'].update({'Hotkeys': {NAMES[0]: 'F13'}, 'Hotkey Groups': [1], 'Custom Colors': 'x', 'Thumbnail Positions': {NAMES[0]: {'x': 'a'}}, 'Client Possitions': 3, 'Thumbnail Visibility': []})
-    w.start(s); w.answer(2) if not u.GetDlgItem(next(iter(wins('#32770', w.app.pid)), 0) or 0, 1) else w.answer(1); g_ = w.settings(); w.push(g_, 4); assert w.app.poll() is None
+    w.start(s); w.answer(2) if not u.GetDlgItem(next(iter(wins('#32770', w.app.pid)), 0) or 0, 1) else w.answer(1); c = w.center(NAMES[1]); drag(w, c, (c[0] + 90, c[1] + 90)); g_ = w.settings(); w.push(g_, 4); assert w.app.poll() is None
 
 def white(w, name, part):
     """White text pixels in the lower, middle or upper third of a thumbnail."""
@@ -458,11 +475,11 @@ def t_moved_client_and_resize(w):
     u.SetWindowPos(h, None, 300, 360, 800, 450, 0x14)
 
 def main():
-    args = sys.argv[1:]; opt = lambda o: args.pop(args.index(o) + 1) if o in args else ''; pick, first = opt('-k'), opt('-from'); args = [a for a in args if a not in ('-k', '-from')]
+    args = sys.argv[1:]; opt = lambda o: args.pop(args.index(o) + 1) if o in args else ''; pick, skip, first = opt('-k'), opt('-not'), opt('-from'); args = [a for a in args if a not in ('-k', '-not', '-from')]
     exe = args[0] if args else os.path.join(ROOT, 'target', 'debug', 'EVE-X-Preview.exe'); fake = os.path.join(ROOT, 'target', 'debug', 'examples', 'fake_client.exe')
     busy = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True).stdout.lower()
     if '"exefile.exe"' in busy or '"eve-x' in busy: sys.exit('Close the game and EVE-X-Preview first.')
-    tests = [(n, f) for n, f in globals().items() if n.startswith('t_') and pick in n]; failed = []; tests = tests[[n for n, _ in tests].index(first) if first else 0:]
+    tests = [(n, f) for n, f in globals().items() if n.startswith('t_') and pick in n and not (skip and skip in n)]; failed = []; tests = tests[[n for n, _ in tests].index(first) if first else 0:]
     for n, f in tests:
         w = World(exe, fake); t0 = time.perf_counter()
         try:

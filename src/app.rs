@@ -425,6 +425,10 @@ impl App {
         if !self.cfg.hide_on_lost_focus || unsafe { IsWindowVisible(self.clients[i].thumb) } != 0 {
             self.show(i);
         }
+        if self.hiding {
+            // it was the login screen, whose thumbnail stays; now it hides like the others
+            self.timer(TIMER_HIDE, 500);
+        }
         self.add_name(name);
     }
     fn add_name(&mut self, name: String) {
@@ -570,7 +574,7 @@ impl App {
         // SAFETY: calls on another program's window only fail when it is gone
         unsafe {
             if IsIconic(eve) != 0 {
-                ShowWindowAsync(eve, if maximize { SW_SHOWMAXIMIZED } else { SW_RESTORE });
+                restore(eve, maximize);
             } else if maximize && IsZoomed(eve) == 0 {
                 ShowWindowAsync(eve, SW_SHOWMAXIMIZED);
             }
@@ -580,9 +584,13 @@ impl App {
     /// Checks for a while that the client really came to the front and is not minimized.
     pub fn ensure(&mut self) {
         let maximize = self.switch.as_ref().is_some_and(|s| self.wants_maximized(s.to));
-        let clients = &self.clients;
         let mut done = true;
         let mut press = false;
+        if self.switch.as_ref().is_some_and(|s| s.waiting && s.tries == 0) {
+            // Windows blocks the own key while a program with administrator rights is active
+            self.own_key();
+        }
+        let clients = &self.clients;
         if let Some(s) = &mut self.switch {
             s.tries += 1;
             // SAFETY: state queries; the restore is asynchronous
@@ -592,7 +600,7 @@ impl App {
                 if s.tries <= 6 && IsWindow(s.to) != 0 && !elsewhere {
                     done = false;
                     if IsIconic(s.to) != 0 {
-                        ShowWindowAsync(s.to, if maximize { SW_SHOWMAXIMIZED } else { SW_RESTORE });
+                        restore(s.to, maximize);
                     } else if fg != s.to && !s.retried && (s.tries == 1 || !s.arrived) {
                         (s.retried, s.waiting, press) = (true, true, true);
                         diag::log("switch repeated");
@@ -749,11 +757,17 @@ impl App {
             // SAFETY: p is valid for writing
             let (r, max) = unsafe {
                 let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..std::mem::zeroed() };
-                if IsIconic(c.eve) != 0 && GetWindowPlacement(c.eve, &mut p) != 0 {
-                    let n = p.rcNormalPosition;
-                    ((n.left, n.top, n.right - n.left, n.bottom - n.top), p.flags & WPF_RESTORETOMAXIMIZED != 0)
+                let now = window_rect(c.eve);
+                let (small, big) = (IsIconic(c.eve) != 0, IsZoomed(c.eve) != 0);
+                if GetWindowPlacement(c.eve, &mut p) == 0 {
+                    (now, big)
                 } else {
-                    (window_rect(c.eve), IsZoomed(c.eve) != 0)
+                    // the coordinates `restore_client` needs, which leave out a taskbar at the top or left
+                    let n = p.rcNormalPosition;
+                    let normal = (n.left, n.top, n.right - n.left, n.bottom - n.top);
+                    // a window snapped to a screen edge has another size than its normal position
+                    let snapped = !small && !big && (now.2, now.3) != (normal.2, normal.3);
+                    (if snapped { now } else { normal }, if small { p.flags & WPF_RESTORETOMAXIMIZED != 0 } else { big })
                 }
             };
             self.settings.set_client_pos(&c.name, r, max);
@@ -801,6 +815,16 @@ fn destroy(c: &Client) {
             DwmUnregisterThumbnail(c.dwm);
         }
         DestroyWindow(c.thumb);
+    }
+}
+/// Brings a minimized client back, maximized when it was. Harmless to repeat, unlike SW_RESTORE,
+/// which makes a window that is maximized again small.
+unsafe fn restore(eve: HWND, maximize: bool) {
+    // SAFETY: p is initialized; the restore is asynchronous
+    unsafe {
+        let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..std::mem::zeroed() };
+        let was = GetWindowPlacement(eve, &mut p) != 0 && p.flags & WPF_RESTORETOMAXIMIZED != 0;
+        ShowWindowAsync(eve, if maximize || was { SW_SHOWMAXIMIZED } else { SW_RESTORE });
     }
 }
 fn press_own_key() {
