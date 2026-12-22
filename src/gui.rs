@@ -179,6 +179,7 @@ pub fn open() {
         build(h);
         LOADING.set(false);
         RESTART.set(false);
+        FOCUS.set(null_mut());
         load();
         show_page(GLOBAL, true);
         ShowWindow(h, SW_SHOW);
@@ -699,7 +700,10 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, w: usize, l: isize) -> is
         // SAFETY: our own controls
         WM_NEXTDLGCTL => _ = unsafe { SetFocus(if l & 0xFFFF != 0 { w as HWND } else { GetNextDlgTabItem(h, GetFocus(), (w != 0) as i32) }) },
         // SAFETY: a control that is gone only makes the call fail
-        WM_SETFOCUS => _ = unsafe { SetFocus(FOCUS.get()) },
+        WM_SETFOCUS => unsafe {
+            let last = FOCUS.get();
+            SetFocus(if last.is_null() { GetNextDlgTabItem(h, null_mut(), 0) } else { last });
+        },
         WM_DESTROY => {
             LOADING.set(true);
             WINDOW.set(null_mut());
@@ -762,6 +766,7 @@ unsafe extern "system" fn prompt_proc(h: HWND, m: u32, w: usize, l: isize) -> is
             }
             WM_COMMAND if (w & 0xFFFF) as i32 == IDCANCEL => close(),
             WM_CLOSE => close(),
+            WM_SETFOCUS => _ = SetFocus(GetDlgItem(h, 10)),
             _ => return DefWindowProcW(h, m, w, l),
         }
     }

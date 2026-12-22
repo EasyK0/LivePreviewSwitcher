@@ -97,7 +97,7 @@ impl Hotkey {
     pub fn parse(text: &str, scope: Scope, action: Action) -> Result<Self, String> {
         let mut h = Hotkey { key: Key::default(), prefix: None, prefix_tilde: false, any: 0, side: 0, wild: false, tilde: false, up: false, scope, action, pending: AtomicBool::new(false) };
         let mut t = text.trim();
-        if t.len() > 3 && t.is_char_boundary(t.len() - 3) && t[t.len() - 3..].eq_ignore_ascii_case(" up") {
+        if t.len() > 3 && t.is_char_boundary(t.len() - 3) && t[t.len() - 3..].eq_ignore_ascii_case(" up") && !t[..t.len() - 3].trim_end().ends_with(" &") {
             h.up = true;
             t = t[..t.len() - 3].trim_end();
         }
@@ -303,6 +303,8 @@ pub struct Engine {
     swallowed: HashMap<(u16, bool), u32>,
     /// Held first keys of "a & b" hotkeys: was a combination used, and the hotkey of the key itself.
     prefixes: Vec<(Event, bool, Option<usize>)>,
+    /// The key that went down last.
+    last: (u16, bool),
 }
 impl Engine {
     /// The hotkey list changed: indexes in `prefixes` are no longer valid.
@@ -316,9 +318,14 @@ impl Engine {
         if e.down { self.on_down(list, e, mods, live) } else { self.on_up(list, e, mods, live) }
     }
     fn on_down(&mut self, list: &[Hotkey], e: Event, mods: u8, live: impl Fn(&Hotkey) -> bool) -> Outcome {
+        self.last = e.id();
         self.prefixes.retain(|(pe, ..)| e.time.wrapping_sub(pe.time) < PREFIX_MAX);
         let repeat = self.swallowed.get(&e.id()).is_some_and(|t| e.time.wrapping_sub(*t) < REPEAT_MAX);
         let mods = mods & !Key { vk: e.vk, ..Key::default() }.mod_bits();
+        if (Key { vk: e.vk, ..Key::default() }).mod_bits() == 0 {
+            // held keys that are used together with another one do not act on their own when released
+            self.prefixes.iter_mut().filter(|(pe, ..)| pe.id() != e.id()).for_each(|p| p.1 = true);
+        }
         // second key of a combination
         for (i, h) in list.iter().enumerate() {
             let Some(p) = h.prefix else { continue };
@@ -377,7 +384,9 @@ impl Engine {
                 fire = solo.filter(|i| list.get(*i).is_some_and(&live));
             }
         } else {
-            fire = list.iter().position(|h| h.up && h.prefix.is_none() && h.key.matches(&e) && h.mods_match(mods) && live(h));
+            // Ctrl, Alt or Shift alone: not after Ctrl+C and the like
+            let alone = self.last == e.id();
+            fire = list.iter().position(|h| h.up && (alone || !matches!(h.key.vk, 0x10..=0x12)) && h.prefix.is_none() && h.key.matches(&e) && h.mods_match(mods) && live(h));
         }
         Outcome { swallow, fire }
     }
@@ -406,6 +415,9 @@ mod tests {
             assert_eq!(hk(s).key.vk, vk, "{s}");
         }
         assert_eq!(hk("sc029").key.sc, 0x29);
+        for s in ["XButton1 & Up", "Ctrl & up", "XButton1 & Up up"] {
+            assert_eq!(hk(s).key.vk, 0x26, "{s}");
+        }
         assert_eq!(hk("Home").key.ext, Some(true));
         assert_eq!(hk("NumpadHome").key.ext, Some(false));
         for bad in ["", "foo", "^", "F25", "F0", "Numpad12", "a & foo", "foo & a", "^XButton1 & 1", "ctrl+1", "vk", "ąę", "sc999", "WheelUp & 1"] {
@@ -425,6 +437,23 @@ mod tests {
         assert_eq!(e.on_event(&l, ev(0x32, true, 0), 0, |_| true).fire, Some(2));
         for (s, mask) in [("LWin & 1", true), ("Alt & 1", true), ("!1", true), ("Ctrl & 1", false), ("^+1", false)] {
             assert_eq!(hk(s).needs_menu_mask(), mask, "{s}");
+        }
+    }
+    #[test]
+    fn single_keys_after_use_with_another() {
+        let l = [hk("Ctrl"), hk("XButton1"), hk("XButton1 & 1"), hk("XButton1 & LShift")];
+        let mut e = Engine::default();
+        e.on_event(&l, ev(5, true, 0), 0, |_| true);
+        assert_eq!(e.on_event(&l, ev(0xA0, true, 1), 0, |_| true).fire, Some(3));
+        assert_eq!(e.on_event(&l, ev(5, false, 2), 0, |_| true).fire, None);
+        for (held, fires) in [(0xA2, 0), (5, 1)] {
+            let mut e = Engine::default();
+            e.on_event(&l, ev(held, true, 0), 0, |_| true);
+            assert_eq!(e.on_event(&l, ev(held, false, 9), 0, |_| true).fire, Some(fires));
+            e.on_event(&l, ev(held, true, 10), 0, |_| true);
+            e.on_event(&l, ev(0x43, true, 11), LCTRL, |_| true);
+            e.on_event(&l, ev(0x43, false, 12), LCTRL, |_| true);
+            assert_eq!(e.on_event(&l, ev(held, false, 13), 0, |_| true).fire, None);
         }
     }
     #[test]
