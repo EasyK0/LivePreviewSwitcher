@@ -1,0 +1,138 @@
+//! Where thumbnails go on their own (variant New).
+use crate::settings::Rect4;
+use std::ptr::{null, null_mut};
+use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Gdi::*;
+
+/// left, top, right, bottom
+pub type Screen = (i32, i32, i32, i32);
+
+fn screen_of(m: HMONITOR) -> Option<Screen> {
+    let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: i is valid for writing
+    (unsafe { GetMonitorInfoW(m, &mut i) } != 0).then_some((i.rcMonitor.left, i.rcMonitor.top, i.rcMonitor.right, i.rcMonitor.bottom))
+}
+/// The screen at a point, or the nearest one.
+pub fn monitor_at(x: i32, y: i32) -> Screen {
+    // SAFETY: plain call
+    screen_of(unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) }).unwrap_or((0, 0, 1920, 1080))
+}
+pub fn monitors() -> Vec<Screen> {
+    unsafe extern "system" fn add(m: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> i32 {
+        // SAFETY: the pointer passed below
+        unsafe { (*(list as *mut Vec<Screen>)).extend(screen_of(m)) };
+        1
+    }
+    let mut list: Vec<Screen> = vec![];
+    // SAFETY: the list lives until the call returns
+    unsafe { EnumDisplayMonitors(null_mut(), null(), Some(add), &mut list as *mut _ as LPARAM) };
+    list
+}
+pub fn overlap(a: &Rect4, b: &Rect4) -> bool {
+    a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
+}
+
+/// Places side by side, beginning at the start position of the settings.
+pub struct Grid {
+    pub first: Rect4,
+    pub screen: Screen,
+    /// 1-4 = row by row, 5-8 = column by column, to all four sides.
+    pub direction: i32,
+    /// 0 = size of a thumbnail.
+    pub step: (i32, i32),
+}
+impl Grid {
+    /// The place after `last`. None = the screen is full.
+    pub fn next(&self, last: Option<(i32, i32)>) -> Option<(i32, i32)> {
+        let (l, t, r, b) = self.screen;
+        let (w, h) = (self.first.2, self.first.3);
+        let start = (self.first.0.min(r - w).max(l), self.first.1.min(b - h).max(t));
+        let Some((mut x, mut y)) = last else { return Some(start) };
+        let size = |step: i32, size: i32| if step == 0 { size } else { step };
+        let dx = size(self.step.0, w) * if matches!(self.direction, 3 | 4 | 6 | 8) { -1 } else { 1 };
+        let dy = size(self.step.1, h) * if matches!(self.direction, 2 | 4 | 7 | 8) { -1 } else { 1 };
+        let (fits_x, fits_y) = (|x: i32| x >= l && x + w <= r, |y: i32| y >= t && y + h <= b);
+        if self.direction <= 4 {
+            x += dx;
+            if !fits_x(x) {
+                (x, y) = (start.0, y + dy);
+            }
+            fits_y(y).then_some((x, y))
+        } else {
+            y += dy;
+            if !fits_y(y) {
+                (x, y) = (x + dx, start.1);
+            }
+            fits_x(x).then_some((x, y))
+        }
+    }
+    /// The first place that is free.
+    pub fn free(&self, taken: &[Rect4]) -> Option<(i32, i32)> {
+        let mut spot = self.next(None);
+        while let Some((x, y)) = spot {
+            if !taken.iter().any(|t| overlap(&(x, y, self.first.2, self.first.3), t)) {
+                break;
+            }
+            spot = self.next(spot);
+        }
+        spot
+    }
+}
+
+/// New position for a thumbnail that is not completely on the screens.
+pub fn recover(r: Rect4, screens: &[Screen]) -> Option<(i32, i32)> {
+    // what is left of the thumbnail after cutting away every screen
+    let mut rest = vec![(r.0, r.1, r.0 + r.2, r.1 + r.3)];
+    for s in screens {
+        let mut cut = vec![];
+        for p in rest {
+            let (l, t, r, b) = (p.0.max(s.0), p.1.max(s.1), p.2.min(s.2), p.3.min(s.3));
+            if l >= r || t >= b {
+                cut.push(p);
+                continue;
+            }
+            cut.extend([(p.0, p.1, p.2, t), (p.0, b, p.2, p.3), (p.0, t, l, b), (r, t, p.2, b)].into_iter().filter(|c| c.0 < c.2 && c.1 < c.3));
+        }
+        rest = cut;
+    }
+    if rest.is_empty() {
+        return None;
+    }
+    let spot = |s: &Screen| (r.0.min(s.2 - r.2).max(s.0), r.1.min(s.3 - r.3).max(s.1));
+    let far = |s: &Screen| {
+        let (x, y) = spot(s);
+        // a screen it fits on comes first
+        (r.2 > s.2 - s.0 || r.3 > s.3 - s.1, (x - r.0).pow(2) as i64 + (y - r.1).pow(2) as i64)
+    };
+    screens.iter().min_by_key(|s| far(s)).map(spot).filter(|p| *p != (r.0, r.1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grid() {
+        let g = |direction, step| Grid { first: (0, 0, 100, 50), screen: (0, 0, 300, 100), direction, step };
+        let all = |g: &Grid| std::iter::successors(g.next(None), |p| g.next(Some(*p))).collect::<Vec<_>>();
+        assert_eq!(all(&g(1, (0, 0))), [(0, 0), (100, 0), (200, 0), (0, 50), (100, 50), (200, 50)]);
+        assert_eq!(all(&g(5, (150, 0))), [(0, 0), (0, 50), (150, 0), (150, 50)]);
+        let end = Grid { first: (999, 999, 100, 50), ..g(4, (0, 0)) };
+        assert_eq!(all(&end), [(200, 50), (100, 50), (0, 50), (200, 0), (100, 0), (0, 0)]);
+        assert_eq!(all(&Grid { direction: 8, ..end })[..3], [(200, 50), (200, 0), (100, 50)]);
+        assert_eq!(g(1, (0, 0)).free(&[(10, 10, 100, 10), (250, 0, 10, 10)]), Some((0, 50)));
+        assert_eq!(g(1, (0, 0)).free(&[(0, 0, 300, 100)]), None);
+        // larger than the screen: one place, no endless loop
+        assert_eq!(all(&Grid { first: (5, 5, 900, 900), ..g(1, (0, 0)) }), [(0, 0)]);
+    }
+    #[test]
+    fn off_screen() {
+        let two = [(0, 0, 100, 100), (100, 0, 200, 80)];
+        assert_eq!(recover((60, 10, 80, 50), &two), None, "over both screens");
+        assert_eq!(recover((60, 50, 80, 40), &two), Some((20, 50)), "corner below the second screen");
+        assert_eq!(recover((-500, 20, 30, 30), &two), Some((0, 20)));
+        assert_eq!(recover((190, 0, 30, 30), &two), Some((170, 0)));
+        assert_eq!(recover((-5, 0, 150, 90), &[(0, 0, 100, 100)]), Some((0, 0)));
+        assert_eq!(recover((0, 0, 9, 9), &[]), None);
+    }
+}

@@ -1,12 +1,14 @@
 //! The program itself: one thumbnail per client, borders, switching and window positions.
 //! Runs on the main thread. Window procedures reach it through `with`, which refuses nested calls.
 use crate::hook::{self, OWN_INPUT};
-use crate::hotkeys::{Action, Hotkey, Scope, next_in_group};
+use crate::alerts::{EVENTS, SystemColors};
+use crate::extra::{Extra, Gesture, LEFT, Program, RIGHT};
+use crate::hotkeys::{Action, Hotkey, OTHER_LAYOUTS, Scope, next_in_group, with_any_modifiers};
 use crate::overlay::{self, Text};
 use crate::settings::{Cfg, Rect4, Settings, clean_title};
 use crate::shared::*;
 use crate::win::*;
-use crate::{diag, tray};
+use crate::{diag, place, sound, tray};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ptr::{null, null_mut};
@@ -25,10 +27,14 @@ pub const TIMER_HIDE: usize = 2;
 pub const TIMER_ENSURE: usize = 3;
 pub const TIMER_MINIMIZE: usize = 4;
 pub const TIMER_SAVE: usize = 5;
+pub const TIMER_ALERT: usize = 6;
 
 const OWN_KEY: u8 = 0xE8;
 /// A client window must be gone this long before its thumbnail goes too.
 const GONE: Duration = Duration::from_millis(500);
+
+/// Colour and width of the outer and the inner border.
+type Border = [(COLORREF, i32); 2];
 
 struct Client {
     eve: HWND,
@@ -39,11 +45,37 @@ struct Client {
     border: HWND,
     dwm: isize,
     source: (i32, i32),
-    /// Colour, width and window size the border was last shaped for.
-    frame: Option<(COLORREF, i32, i32, i32)>,
+    /// The border and the window size they were last shaped for.
+    frame: Option<(Border, i32, i32)>,
     missing: Option<Instant>,
+    // variant New
+    /// Name in the settings of another program that has a thumbnail; "" for a client.
+    program: String,
+    /// The last character that was logged in here.
+    was: String,
+    linked: bool,
+    hidden: bool,
+    excluded: bool,
+    /// Place in the Quick Group.
+    quick: Option<u32>,
+    alert: Option<Shown>,
+}
+/// An alert on a thumbnail.
+struct Shown {
+    event: usize,
+    until: Instant,
+    visible: bool,
+    on: bool, // the flashing border
+    next: Instant,
 }
 impl Client {
+    fn is_program(&self) -> bool {
+        !self.program.is_empty()
+    }
+    /// The name its settings are saved under.
+    fn key(&self) -> &str {
+        if self.is_program() { &self.program } else { &self.name }
+    }
     fn windows(&self) -> [HWND; 3] {
         [self.thumb, self.overlay, self.border]
     }
@@ -55,6 +87,7 @@ struct Drag {
     rects: Vec<(HWND, Rect4)>, // client windows and their thumbnail rectangles at the start
     resizing: bool,
     moved: bool,
+    buttons: u32, // variant New
 }
 struct Switch {
     to: HWND,
@@ -87,6 +120,27 @@ pub struct App {
     warned: HashSet<String>,
     pub warnings: Vec<String>,
     save_errors: u32,
+    // variant New
+    /// The client with the active border; the border goes some time after the game lost the focus.
+    lit: HWND,
+    unfocused: Option<Instant>,
+    /// Clients in the order of use, the last one first.
+    history: Vec<HWND>,
+    pub paused: bool,
+    started: Instant,
+    next_link: Instant,
+    /// Random names of characters.
+    aliases: HashMap<String, String>,
+    /// Last place in every group.
+    positions: HashMap<String, usize>,
+    /// The Quick Group was used: true = other groups go on where they were, false = they start over.
+    after_quick: Option<bool>,
+    last_cycle: Option<Instant>,
+    quick_count: u32,
+    colors: SystemColors,
+    next_spot: Option<(i32, i32)>,
+    /// Windows of other programs and when they were last looked for.
+    programs: (Vec<(HWND, String)>, Option<Instant>),
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -116,6 +170,20 @@ pub fn init(main: HWND, settings: Settings) {
         warned: HashSet::new(),
         warnings: vec![],
         save_errors: 0,
+        lit: null_mut(),
+        unfocused: None,
+        history: vec![],
+        paused: false,
+        started: Instant::now(),
+        next_link: Instant::now(),
+        aliases: HashMap::new(),
+        positions: HashMap::new(),
+        after_quick: None,
+        last_cycle: None,
+        quick_count: 0,
+        colors: SystemColors::default(),
+        next_spot: None,
+        programs: (vec![], None),
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
     with(App::rebuild);
@@ -139,8 +207,9 @@ impl App {
     /// Applies all settings by starting over with new thumbnails, like a program restart.
     pub fn rebuild(&mut self) {
         self.stop_drag();
-        for c in std::mem::take(&mut self.clients) {
-            destroy(&c);
+        let old = std::mem::take(&mut self.clients);
+        for c in &old {
+            destroy(c);
         }
         lock(&CLIENTS).clear();
         // messages of the settings before that are not shown yet
@@ -148,19 +217,36 @@ impl App {
         self.warnings.retain(|w| !warned.contains(w));
         self.names.clear();
         self.active = null_mut();
+        self.lit = null_mut();
         self.hiding = false;
         self.switch = None;
         self.reload_cfg();
+        self.aliases.clear();
+        self.positions.clear();
+        self.started = Instant::now();
+        self.programs.1 = None;
+        self.timer(TIMER_TICK, self.cfg.extra.poll.max(50));
         for w in std::mem::take(&mut self.cfg.warnings) {
             self.warn(w);
         }
         self.update_hotkeys();
         self.tick();
+        // the Quick Group and the like belong to the windows, not to the settings
+        for o in old {
+            if let Some(i) = self.clients.iter().position(|c| c.eve == o.eve) {
+                let c = &mut self.clients[i];
+                (c.was, c.excluded, c.quick) = (o.was, o.excluded, o.quick);
+                self.group_changed(i);
+            }
+        }
+        self.share_clients();
     }
     /// Applies the settings that need no restart.
     pub fn reload_cfg(&mut self) {
         self.cfg = Cfg::new(&self.settings);
         GLOBAL_HOTKEYS.store(self.cfg.global_hotkeys, Relaxed);
+        OTHER_LAYOUTS.store(self.cfg.extra.other_layouts, Relaxed);
+        lock(&LOG_CFG).clone_from(&self.cfg.extra.logs);
     }
     pub fn changed(&mut self) {
         self.reload_cfg();
@@ -222,18 +308,72 @@ impl App {
             }
         };
         let s = &self.settings;
+        let x = &self.cfg.extra;
+        // the first hotkey in the list wins when several ones have the same key
+        let any = |text: &str| if x.any_modifiers { with_any_modifiers(text) } else { text.to_string() };
+        let keys = s.hotkeys();
+        let mut characters = vec![];
+        for name in &self.names {
+            if let Some((_, text)) = keys.iter().find(|(n, _)| n == name) {
+                characters.push((any(text), name));
+            }
+        }
         add(&crate::settings::text(s.get(&["g", "Suspend_Hotkeys_Hotkey"])), "Suspend Hotkeys", Scope::Suspend, Action::Suspend);
+        if cfg!(feature = "new") {
+            let key = |k: &str| crate::settings::text(s.get(&["p", "Hotkeys Settings", k]));
+            for (k, place, scope, action) in [
+                ("Suspend_All_Hotkeys_Hotkey", "Pause all hotkeys", Scope::Always, Action::Command(tray::SUSPEND_ALL)),
+                ("HideThumbnailsHotkey", "Hide thumbnails", Scope::Always, Action::Command(tray::HIDE)),
+                ("ToggleLivePreviewsHotkey", "Pause live previews", Scope::Always, Action::Command(tray::PAUSE)),
+                ("ClickThroughHotkey", "Click through thumbnails", Scope::Always, Action::Command(tray::CLICK_THROUGH)),
+                ("Reload_Program_Hotkey", "Reload", Scope::Always, Action::Command(tray::RELOAD)),
+                ("Exit_Program_Hotkey", "Exit", Scope::Always, Action::Command(tray::EXIT)),
+                ("Close_All_EVE_Win_Hotkey", "Close all clients", Scope::Clients, Action::Command(tray::CLOSE_ALL)),
+                ("Close_Active_EVE_Win_Hotkey", "Close the active client", Scope::Clients, Action::CloseActive),
+            ] {
+                add(&key(k), place, scope, action);
+            }
+            for p in s.profiles() {
+                add(&s.profile_hotkey(&p), &format!("profile {p}"), Scope::Always, Action::Profile(p.clone()));
+            }
+            for (k, place, scope, action) in [
+                ("QuickGroupHotkey", "Quick Group", Scope::Quick, Action::Quick),
+                ("SwitchToPreviousWindow_Hotkey", "Previous window", Scope::Clients, Action::Previous),
+                ("CycleEveryLoggedIn_Hotkey", "Logged-in characters", Scope::Clients, Action::LoggedIn),
+                ("Login_Screen_Cycle_Hotkey", "Login screens", Scope::Login, Action::Login),
+            ] {
+                add(&any(&key(k)), place, scope, action);
+            }
+            for (text, name) in &characters {
+                add(text, name, Scope::Names(vec![name.to_string()]), Action::Switch(name.to_string()));
+            }
+        }
         for g in s.keys(&["p", "Hotkey Groups"]) {
             let names: Vec<String> = s.list(&["p", "Hotkey Groups", &g, "Characters"]).iter().map(|n| clean_title(n).to_string()).collect();
             for (key, step) in [("ForwardsHotkey", 1), ("BackwardsHotkey", -1)] {
-                let text = crate::settings::text(s.get(&["p", "Hotkey Groups", &g, key]));
+                let text = any(&crate::settings::text(s.get(&["p", "Hotkey Groups", &g, key])));
                 add(&text, &format!("group {g}"), Scope::Names(names.clone()), Action::Cycle { names: names.clone(), step });
             }
         }
-        let keys = s.hotkeys();
-        for name in &self.names {
-            if let Some((_, text)) = keys.iter().find(|(n, _)| n == name) {
-                add(text, name, Scope::Names(vec![name.clone()]), Action::Switch(name.clone()));
+        if cfg!(feature = "new") {
+            for g in s.keys(&["p", "Hotkey Groups"]) {
+                let names: Vec<String> = s.list(&["p", "Hotkey Groups", &g, "Characters"]).iter().map(|n| clean_title(n).to_string()).collect();
+                let text = any(&crate::settings::text(s.get(&["p", "Hotkey Groups", &g, "FirstCharHotkey"])));
+                add(&text, &format!("group {g}"), Scope::Names(names.clone()), Action::First(names));
+            }
+            for (p, key) in &x.programs {
+                let list = vec![p.clone()];
+                add(&any(key), &p.0, Scope::Programs(list.clone()), Action::Programs { id: String::new(), programs: list, step: 1 });
+            }
+            for g in &x.program_groups {
+                for (key, step) in [(&g.next, 1), (&g.previous, -1)] {
+                    let action = Action::Programs { id: g.name.clone(), programs: g.programs.clone(), step };
+                    add(&any(key), &format!("group {}", g.name), Scope::Programs(g.programs.clone()), action);
+                }
+            }
+        } else {
+            for (text, name) in &characters {
+                add(text, name, Scope::Names(vec![name.to_string()]), Action::Switch(name.to_string()));
             }
         }
         *lock(&HOTKEYS) = Arc::new(list);
@@ -277,13 +417,16 @@ impl App {
     /// Runs every 50 ms and whenever another window comes to the front.
     pub fn tick(&mut self) {
         let start = Instant::now();
-        let found = self.find_clients();
+        let mut found = self.find_clients();
+        let programs = self.find_programs();
         let mut changed = false;
-        for eve in found.iter().copied() {
+        let games = found.len();
+        found.extend(programs.iter().map(|p| p.0));
+        for (n, eve) in found.iter().copied().enumerate() {
             let title = window_text(eve);
             match self.clients.iter_mut().position(|c| c.eve == eve) {
                 None => {
-                    self.create(eve, title);
+                    self.create(eve, title, if n < games { "" } else { &programs[n - games].1 });
                     changed = true;
                 }
                 Some(i) => {
@@ -306,7 +449,20 @@ impl App {
             false
         });
         if changed || gone {
-            *lock(&CLIENTS) = self.clients.iter().map(|c| (c.eve as isize, c.name.clone())).collect();
+            self.share_clients();
+            self.history.retain(|h| self.clients.iter().any(|c| c.eve == *h));
+            if self.clients.is_empty() {
+                self.next_spot = None;
+            }
+            if self.cfg.extra.system_colors {
+                self.texts_changed();
+            }
+        }
+        if !self.paused
+            && self.links_now()
+            && let Some(i) = self.clients.iter().position(|c| !c.linked)
+        {
+            self.link(i);
         }
         self.follow_foreground();
         let ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -326,8 +482,13 @@ impl App {
                 s.arrived = true;
                 diag::log(&format!("switch {:.1} ms", s.started.elapsed().as_secs_f64() * 1000.0));
             }
-            if fg != self.active {
-                self.active = fg;
+            self.unfocused = None;
+            let changed = fg != self.active;
+            if changed || self.lit != fg {
+                (self.active, self.lit) = (fg, fg);
+                if changed {
+                    self.activated(fg);
+                }
                 if let Some(c) = self.clients.iter().find(|c| c.eve == fg).filter(|_| self.cfg.topmost) {
                     // SAFETY: our own window
                     unsafe { SetWindowPos(c.thumb, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
@@ -340,9 +501,18 @@ impl App {
                     self.show(i);
                 }
             }
-        } else if !self.hiding && self.cfg.hide_on_lost_focus && !self.clients.is_empty() {
+            return;
+        }
+        if !self.hiding && self.cfg.hide_on_lost_focus && !self.clients.is_empty() {
             self.hiding = true;
             self.timer(TIMER_HIDE, 500);
+        }
+        if let Some(delay) = self.cfg.extra.border_clear_delay
+            && !self.lit.is_null()
+            && self.unfocused.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(delay as u64)
+        {
+            self.lit = null_mut();
+            self.update_borders();
         }
     }
     /// 500 ms after the game lost the focus.
@@ -364,37 +534,68 @@ impl App {
     }
     fn show(&self, i: usize) {
         let c = &self.clients[i];
-        let visible = !self.cfg.hidden.contains(&c.name);
+        let x = &self.cfg.extra;
+        let visible = !self.cfg.hidden.contains(&c.name)
+            && !(c.hidden || self.paused || x.hide_all || x.hide_active && c.eve == self.active || c.is_program() && self.cfg.hidden.contains(&c.program));
         show(c.thumb, visible);
         show(c.overlay, visible && self.cfg.show_text);
         show(c.border, visible);
     }
 
-    fn create(&mut self, eve: HWND, title: String) {
+    fn create(&mut self, eve: HWND, title: String, program: &str) {
         let name = clean_title(&title).to_string();
-        let rect = self.settings.thumb_pos(&name).filter(|_| !name.is_empty()).unwrap_or(self.cfg.start);
+        let saved = self.settings.thumb_pos(&name).filter(|_| !name.is_empty()).or_else(|| self.settings.thumb_pos(program).filter(|_| !program.is_empty()));
+        let rect = saved.unwrap_or(self.cfg.start);
+        let through = if self.cfg.extra.click_through { WS_EX_TRANSPARENT } else { 0 };
         let top = if self.cfg.topmost { WS_EX_TOPMOST } else { 0 };
         let new = |class, ex, owner, text: &str| unsafe {
             CreateWindowExW(ex | WS_EX_NOACTIVATE, class, wide(text).as_ptr(), WS_POPUP, rect.0, rect.1, rect.2, rect.3, owner, null_mut(), null_mut(), null())
         };
         // SAFETY: windows of this thread; handles are checked by Windows
         let client = unsafe {
-            let thumb = new(windows_sys::w!("LpsThumb"), WS_EX_LAYERED | WS_EX_TOOLWINDOW | top, self.main, &name);
+            let thumb = new(windows_sys::w!("LpsThumb"), WS_EX_LAYERED | WS_EX_TOOLWINDOW | top | through, self.main, &name);
             SetWindowLongPtrW(thumb, GWLP_USERDATA, self.cfg.background as isize);
             SetLayeredWindowAttributes(thumb, 0, self.cfg.opacity, LWA_ALPHA);
             let overlay = new(windows_sys::w!("LpsText"), WS_EX_LAYERED | WS_EX_TRANSPARENT | top, thumb, "");
             SetLayeredWindowAttributes(overlay, overlay::KEY, 0, LWA_COLORKEY);
             let border = new(windows_sys::w!("LpsBorder"), WS_EX_TRANSPARENT | top, thumb, "");
             SetWindowRgn(border, CreateRectRgn(0, 0, 0, 0), 0);
-            let mut dwm = 0;
-            if DwmRegisterThumbnail(thumb, eve, &mut dwm) != 0 {
-                dwm = 0;
+            if self.cfg.extra.no_capture {
+                for w in [thumb, overlay, border] {
+                    SetWindowDisplayAffinity(w, WDA_EXCLUDEFROMCAPTURE);
+                }
             }
-            Client { eve, title, name: name.clone(), thumb, overlay, border, dwm, source: (0, 0), frame: None, missing: None }
+            Client {
+                eve,
+                title,
+                name: name.clone(),
+                thumb,
+                overlay,
+                border,
+                dwm: 0,
+                source: (0, 0),
+                frame: None,
+                missing: None,
+                program: program.to_string(),
+                was: name.clone(),
+                linked: false,
+                hidden: false,
+                excluded: false,
+                quick: None,
+                alert: None,
+            }
         };
         diag::log(&format!("new client, {} now", self.clients.len() + 1));
         self.clients.push(client);
         let i = self.clients.len() - 1;
+        if !self.cfg.extra.slow_start && !self.paused {
+            self.link(i);
+        }
+        if saved.is_none() {
+            self.auto_place(i);
+        } else {
+            self.make_room();
+        }
         self.set_text(i);
         self.fit_thumb(i);
         self.restore_client(i);
@@ -407,7 +608,9 @@ impl App {
             self.timer(TIMER_HIDE, 500);
         }
         self.show_pending = true;
-        self.add_name(name);
+        if program.is_empty() {
+            self.add_name(name);
+        }
     }
     fn rename(&mut self, i: usize, title: String) {
         let name = clean_title(&title).to_string();
@@ -419,9 +622,26 @@ impl App {
         c.name = name.clone();
         // SAFETY: our own window
         unsafe { SetWindowTextW(c.thumb, wide(&name).as_ptr()) };
-        let rect = if name.is_empty() { Some(self.cfg.start) } else { self.settings.thumb_pos(&name) };
+        if c.is_program() {
+            self.set_text(i);
+            return;
+        }
+        let x = &self.cfg.extra;
+        if !name.is_empty() {
+            c.was.clone_from(&name);
+        }
+        c.quick = c.quick.filter(|_| x.keep_quick);
+        c.excluded &= x.keep_excluded;
+        c.alert = None;
+        QUICK.store(self.clients.iter().any(|c| c.quick.is_some()), Relaxed);
+        let rect = if !name.is_empty() { self.settings.thumb_pos(&name) } else { (!self.cfg.extra.keep_place).then_some(self.cfg.start) };
         if let Some(r) = rect {
             self.place_thumb(i, r);
+        }
+        if rect.is_none() != name.is_empty() {
+            self.auto_place(i);
+        } else if rect.is_some() {
+            self.make_room();
         }
         self.set_text(i);
         self.restore_client(i);
@@ -443,13 +663,23 @@ impl App {
             self.update_hotkeys();
         }
     }
-    fn set_text(&self, i: usize) {
+    fn set_text(&mut self, i: usize) {
+        let name = self.label(i);
         let c = &self.clients[i];
-        let (system, dps) = lock(&TEXTS).get(&c.name).cloned().unwrap_or_default();
+        let x = &self.cfg.extra;
+        let mut info = if c.is_program() { Info::default() } else { lock(&TEXTS).get(&c.name).cloned().unwrap_or_default() };
+        if x.hide_focused_dps && c.eve == self.active {
+            (info.dps, info.types) = Default::default();
+        }
+        let event = self.alert_on(c).filter(|_| x.alert_text).map_or("", |e| EVENTS[e].1);
         let text = Text {
-            name: c.name.clone(),
-            system,
-            dps,
+            name,
+            system_color: if x.system_colors { self.colors.get(&info.system) } else { None },
+            system: info.system,
+            dps: info.dps,
+            types: info.types,
+            event: event.into(),
+            fit: x.fit_text,
             font: self.cfg.text_font.clone(),
             size: self.cfg.text_size,
             color: self.cfg.custom(&c.name).text.unwrap_or(self.cfg.text_color),
@@ -459,6 +689,10 @@ impl App {
     }
     /// The log reader has new systems or DPS values.
     pub fn texts_changed(&mut self) {
+        if self.cfg.extra.system_colors {
+            let texts = lock(&TEXTS);
+            self.colors.update(self.clients.iter().filter(|c| !c.is_program()).filter_map(|c| texts.get(&c.name)).map(|t| t.system.as_str()));
+        }
         for i in 0..self.clients.len() {
             self.set_text(i);
         }
@@ -516,30 +750,46 @@ impl App {
     /// which is much faster than showing and hiding windows.
     fn shape_border(&mut self, i: usize) {
         let cfg = &self.cfg;
+        let alert = self.alert_on(&self.clients[i]);
         let c = &mut self.clients[i];
         let custom = cfg.custom(&c.name);
-        let frame = if c.eve == self.active && cfg.highlight {
+        let x = &cfg.extra;
+        let frame = if c.eve == self.lit && cfg.highlight {
             Some((custom.border.unwrap_or(cfg.highlight_color), cfg.highlight_width))
+        } else if c.excluded {
+            Some((x.excluded_color, cfg.highlight_width))
+        } else if c.quick.is_some() {
+            Some((x.quick_color, cfg.highlight_width))
         } else if cfg.all_borders {
             Some((custom.inactive.unwrap_or(cfg.inactive_color), cfg.inactive_width))
         } else {
             None
         };
         let (_, _, w, h) = window_rect(c.thumb);
-        let frame = frame.map(|(color, width)| (color, width, w, h));
+        let flash = alert.filter(|_| x.flash.is_some() && c.alert.as_ref().is_some_and(|a| a.on)).map(|e| (x.alerts[e].color, cfg.highlight_width));
+        // outer and inner border
+        let frame = match (frame, flash) {
+            (Some(f), Some(a)) if x.alert_layout == 1 => Some([f, a]),
+            (Some(f), Some(a)) if x.alert_layout == 2 => Some([a, f]),
+            (_, Some(a)) => Some([a, (a.0, 0)]),
+            (f, None) => f.map(|f| [f, (f.0, 0)]),
+        };
+        let frame = frame.map(|f| (f, w, h));
         if frame == c.frame {
             return;
         }
         // SAFETY: our own window; Windows takes over the region
         unsafe {
             let shape = CreateRectRgn(0, 0, if frame.is_some() { w } else { 0 }, h);
-            if let Some((color, t, ..)) = frame {
+            if let Some(([outer, inner], ..)) = frame {
+                let t = outer.1 + inner.1;
+                let colors = pack(outer, inner.0);
                 let inner = CreateRectRgn(t, t, w - t, h - t);
                 if w > 2 * t && h > 2 * t {
                     CombineRgn(shape, shape, inner, RGN_DIFF);
                 }
                 DeleteObject(inner);
-                SetWindowLongPtrW(c.border, GWLP_USERDATA, color as isize);
+                SetWindowLongPtrW(c.border, GWLP_USERDATA, colors);
             }
             SetWindowRgn(c.border, shape, 1);
             InvalidateRect(c.border, null(), 1);
@@ -550,7 +800,8 @@ impl App {
     // --- switching ---
 
     fn wants_maximized(&self, eve: HWND) -> bool {
-        self.cfg.always_maximize || self.cfg.track_positions && self.clients.iter().find(|c| c.eve == eve).and_then(|c| self.settings.client_pos(&c.name)).is_some_and(|(_, max)| max)
+        let client = self.clients.iter().find(|c| c.eve == eve && !c.is_program());
+        client.is_some_and(|c| self.cfg.always_maximize || self.cfg.track_positions && self.settings.client_pos(&c.name).is_some_and(|(_, max)| max))
     }
     fn activate(&mut self, eve: HWND, mask: bool) {
         // SAFETY: state queries
@@ -629,25 +880,35 @@ impl App {
             KillTimer(self.main, TIMER_MINIMIZE);
             let fg = GetForegroundWindow();
             for c in &self.clients {
-                if c.eve != self.keep && c.eve != fg && !c.name.is_empty() && !self.cfg.dont_minimize.contains(&c.name) && IsIconic(c.eve) == 0 {
+                if c.eve != self.keep && c.eve != fg && !c.is_program() && !c.name.is_empty() && !self.cfg.dont_minimize.contains(&c.name) && IsIconic(c.eve) == 0 {
                     ShowWindowAsync(c.eve, SW_FORCEMINIMIZE);
                 }
             }
         }
     }
-    pub fn hotkey(&mut self, i: usize, list_id: isize) {
+    /// Some = a command of the tray menu to run, which must not happen inside `with`.
+    pub fn hotkey(&mut self, i: usize, list_id: isize) -> Option<usize> {
         let list = Arc::clone(&lock(&HOTKEYS));
         if Arc::as_ptr(&list) as isize != list_id {
-            return;
+            return None;
         }
-        let Some(h) = list.get(i) else { return };
+        let h = list.get(i)?;
         if !h.pending.swap(false, Relaxed) {
-            return; // meant for an older list at the same address
+            return None; // meant for an older list at the same address
         }
+        let mut command = None;
         // a character can have two windows, for example a disconnected one: the one used last counts
         let order = self.find_clients();
         let place = |h: HWND| order.iter().position(|o| *o == h).unwrap_or(usize::MAX);
-        let online = |name: &str| self.clients.iter().filter(|c| !name.is_empty() && c.name == name).min_by_key(|c| place(c.eve)).map(|c| c.eve);
+        let keep = self.cfg.extra.keep_hotkeys;
+        let online = |name: &str| {
+            let find = |f: &dyn Fn(&&Client) -> bool| self.clients.iter().filter(|c| !name.is_empty() && !c.is_program()).filter(f).min_by_key(|c| place(c.eve)).map(|c| c.eve);
+            find(&|c| c.name == name).or_else(|| find(&|c| keep && c.name.is_empty() && c.was == name))
+        };
+        // skips characters that are not in the groups right now
+        let member = |name: &str| online(name).filter(|h| self.in_groups(*h));
+        let now = self.current();
+        let at = |list: &[HWND]| list.iter().position(|h| *h == now);
         let to = match &h.action {
             Action::Suspend => {
                 toggle_suspend();
@@ -655,12 +916,70 @@ impl App {
             }
             Action::Switch(name) => online(name),
             Action::Cycle { names, step } => {
-                // a switch still on its way counts as done, so fast presses move on
-                // SAFETY: state query
-                let fg = unsafe { GetForegroundWindow() };
-                let now = self.switch.as_ref().filter(|s| !s.arrived && (s.from == fg || fg.is_null())).map_or(fg, |s| s.to);
+                let active = self.clients.iter().find(|c| c.eve == now).map_or("", |c| if c.name.is_empty() && keep { &c.was } else { &c.name });
+                let at = names.iter().position(|n| n.eq_ignore_ascii_case(active));
+                let targets: Vec<_> = names.iter().map(|n| member(n)).collect();
+                self.cycle(&names.join("\n"), at, &targets, *step)
+            }
+            Action::First(names) => {
+                let to = names.iter().find_map(|n| member(n));
+                self.after_quick = None;
+                to
+            }
+            Action::Quick => {
+                let list = self.quick_group();
+                let targets: Vec<_> = list.iter().copied().map(Some).collect();
+                let at = at(&list);
+                let to = if self.too_fast() { None } else { next_in_group(list.len(), at, 1, |_| true).and_then(|i| targets[i]) };
+                if to.is_some() {
+                    self.after_quick = Some(!self.cfg.extra.quick_restarts);
+                }
+                to
+            }
+            Action::Previous => {
+                let to = self.history.iter().copied().find(|h| *h != now);
+                if self.too_fast() { None } else { to }
+            }
+            Action::LoggedIn => {
+                let mut names: Vec<&str> = self.clients.iter().filter(|c| !c.name.is_empty() && !c.is_program()).map(|c| c.name.as_str()).collect();
+                names.sort_unstable();
+                names.dedup();
                 let active = self.clients.iter().find(|c| c.eve == now).map_or("", |c| &c.name);
-                next_in_group(names, active, *step, |n| online(n).is_some()).and_then(online)
+                let (at, targets) = (names.iter().position(|n| *n == active), names.iter().map(|n| member(n)).collect::<Vec<_>>());
+                self.cycle("\0logged in", at, &targets, 1)
+            }
+            Action::Login => {
+                let mut list: Vec<HWND> = self.clients.iter().filter(|c| !c.is_program() && c.name.is_empty() && !(keep && !c.was.is_empty())).map(|c| c.eve).collect();
+                list.sort_by_cached_key(|h| (start_time(*h), *h as usize));
+                if !self.cfg.extra.oldest_first {
+                    list.reverse();
+                }
+                let targets: Vec<_> = list.iter().map(|h| Some(*h).filter(|h| self.in_groups(*h))).collect();
+                self.cycle("\0login", at(&list), &targets, 1)
+            }
+            Action::Programs { id, programs, step } => {
+                let open = lock(&PROGRAMS).clone();
+                let list: Vec<HWND> = programs.iter().map(|p| open.iter().find(|o| o.0 == *p).map_or(null_mut(), |o| o.1 as HWND)).collect();
+                if id.is_empty() {
+                    list.first().copied().filter(|h| !h.is_null())
+                } else {
+                    let targets: Vec<_> = list.iter().map(|h| Some(*h).filter(|h| !h.is_null() && self.in_groups(*h))).collect();
+                    self.cycle(&format!("\0{id}"), at(&list), &targets, *step)
+                }
+            }
+            Action::CloseActive => {
+                if self.clients.iter().any(|c| c.eve == now && !c.is_program()) {
+                    close(now);
+                }
+                None
+            }
+            Action::Command(c) => {
+                command = Some(*c);
+                None
+            }
+            Action::Profile(name) => {
+                command = self.settings.profiles().iter().position(|p| p == name).map(|i| tray::PROFILE + i);
+                None
             }
         };
         match to {
@@ -668,6 +987,7 @@ impl App {
             None if h.needs_menu_mask() => press_own_key(),
             None => {}
         }
+        command
     }
 
     // --- mouse on a thumbnail ---
@@ -688,7 +1008,7 @@ impl App {
         if self.index(thumb).is_none() {
             return;
         }
-        self.drag = Some(Drag { thumb, all: keys & MK_CONTROL != 0, from: cursor(), rects: self.rects(), resizing: false, moved: false });
+        self.drag = Some(Drag { thumb, all: keys & MK_CONTROL != 0, from: cursor(), rects: self.rects(), resizing: false, moved: false, buttons: 0 });
         // SAFETY: our own window
         unsafe { SetCapture(thumb) };
     }
@@ -697,6 +1017,10 @@ impl App {
     }
     /// Right button held: move. Both buttons: resize all, or with Ctrl only this one.
     fn drag_to(&mut self, keys: u32) {
+        if cfg!(feature = "new") {
+            self.gesture_to(keys);
+            return;
+        }
         let now = cursor();
         let Some(d) = &mut self.drag else { return };
         if keys & MK_RBUTTON == 0 {
@@ -711,13 +1035,20 @@ impl App {
             self.drag.as_mut().unwrap().rects = rects;
             return;
         }
+        let all = if resizing { keys & MK_CONTROL == 0 } else { d.all };
+        self.move_drag(all);
+    }
+    /// Moves or resizes to the mouse.
+    fn move_drag(&mut self, all: bool) {
+        let now = cursor();
+        let Some(d) = &mut self.drag else { return };
+        let resizing = d.resizing;
         let (dx, dy) = (now.0 - d.from.0, now.1 - d.from.1);
         if (dx, dy) == (0, 0) && !d.moved {
             return;
         }
         d.moved = true;
         let (thumb, rects) = (d.thumb, d.rects.clone());
-        let all = if resizing { keys & MK_CONTROL == 0 } else { d.all };
         let Some((_, own)) = rects.iter().find(|(t, _)| *t == thumb) else { return };
         let size = ((own.2 + dx).max(self.cfg.min_size.0), (own.3 + dy).max(self.cfg.min_size.1));
         for (t, r) in &rects {
@@ -741,6 +1072,9 @@ impl App {
                     self.place_thumb(i, r);
                 }
             }
+            if d.moved && self.cfg.extra.auto_save {
+                self.save_thumb_positions();
+            }
         }
     }
     fn stop_drag(&mut self) {
@@ -753,16 +1087,16 @@ impl App {
     // --- tray menu commands ---
 
     pub fn names(&self) -> Vec<String> {
-        self.clients.iter().filter(|c| !c.name.is_empty()).map(|c| c.name.clone()).collect()
+        self.clients.iter().filter(|c| !c.name.is_empty() && !c.is_program()).map(|c| c.name.clone()).collect()
     }
     pub fn save_thumb_positions(&mut self) {
-        for c in self.clients.iter().filter(|c| !c.name.is_empty()) {
-            self.settings.set_thumb_pos(&c.name, window_rect(c.thumb));
+        for c in self.clients.iter().filter(|c| !c.key().is_empty()) {
+            self.settings.set_thumb_pos(c.key(), window_rect(c.thumb));
         }
         self.changed();
     }
     pub fn save_client_positions(&mut self) {
-        for c in self.clients.iter().filter(|c| !c.name.is_empty()) {
+        for c in self.clients.iter().filter(|c| !c.name.is_empty() && !c.is_program()) {
             // SAFETY: p is valid for writing
             let (r, max) = unsafe {
                 let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..std::mem::zeroed() };
@@ -787,7 +1121,7 @@ impl App {
     }
     fn restore_client(&self, i: usize) {
         let c = &self.clients[i];
-        if !self.cfg.track_positions || c.name.is_empty() {
+        if !self.cfg.track_positions || c.name.is_empty() || c.is_program() {
             return;
         }
         let Some((r, max)) = self.settings.client_pos(&c.name) else { return };
@@ -810,9 +1144,18 @@ impl App {
         }
     }
     pub fn close_all(&self) {
-        for c in &self.clients {
-            // SAFETY: asks the client to close, like its X button
-            unsafe { PostMessageW(c.eve, WM_SYSCOMMAND, SC_CLOSE as usize, 0) };
+        let x = &self.cfg.extra;
+        // SAFETY: state query
+        let fg = unsafe { GetForegroundWindow() };
+        for c in self.clients.iter().filter(|c| !c.is_program()) {
+            let keep = x.dont_close.contains(&c.name)
+                || x.keep_login && c.name.is_empty()
+                || x.keep_active && c.eve == fg
+                || x.keep_excluded_open && c.excluded
+                || x.keep_quick_open && c.quick.is_some();
+            if !keep {
+                close(c.eve);
+            }
         }
     }
     pub fn tracks_positions(&self) -> bool {
@@ -823,8 +1166,407 @@ impl App {
         self.settings.set(&["p", "Client Settings", "TrackClientPossitions"], (on as i32).into());
         self.changed();
     }
+
+    // --- variant New ---
+
+    /// Tells the keyboard hook and the log reader about the clients.
+    fn share_clients(&self) {
+        let keep = self.cfg.extra.keep_hotkeys;
+        let name = |c: &Client| if keep && c.name.is_empty() { c.was.clone() } else { c.name.clone() };
+        *lock(&CLIENTS) = self.clients.iter().filter(|c| !c.is_program()).map(|c| (c.eve as isize, name(c))).collect();
+    }
+    /// The windows of the other programs in the settings, looked for once a second.
+    fn find_programs(&mut self) -> Vec<(HWND, String)> {
+        let x = &self.cfg.extra;
+        if self.programs.1.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+            // SAFETY: state query
+            return self.programs.0.iter().filter(|p| unsafe { IsWindow(p.0) } != 0).cloned().collect();
+        }
+        self.programs.1 = Some(Instant::now());
+        let mut wanted: Vec<&Program> = x.programs.iter().map(|p| &p.0).chain(x.program_groups.iter().flat_map(|g| &g.programs)).collect();
+        wanted.dedup();
+        let mut open: Vec<(Program, isize)> = vec![];
+        if !wanted.is_empty() {
+            let old = lock(&PROGRAMS).clone();
+            let windows = program_windows();
+            for p in wanted {
+                let fits = |w: &&(HWND, String, String)| w.1.eq_ignore_ascii_case(&p.0) && (p.1.is_empty() || w.2 == p.1) && !self.clients.iter().any(|c| c.eve == w.0 && !c.is_program());
+                // the same window as before, or the top one
+                let same = old.iter().find(|o| o.0 == *p).and_then(|o| windows.iter().filter(fits).find(|w| w.0 as isize == o.1));
+                if !open.iter().any(|o| o.0 == *p)
+                    && let Some(w) = same.or_else(|| windows.iter().find(fits))
+                {
+                    open.push((p.clone(), w.0 as isize));
+                }
+            }
+        }
+        let mut list: Vec<(HWND, String)> = vec![];
+        for ((exe, title), h) in &open {
+            if !list.iter().any(|l| l.0 as isize == *h) {
+                list.push((*h as HWND, if title.is_empty() { exe.clone() } else { title.clone() }));
+            }
+        }
+        *lock(&PROGRAMS) = open;
+        self.programs.0.clone_from(&list);
+        list
+    }
+    /// The name on the thumbnail.
+    fn label(&mut self, i: usize) -> String {
+        let c = &self.clients[i];
+        let x = &self.cfg.extra;
+        let name = if c.name.is_empty() && x.keep_label { &c.was } else { &c.name };
+        if x.anonymous {
+            let id = if name.is_empty() { format!("\0{}", c.eve as usize) } else { name.to_lowercase() };
+            if let Some(a) = self.aliases.get(&id) {
+                return a.clone();
+            }
+            let random = |n: usize| std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), 0) as usize % n;
+            let taken = |a: &str| self.aliases.values().any(|t| t.eq_ignore_ascii_case(a));
+            let free: Vec<&String> = x.aliases.iter().filter(|a| !taken(a)).collect();
+            let mut alias = if free.is_empty() { String::new() } else { free[random(free.len())].clone() };
+            while alias.is_empty() || taken(&alias) {
+                alias = format!("Pilot {}", 1000 + random(9000));
+            }
+            self.aliases.insert(id, alias.clone());
+            return alias;
+        }
+        x.labels.get(&name.to_lowercase()).unwrap_or(name).clone()
+    }
+    /// With "create previews one by one": the first ones 3 s after the start, then four a second.
+    fn links_now(&self) -> bool {
+        self.started.elapsed() >= Duration::from_secs(3) && Instant::now() >= self.next_link
+    }
+    /// Starts the live picture.
+    fn link(&mut self, i: usize) {
+        self.next_link = Instant::now() + Duration::from_millis(250);
+        let c = &mut self.clients[i];
+        c.linked = true;
+        // SAFETY: a valid pointer
+        let failed = c.dwm == 0 && unsafe { DwmRegisterThumbnail(c.thumb, c.eve, &mut c.dwm) } != 0;
+        if failed {
+            c.dwm = 0;
+            if self.cfg.extra.pause_on_failure && !self.paused {
+                self.pause();
+                return;
+            }
+        }
+        self.fit_thumb(i);
+    }
+    /// Pauses the live pictures or goes on with them.
+    pub fn pause(&mut self) {
+        self.paused = !self.paused;
+        for i in 0..self.clients.len() {
+            if self.paused {
+                let c = &mut self.clients[i];
+                if c.dwm != 0 {
+                    // SAFETY: registered by `link`
+                    unsafe { DwmUnregisterThumbnail(c.dwm) };
+                }
+                (c.dwm, c.linked) = (0, false);
+            } else {
+                self.link(i);
+            }
+            self.refresh(i);
+        }
+    }
+    /// Shows or hides a thumbnail after a setting changed.
+    fn refresh(&self, i: usize) {
+        let c = &self.clients[i];
+        // SAFETY: state query
+        if !self.hiding || c.name.is_empty() || unsafe { IsWindowVisible(c.thumb) } != 0 {
+            self.show(i);
+        }
+    }
+    /// Another client is active now.
+    fn activated(&mut self, fg: HWND) {
+        self.history.retain(|h| *h != fg);
+        self.history.insert(0, fg);
+        let x = &self.cfg.extra;
+        let (hide_active, texts) = (x.hide_active, x.hide_focused_dps || x.hide_focused_alert || x.clear_on_switch);
+        if x.clear_on_switch
+            && let Some(c) = self.clients.iter_mut().find(|c| c.eve == fg)
+        {
+            c.alert = None;
+        }
+        for i in 0..self.clients.len() {
+            if hide_active && !self.show_pending && !self.hiding {
+                self.refresh(i);
+            }
+            if texts {
+                self.set_text(i);
+            }
+        }
+    }
+
+    // automatic places
+
+    /// Finds a place for a thumbnail that has no saved one.
+    fn auto_place(&mut self, i: usize) {
+        let x = &self.cfg.extra;
+        if !(if self.clients[i].name.is_empty() { x.place_login } else { x.place_unsaved }) {
+            return;
+        }
+        let taken = self.other_rects(i);
+        let grid = place::Grid { first: self.cfg.start, screen: place::monitor_at(self.cfg.start.0, self.cfg.start.1), direction: x.direction, step: x.step };
+        let spot = if x.place_free { grid.free(&taken) } else { grid.next(self.next_spot) };
+        if let Some(s) = spot {
+            self.next_spot = Some(s);
+            self.place_thumb(i, (s.0, s.1, self.cfg.start.2, self.cfg.start.3));
+        }
+    }
+    fn other_rects(&self, i: usize) -> Vec<Rect4> {
+        self.clients.iter().enumerate().filter(|(n, _)| *n != i).map(|(_, c)| window_rect(c.thumb)).collect()
+    }
+    /// Thumbnails without a saved place make room for the others.
+    fn make_room(&mut self) {
+        if !(self.cfg.extra.place_unsaved && self.cfg.extra.place_free) {
+            return;
+        }
+        for i in 0..self.clients.len() {
+            let c = &self.clients[i];
+            let r = window_rect(c.thumb);
+            if !c.name.is_empty() && self.settings.thumb_pos(&c.name).or_else(|| self.settings.thumb_pos(c.key())).is_none() && self.other_rects(i).iter().any(|o| place::overlap(&r, o)) {
+                self.auto_place(i);
+            }
+        }
+    }
+    /// Brings thumbnails back that are not completely on the screens. Returns how many.
+    pub fn recover(&mut self) -> usize {
+        let screens = place::monitors();
+        let mut n = 0;
+        for i in 0..self.clients.len() {
+            let r = window_rect(self.clients[i].thumb);
+            if let Some((x, y)) = place::recover(r, &screens) {
+                let to = (x, y, r.2, r.3);
+                self.place_thumb(i, to);
+                let key = self.clients[i].key().to_string();
+                if !key.is_empty() {
+                    self.settings.set_thumb_pos(&key, to);
+                    self.changed();
+                }
+                n += 1;
+            }
+        }
+        n
+    }
+
+    // groups
+
+    /// The client the next switch starts from. A switch still on its way counts as done, so fast presses move on.
+    fn current(&self) -> HWND {
+        // SAFETY: state query
+        let fg = unsafe { GetForegroundWindow() };
+        self.switch.as_ref().filter(|s| !s.arrived && (s.from == fg || fg.is_null())).map_or(fg, |s| s.to)
+    }
+    fn in_groups(&self, h: HWND) -> bool {
+        self.clients.iter().find(|c| c.eve == h).is_none_or(|c| !c.excluded && !(c.quick.is_some() && self.cfg.extra.quick_skipped))
+    }
+    /// A held group hotkey switches only so often.
+    fn too_fast(&mut self) -> bool {
+        let fast = self.last_cycle.is_some_and(|t| t.elapsed() < Duration::from_millis(self.cfg.extra.cycle_delay as u64));
+        if !fast {
+            self.last_cycle = Some(Instant::now());
+        }
+        fast
+    }
+    /// The next target of a group. `at`: place of the active client.
+    fn cycle(&mut self, id: &str, at: Option<usize>, targets: &[Option<HWND>], step: i32) -> Option<HWND> {
+        if self.too_fast() {
+            return None;
+        }
+        let at = match self.after_quick.take() {
+            _ if self.cfg.extra.keep_positions => self.positions.get(id).copied(),
+            Some(true) => self.positions.get(id).copied(),
+            Some(false) => None,
+            None => at,
+        };
+        let i = next_in_group(targets.len(), at, step, |i| targets[i].is_some())?;
+        self.positions.insert(id.to_string(), i);
+        targets[i]
+    }
+    /// Clients of the Quick Group in their order.
+    fn quick_group(&self) -> Vec<HWND> {
+        let mut list: Vec<&Client> = self.clients.iter().filter(|c| c.quick.is_some()).collect();
+        if self.cfg.extra.quick_by_name {
+            list.sort_by(|a, b| (&a.name, a.quick).cmp(&(&b.name, b.quick)));
+        } else {
+            list.sort_by_key(|c| c.quick);
+        }
+        list.iter().map(|c| c.eve).collect()
+    }
+    fn group_changed(&mut self, i: usize) {
+        QUICK.store(self.clients.iter().any(|c| c.quick.is_some()), Relaxed);
+        self.shape_border(i);
+    }
+
+    // mouse actions
+
+    fn gesture(&mut self, thumb: HWND, keys: u32) {
+        let Some(i) = self.index(thumb) else { return };
+        let action = self.cfg.extra.gestures.get(&(keys & 15)).copied();
+        let eve = self.clients[i].eve;
+        let (all, resizing) = match action {
+            Some(Gesture::Move { all }) => (all, false),
+            Some(Gesture::Resize { all }) => (all, true),
+            _ if self.drag.is_some() => return,
+            Some(Gesture::Activate) => return self.activate(eve, false),
+            Some(Gesture::Minimize) => {
+                // SAFETY: asks the client to minimize itself
+                unsafe { PostMessageW(eve, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) };
+                return;
+            }
+            Some(Gesture::Close) => return close(eve),
+            Some(Gesture::Hide) => {
+                self.clients[i].hidden = true;
+                return self.show(i);
+            }
+            Some(Gesture::Exclude) => {
+                let c = &mut self.clients[i];
+                (c.excluded, c.quick) = (!c.excluded, None);
+                return self.group_changed(i);
+            }
+            Some(Gesture::Quick) => {
+                self.quick_count += 1;
+                let c = &mut self.clients[i];
+                c.quick = if c.quick.is_some() { None } else { Some(self.quick_count) };
+                c.excluded &= c.quick.is_none();
+                return self.group_changed(i);
+            }
+            None => return,
+        };
+        if !self.cfg.extra.locked {
+            self.drag = Some(Drag { thumb, all, from: cursor(), rects: self.rects(), resizing, moved: false, buttons: keys & (LEFT | RIGHT) });
+            // SAFETY: our own window
+            unsafe { SetCapture(thumb) };
+        }
+    }
+    /// The mouse moved or a button was released.
+    fn gesture_to(&mut self, keys: u32) {
+        let Some(d) = &self.drag else { return };
+        if keys & (LEFT | RIGHT) == d.buttons {
+            let all = d.all;
+            return self.move_drag(all);
+        }
+        let (thumb, moved, saved) = (d.thumb, d.moved, self.cfg.extra.auto_save);
+        let next = self.cfg.extra.gestures.get(&(keys & 15));
+        if keys & (LEFT | RIGHT) != 0 && matches!(next, Some(Gesture::Move { .. } | Gesture::Resize { .. })) {
+            if moved && saved {
+                self.save_thumb_positions();
+            }
+            self.gesture(thumb, keys);
+        } else {
+            self.end_drag();
+        }
+    }
+
+    // alerts
+
+    /// The alert to show on a thumbnail right now.
+    fn alert_on(&self, c: &Client) -> Option<usize> {
+        let x = &self.cfg.extra;
+        c.alert.as_ref().filter(|a| a.visible && !(x.hide_focused_alert && c.eve == self.active && c.eve == self.lit)).map(|a| a.event)
+    }
+    /// The log reader found new alerts.
+    pub fn new_alerts(&mut self) {
+        let mut list: Vec<(String, usize)> = vec![];
+        for (name, event) in std::mem::take(&mut *lock(&ALERTS)) {
+            // one per character: the last or the first one
+            match list.iter_mut().find(|l| l.0 == name) {
+                Some(l) if self.cfg.extra.latest_alert => l.1 = event,
+                Some(_) => {}
+                None => list.push((name, event)),
+            }
+        }
+        // SAFETY: state query
+        let fg = unsafe { GetForegroundWindow() };
+        let now = Instant::now();
+        for (name, event) in list {
+            let Some(i) = self.clients.iter().position(|c| c.name == name && !c.is_program()) else { continue };
+            let x: &Extra = &self.cfg.extra;
+            let c = &mut self.clients[i];
+            let focused = c.eve == fg;
+            let (hide, mute) = (focused && (x.hide_focused_alert || x.hide_active), focused && x.mute_focused);
+            if hide && mute || c.alert.is_some() && !x.latest_alert {
+                continue;
+            }
+            let after = |ms: u32| now + Duration::from_millis(ms as u64);
+            c.alert = Some(Shown { event, until: after(x.alert_time), visible: !hide, on: true, next: after(x.flash.unwrap_or(0)) });
+            if !mute {
+                sound::play_alert(x, event);
+            }
+            self.set_text(i);
+            self.shape_border(i);
+            self.timer(TIMER_ALERT, 50);
+        }
+    }
+    /// Flashes the borders and ends the alerts.
+    pub fn alert_tick(&mut self) {
+        let now = Instant::now();
+        let mut left = false;
+        for i in 0..self.clients.len() {
+            let Some(a) = &mut self.clients[i].alert else { continue };
+            if now >= a.until {
+                self.clients[i].alert = None;
+            } else {
+                left = true;
+                if let Some(ms) = self.cfg.extra.flash.filter(|_| now >= a.next) {
+                    a.on = !a.on;
+                    a.next = now + Duration::from_millis(ms as u64);
+                }
+            }
+            self.set_text(i);
+            self.shape_border(i);
+        }
+        if !left {
+            // SAFETY: timer on our own window
+            unsafe { KillTimer(self.main, TIMER_ALERT) };
+        }
+    }
+
+    // switches in the tray menu
+
+    pub fn extra(&self) -> &Extra {
+        &self.cfg.extra
+    }
+    /// Turns a setting on or off that can also be changed in the tray menu or with a hotkey.
+    pub fn toggle(&mut self, section: &str, key: &str) {
+        let path = ["p", section, key];
+        let on = !crate::settings::on(self.settings.get(&path));
+        self.settings.set(&path, (on as i32).into());
+        self.changed();
+        match key {
+            "HideThumbnails" => {
+                for i in 0..self.clients.len() {
+                    self.clients[i].hidden &= on;
+                    self.refresh(i);
+                }
+            }
+            "ClickThroughActive" => {
+                for c in &self.clients {
+                    // SAFETY: our own window
+                    unsafe {
+                        let ex = GetWindowLongPtrW(c.thumb, GWL_EXSTYLE) & !(WS_EX_TRANSPARENT as isize);
+                        SetWindowLongPtrW(c.thumb, GWL_EXSTYLE, ex | if on { WS_EX_TRANSPARENT as isize } else { 0 });
+                    }
+                }
+            }
+            "AnonymizeThumbnails" => (0..self.clients.len()).for_each(|i| self.set_text(i)),
+            "AutoSaveThumbnailPositions" if on => self.save_thumb_positions(),
+            "ShowThumbnailsAlwaysOnTop" => self.rebuild(),
+            _ => {}
+        }
+    }
 }
 
+/// Asks a window to close, like its X button.
+fn close(h: HWND) {
+    // SAFETY: a posted message, which fails when the window is gone
+    unsafe { PostMessageW(h, WM_SYSCOMMAND, SC_CLOSE as usize, 0) };
+}
+/// Colour and width of the outer border and the colour of the inner one, for `border_proc`.
+fn pack(outer: (COLORREF, i32), inner: COLORREF) -> isize {
+    outer.0 as isize | (inner as isize) << 24 | (outer.1.min(0x7FFF) as isize) << 48
+}
 fn destroy(c: &Client) {
     // SAFETY: our own windows; the owned ones go together with the thumbnail
     unsafe {
@@ -883,6 +1625,21 @@ fn snap(r: Rect4, others: &[Rect4], range: i32) -> Option<Rect4> {
     best.map(|(_, r)| r)
 }
 
+/// When the program of a window was started.
+fn start_time(h: HWND) -> u64 {
+    use windows_sys::Win32::System::Threading::*;
+    // SAFETY: the process handle is closed, all structures are valid for writing
+    unsafe {
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, &mut pid);
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        let mut t = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 4];
+        let [start, end, kernel, user] = &mut t;
+        GetProcessTimes(p, start, end, kernel, user);
+        CloseHandle(p);
+        (t[0].dwHighDateTime as u64) << 32 | t[0].dwLowDateTime as u64
+    }
+}
 /// Fills the window with the colour kept in its user data.
 unsafe fn fill(h: HWND, dc: HDC) -> isize {
     unsafe {
@@ -900,6 +1657,7 @@ unsafe extern "system" fn thumb_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
         WM_ERASEBKGND => return unsafe { fill(h, w as HDC) },
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
         WM_CLOSE => return 0,
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN if cfg!(feature = "new") => _ = with(|a| a.gesture(h, keys)),
         WM_LBUTTONDOWN => _ = with(|a| if a.drag.is_none() { a.click(h, keys) } else { a.drag_to(keys) }),
         WM_RBUTTONDOWN => _ = with(|a| a.start_drag(h, keys)),
         WM_MOUSEMOVE | WM_LBUTTONUP | WM_RBUTTONUP => _ = with(|a| a.drag_to(keys)),
@@ -925,7 +1683,18 @@ unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w: usize, l: isize) -> i
 }
 unsafe extern "system" fn border_proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
     match m {
-        WM_ERASEBKGND => unsafe { fill(h, w as HDC) },
+        WM_ERASEBKGND => unsafe {
+            let colors = GetWindowLongPtrW(h, GWLP_USERDATA);
+            let mut r = RECT::default();
+            GetClientRect(h, &mut r);
+            for color in [colors & 0xFF_FFFF, colors >> 24 & 0xFF_FFFF] {
+                let brush = CreateSolidBrush(color as u32);
+                FillRect(w as HDC, &r, brush);
+                DeleteObject(brush);
+                InflateRect(&mut r, -((colors >> 48) as i32), -((colors >> 48) as i32));
+            }
+            1
+        },
         WM_NCHITTEST => HTTRANSPARENT as isize,
         _ => unsafe { DefWindowProcW(h, m, w, l) },
     }

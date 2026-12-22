@@ -1,8 +1,9 @@
 //! Hotkeys written the AutoHotkey way ("^Tab", "XButton2", "XButton1 & 1").
 //! `Engine` decides what a key event does; `hook` feeds it from Windows on a thread of its own.
+use crate::extra::Program;
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::VkKeyScanW;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, VkKeyScanExW, VkKeyScanW};
 
 /// Mouse wheel "keys", outside the range of virtual-key codes.
 pub const WHEEL_UP: u16 = 0x101;
@@ -64,6 +65,9 @@ impl Key {
     }
 }
 
+/// Look for a character in all installed keyboard layouts when the current one does not have it.
+pub static OTHER_LAYOUTS: AtomicBool = AtomicBool::new(false);
+
 /// When a hotkey is live.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Scope {
@@ -71,12 +75,31 @@ pub enum Scope {
     Suspend,
     /// While one of these characters is logged in (and a client is active, unless hotkeys are global).
     Names(Vec<String>),
+    // variant New
+    Always,
+    /// While a client is on the login screen, while any client runs, while the Quick Group has members.
+    Login,
+    Clients,
+    Quick,
+    /// While one of these programs (exe, title) has a window.
+    Programs(Vec<Program>),
 }
 #[derive(Clone, PartialEq, Debug)]
 pub enum Action {
     Suspend,
     Switch(String),
     Cycle { names: Vec<String>, step: i32 },
+    // variant New
+    First(Vec<String>),
+    Quick,
+    Previous,
+    LoggedIn,
+    Login,
+    Programs { id: String, programs: Vec<Program>, step: i32 },
+    CloseActive,
+    /// Command of the tray menu.
+    Command(usize),
+    Profile(String),
 }
 #[derive(Debug)]
 pub struct Hotkey {
@@ -166,7 +189,14 @@ fn key(name: &str) -> Option<Key> {
             return None;
         }
         // SAFETY: plain lookup in the current keyboard layout
-        let scan = unsafe { VkKeyScanW(unit[0]) };
+        let mut scan = unsafe { VkKeyScanW(unit[0]) };
+        if scan == -1 && OTHER_LAYOUTS.load(Relaxed) {
+            let mut layouts = [std::ptr::null_mut(); 32];
+            // SAFETY: the list is as long as stated
+            let n = unsafe { GetKeyboardLayoutList(layouts.len() as i32, layouts.as_mut_ptr()) }.max(0) as usize;
+            // SAFETY: as above
+            scan = layouts[..n.min(32)].iter().map(|l| unsafe { VkKeyScanExW(unit[0], *l) }).find(|s| *s != -1).unwrap_or(-1);
+        }
         return if scan == -1 { None } else { vk(scan as u16 & 0xFF) };
     }
     let n = name.to_ascii_lowercase();
@@ -276,15 +306,20 @@ fn key(name: &str) -> Option<Key> {
     })
 }
 
-/// Which character a group hotkey goes to: the next one that is logged in, after the active one.
-pub fn next_in_group<'a>(names: &'a [String], active: &str, step: i32, online: impl Fn(&str) -> bool) -> Option<&'a str> {
-    let len = names.len() as i32;
-    let start = match names.iter().position(|n| n.eq_ignore_ascii_case(active)) {
+/// The next usable place in a list of `len`, after place `now`.
+pub fn next_in_group(len: usize, now: Option<usize>, step: i32, usable: impl Fn(usize) -> bool) -> Option<usize> {
+    let len = len as i32;
+    let start = match now {
         Some(i) => i as i32 + step,
         None if step > 0 => 0,
         None => len - 1,
     };
-    (0..len).map(|i| names[(start + i * step).rem_euclid(len) as usize].as_str()).find(|n| online(n))
+    (0..len).map(|i| (start + i * step).rem_euclid(len) as usize).find(|i| usable(*i))
+}
+/// The hotkey text that also works while other modifier keys are held.
+pub fn with_any_modifiers(text: &str) -> String {
+    let t = text.trim();
+    if t.is_empty() || t.contains('*') || t.contains(" & ") { t.to_string() } else { format!("*{t}") }
 }
 
 #[derive(Default, Debug, PartialEq)]
@@ -573,15 +608,15 @@ mod tests {
     }
     #[test]
     fn group_order() {
-        let g: Vec<String> = ["A", "B", "C", "D"].map(String::from).to_vec();
-        let on = |list: &'static str| move |n: &str| list.contains(n);
-        assert_eq!(next_in_group(&g, "A", 1, on("ABCD")), Some("B"));
-        assert_eq!(next_in_group(&g, "D", 1, on("ABCD")), Some("A"));
-        assert_eq!(next_in_group(&g, "A", -1, on("ABCD")), Some("D"));
-        assert_eq!(next_in_group(&g, "A", 1, on("AD")), Some("D"));
-        assert_eq!(next_in_group(&g, "x", 1, on("CD")), Some("C"));
-        assert_eq!(next_in_group(&g, "x", -1, on("AB")), Some("B"));
-        assert_eq!(next_in_group(&g, "A", 1, on("")), None);
-        assert_eq!(next_in_group(&[], "A", 1, on("A")), None);
+        let on = |list: &'static [usize]| move |i: usize| list.contains(&i);
+        assert_eq!(next_in_group(4, Some(0), 1, on(&[0, 1, 2, 3])), Some(1));
+        assert_eq!(next_in_group(4, Some(3), 1, on(&[0, 1, 2, 3])), Some(0));
+        assert_eq!(next_in_group(4, Some(0), -1, on(&[0, 1, 2, 3])), Some(3));
+        assert_eq!(next_in_group(4, Some(0), 1, on(&[0, 3])), Some(3));
+        assert_eq!(next_in_group(4, None, 1, on(&[2, 3])), Some(2));
+        assert_eq!(next_in_group(4, None, -1, on(&[0, 1])), Some(1));
+        assert_eq!(next_in_group(4, Some(0), 1, on(&[])), None);
+        assert_eq!(next_in_group(0, None, 1, on(&[0])), None);
+        assert_eq!(["F1", " *a ", "a & b", "", "^x"].map(with_any_modifiers), ["*F1", "*a", "a & b", "", "*^x"]);
     }
 }

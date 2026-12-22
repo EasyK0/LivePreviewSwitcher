@@ -1,4 +1,5 @@
 //! The settings file (EVE-X-Preview.json). Same file and keys as the AutoHotkey version, odd spellings included.
+use crate::extra::Extra;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -7,7 +8,15 @@ use std::{fs, io, io::Write};
 pub const FILE: &str = "EVE-X-Preview.json";
 
 pub fn defaults() -> Value {
-    serde_json::from_str(include_str!("default.json")).expect("default.json is valid")
+    let mut v = serde_json::from_str(include_str!("default.json")).expect("default.json is valid");
+    if cfg!(feature = "new") {
+        merge_missing(&new_defaults(), &mut v);
+    }
+    v
+}
+/// Settings only the variant New uses, with the names of the EVE-X-Preview by khivus.
+fn new_defaults() -> Value {
+    serde_json::from_str(include_str!("new.json")).expect("new.json is valid")
 }
 
 pub enum LoadError {
@@ -33,16 +42,16 @@ pub fn text(v: &Value) -> String {
         _ => String::new(),
     }
 }
-fn stored_color(v: &Value) -> Option<u32> {
+pub fn stored_color(v: &Value) -> Option<u32> {
     // the AutoHotkey version sometimes stored a colour as a plain number
     let number = || v.as_u64().filter(|n| *n <= 0xFF_FFFF).and_then(|n| parse_color(&format!("{n:06x}")));
     parse_color(&text(v)).or_else(number)
 }
-fn int(v: &Value) -> Option<i32> {
+pub fn int(v: &Value) -> Option<i32> {
     let n: f64 = text(v).trim().parse().ok()?;
     n.is_finite().then(|| n.round().clamp(-100_000.0, 100_000.0) as i32)
 }
-fn on(v: &Value) -> bool {
+pub fn on(v: &Value) -> bool {
     !matches!(text(v).trim(), "" | "0" | "false")
 }
 
@@ -165,16 +174,48 @@ fn convert(root: &Value, default: &Value) -> Value {
     const BEHAVIOR: &str = "Thumbnails Behavior";
     const KEYS: &str = "Hotkeys Settings";
     const CLIENT: &str = "Client Settings";
+    const LOGS: &str = "Game Logs Monitoring";
+    const MOUSE: &str = "Thumbnails Interactions";
     let profiles = &root["_Profiles"];
     // `group`: name in older files, `section`: name in newer files
-    let source = |profile: &str, group: &str, section: &str| {
-        let (own, shared) = (&profiles[profile], &profiles["Default"]);
-        let inherited = match own.get("SettingsInheritance") {
-            Some(flags) => on(flags.get(section).unwrap_or(&flags[group])),
-            None => on(&shared["Other"]["Global_Groups"][group]) && !on(&own["Other"]["Global_Groups"][group]),
-        };
-        if inherited && profile != "Default" { shared } else { own }
+    let inherited = |profile: &str, group: &str, section: &str| {
+        let own = &profiles[profile];
+        profile != "Default"
+            && match own.get("SettingsInheritance") {
+                Some(flags) => on(flags.get(section).unwrap_or(&flags[group])),
+                None => on(&profiles["Default"]["Other"]["Global_Groups"][group]) && !on(&own["Other"]["Global_Groups"][group]),
+            }
     };
+    let source = |profile: &str, group: &str, section: &str| &profiles[if inherited(profile, group, section) { "Default" } else { profile }];
+    // the place of the settings that only the variant New uses
+    let place = |section: &'static str, key: &str| match (section, key) {
+        (BEHAVIOR, "HideThumbnails" | "HideThumbForActiveWin" | "ExcludeThumbnailsFromCapture" | "PreserveCharNameOnLogout") => (section, "visibility"),
+        (BEHAVIOR, "ClickThroughActive") => (section, "mouse-actions"),
+        (BEHAVIOR, "ThumbnailPollingInterval") => (section, "performance"),
+        (BEHAVIOR, k) if k.starts_with("Shift") => (section, "placement"),
+        (BEHAVIOR, _) => (section, "layout"),
+        (LOOK, "UnfocusedBorderClearDelay" | "EventActiveBorderMode") => (section, "appearance"),
+        (LOOK, _) => (section, "labels"),
+        (MOUSE, _) => (section, "mouse-actions"),
+        (KEYS, "DontCloseDisabledClients" | "DontCloseQuickGroupClients") => (MOUSE, "close-protection"),
+        (KEYS, "PreserveQuickGroupOnLogout" | "PreserveDisabledOnLogout" | "dynamicGroupsColor") => (MOUSE, "quick-group"),
+        (KEYS, k) if k.starts_with("Quick") => (MOUSE, "quick-group"),
+        (KEYS, "PreserveHotkeysOnLogout" | "KeepGroupsPositions" | "GroupsHoldDelay") => ("Hotkey Groups", "switching-behavior"),
+        (KEYS, "AutoWildcardWindowHotkeys") => ("Hotkey Groups", "shortcuts"),
+        (KEYS, _) => (section, "shortcuts"),
+        (LOGS, "monitoredEvents" | "shootingInterval") => ("Monitored Events", "events"),
+        (LOGS, "systemTrackingEnabled" | "systemColorsEnabled") => (section, "systems"),
+        (LOGS, "monitorOnlySelectedChars" | "charsToMonitor") => (section, "monitored-characters"),
+        (LOGS, "gameLogsMonitoringEnabled" | "gameLogsDirectory" | "chatLogsDirectory" | "monitoringInterval") => (section, "sources"),
+        (LOGS, _) => (section, "alert-behavior"),
+        ("DPS Monitoring", _) => (section, "dps"),
+        ("Tray Menu Settings", _) => (section, "tray"),
+        ("Non-EVE Applications", "NonEVEGroups") => (section, "app-groups"),
+        ("Non-EVE Applications", _) => (section, "app-shortcuts"),
+        (CLIENT, _) => (section, "close-protection"),
+        _ => (section, "performance"),
+    };
+    let extra = new_defaults();
     let mut new = serde_json::json!({"global_Settings": {}, "_Profiles": {}});
     let mut put = |path: &[&str], v: &Value| {
         if !v.is_null() {
@@ -203,9 +244,49 @@ fn convert(root: &Value, default: &Value) -> Value {
         ] {
             put(&["_Profiles", name, key], &source(name, group, section)[key]);
         }
-        for key in ["Thumbnail Positions", "Client Possitions"] {
+        for key in ["Thumbnail Positions", "Client Possitions", "ActivationHotkey"] {
             put(&["_Profiles", name, key], &profiles[name][key]);
         }
+        // where the variant New starts with another value than that version
+        for (path, v) in [
+            (["Thumbnail Settings", "FitText"], 0),
+            ([KEYS, "AutoWildcardWindowHotkeys"], 1),
+            (["DPS Monitoring", "outgoingDPSEnabled"], 0),
+            ([LOGS, "gameLogsMonitoringEnabled"], 0),
+            ([LOGS, "systemTrackingEnabled"], 0),
+        ] {
+            put(&["_Profiles", name, path[0], path[1]], &v.into());
+        }
+        // older files leave these two out, then others decide
+        let focused = source(name, LOGS, "alert-behavior")[LOGS].get("supressForFocused").is_none_or(on);
+        let mute = focused || on(&source(name, BEHAVIOR, "visibility")[BEHAVIOR]["HideThumbForActiveWin"]);
+        put(&["_Profiles", name, LOGS, "suppressFocusedEventSounds"], &(mute as i32).into());
+        put(&["_Profiles", name, "DPS Monitoring", "hideDPSForFocused"], &(focused as i32).into());
+        // a section stays shared when all of its settings are
+        let mut shared = vec![];
+        for section in [BEHAVIOR, LOOK, MOUSE, KEYS, CLIENT, LOGS, "DPS Monitoring", "Tray Menu Settings", "Non-EVE Applications", "Other"] {
+            let mut all = true;
+            for key in extra["_Profiles"]["Default"][section].as_object().into_iter().flat_map(Map::keys) {
+                let (group, part) = place(section, key);
+                put(&["_Profiles", name, section, key], &source(name, group, part)[section][key]);
+                all &= inherited(name, group, part);
+            }
+            if all && (section != CLIENT || inherited(name, CLIENT, "window-behavior")) {
+                shared.push(Value::from(section));
+            }
+        }
+        for (section, all) in [
+            ("Thumbnail Settings", inherited(name, LOOK, "appearance") && inherited(name, BEHAVIOR, "visibility")),
+            ("Hotkeys", inherited(name, "Character shortcuts", "character-shortcuts")),
+            ("Hotkey Groups", inherited(name, "Character groups", "character-groups")),
+            ("Custom Colors", inherited(name, "Custom Colors", "character-appearance")),
+            ("Thumbnail Visibility", inherited(name, "Thumbnail Visibility", "hidden-characters")),
+        ] {
+            if all {
+                shared.push(section.into());
+            }
+        }
+        put(&["_Profiles", name, "SharedSections"], &shared.into());
     }
     // these belong to each profile there, but to the whole program here: the active profile counts
     let active = text(&root["LastUsedProfile"]);
@@ -221,7 +302,13 @@ fn convert(root: &Value, default: &Value) -> Value {
     ] {
         put(&["global_Settings", key], &source(&active, group, section)[group][key]);
     }
+    for key in extra["global_Settings"].as_object().into_iter().flat_map(Map::keys) {
+        put(&["global_Settings", key], &root[key]);
+    }
     new["global_Settings"]["LastUsedProfile"] = active.into();
+    if cfg!(feature = "new") {
+        return new; // it has this as a setting
+    }
     // its hotkeys also work while other modifier keys are held, unless that is switched off
     for (name, p) in new["_Profiles"].as_object_mut().into_iter().flatten() {
         if source(name, "Hotkey Groups", "shortcuts")[KEYS].get("AutoWildcardWindowHotkeys").is_some_and(|v| !on(v)) {
@@ -248,7 +335,13 @@ fn convert(root: &Value, default: &Value) -> Value {
     new
 }
 
+/// The profile whose copy of a section counts: "Default" for the sections a profile shares with it.
+fn owner<'a>(root: &Value, profile: &'a str, section: &str) -> &'a str {
+    let shared = profile != "Default" && root["_Profiles"][profile]["SharedSections"].as_array().is_some_and(|a| a.iter().any(|s| s == section));
+    if shared { "Default" } else { profile }
+}
 fn find<'a>(root: &'a Value, profile: &str, path: &[&str]) -> Option<&'a Value> {
+    let profile = path.get(1).map_or(profile, |s| owner(root, profile, s));
     let start = if path[0] == "g" { root.get("global_Settings")? } else { root.get("_Profiles")?.get(profile)? };
     path[1..].iter().try_fold(start, |v, k| v.get(k))
 }
@@ -330,12 +423,16 @@ impl Settings {
     pub fn profiles(&self) -> Vec<String> {
         self.root["_Profiles"].as_object().map(|p| p.keys().cloned().collect()).unwrap_or_default()
     }
+    pub fn default_value(&self, path: &[&str]) -> &Value {
+        find(&self.default, "Default", path).unwrap_or(&Value::Null)
+    }
     /// Value at a path: "g" = global settings, "p" = the current profile. Falls back to the default value.
     pub fn get(&self, path: &[&str]) -> &Value {
         find(&self.root, &self.profile(), path).or_else(|| find(&self.default, "Default", path)).unwrap_or(&Value::Null)
     }
     pub fn set(&mut self, path: &[&str], value: Value) {
         let profile = self.profile();
+        let profile = path.get(1).map_or(profile.as_str(), |s| owner(&self.root, &profile, s)).to_string();
         let mut v = if path[0] == "g" { &mut self.root["global_Settings"] } else { &mut self.root["_Profiles"][&profile] };
         for k in &path[1..] {
             if !v.is_object() {
@@ -355,6 +452,9 @@ impl Settings {
     /// The profile "Default" has other settings than a new installation, so copying it makes sense.
     pub fn default_changed(&self) -> bool {
         self.root["_Profiles"]["Default"] != self.default["_Profiles"]["Default"]
+    }
+    pub fn profile_hotkey(&self, name: &str) -> String {
+        text(&self.root["_Profiles"][name]["ActivationHotkey"])
     }
     pub fn add_profile(&mut self, name: &str, copy_current: bool) {
         let from = if copy_current {
@@ -443,6 +543,7 @@ pub struct Cfg {
     pub hidden: HashSet<String>,
     pub custom: HashMap<String, CustomColor>, // by lowercase name; empty when switched off
     pub warnings: Vec<String>,
+    pub extra: Extra,
 }
 impl Cfg {
     pub fn new(s: &Settings) -> Self {
@@ -477,6 +578,7 @@ impl Cfg {
             }
         }
         let font = text(s.get(&ts("ThumbnailTextFont")));
+        let extra = Extra::new(s, &mut warnings);
         Cfg {
             start: (
                 num(&["g", "ThumbnailStartLocation", "x"], -100_000),
@@ -510,6 +612,7 @@ impl Cfg {
             hidden: s.keys(&["p", "Thumbnail Visibility"]).into_iter().collect(),
             custom,
             warnings,
+            extra,
         }
     }
     pub fn custom(&self, name: &str) -> CustomColor {
@@ -678,16 +781,17 @@ mod tests {
                 "Hotkey Groups": {"main": {"Characters": [], "ForwardsHotkey": "XButton1 & 1", "BackwardsHotkey": ""}}},
             "Exact": {"Hotkeys Settings": {"AutoWildcardWindowHotkeys": 0}, "Hotkey Groups": {"main": {"Characters": [], "ForwardsHotkey": "F1", "BackwardsHotkey": ""}}}}}"#;
         fs::write(d.join(FILE), file).unwrap();
+        let star = if cfg!(feature = "new") { "" } else { "*" }; // New has a switch for it
         let mut s = load(&d);
         let c = Cfg::new(&s);
         assert!(c.warnings.is_empty() && s.profile() == "Pack" && s.profiles().len() == 4);
         assert_eq!((c.start, c.snap, c.minimize_delay, c.global_hotkeys), ((5, 6, 70, 80), None, 200, false));
         assert_eq!((c.text_size, c.background, c.hide_on_lost_focus, c.always_maximize), (9, 0x332211, true, false));
         assert_eq!((s.thumb_pos("Bob"), s.client_pos("Bob")), (Some((1, 2, 3, 4)), Some(((0, 0, 800, 600), false))));
-        assert_eq!(s.hotkeys(), [("Eve Two".to_string(), "*F1".to_string())]);
+        assert_eq!(s.hotkeys(), [("Eve Two".to_string(), format!("{star}F1"))]);
         assert_eq!(s.list(&["p", "Hotkey Groups", "main", "Characters"]), ["Bob", "Eve Two"]);
         let forward = |s: &Settings| text(s.get(&["p", "Hotkey Groups", "main", "ForwardsHotkey"]));
-        assert_eq!((text(s.get(&["g", "Suspend_Hotkeys_Hotkey"])), forward(&s)), ("F9".into(), "*LAlt".into()));
+        assert_eq!((text(s.get(&["g", "Suspend_Hotkeys_Hotkey"])), forward(&s)), ("F9".into(), format!("{star}LAlt")));
         assert!(s.default_changed() && !Settings::new(Path::new(".")).default_changed());
         assert!(c.custom("Bob").border == Some(0xFF) && c.hidden.contains("Zed"));
         s.set(&["g", "LastUsedProfile"], "New".into());
@@ -697,6 +801,53 @@ mod tests {
         // the file stays, and is only converted once
         assert_eq!(fs::read_to_string(d.join("EVE-X-Preview.json.original")).unwrap(), file);
         assert!(load(&d).root == load(&d).root && load(&d).root["settings_version"].is_null());
+    }
+    /// Every setting of that version is taken over, the ones only the variant New uses as well.
+    #[test]
+    fn all_settings_of_the_khivus_version() {
+        let d = dir("khivus-all");
+        let mut p = new_defaults()["_Profiles"]["Default"].clone();
+        for (section, key, v) in [
+            ("Thumbnails Behavior", "ShiftThumbsDirection", Value::from(7)),
+            ("Thumbnails Interactions", "HideThumbnail", serde_json::json!({"lmb": 1, "rmb": 1, "shift": 1, "ctrl": 0})),
+            ("Hotkeys Settings", "Login_Screen_Cycle_Hotkey", "End".into()),
+            ("Client Settings", "DontCloseClients", serde_json::json!(["EVE - Bob"])),
+            ("Game Logs Monitoring", "eventDisplayDuration", 3000.into()),
+            ("Non-EVE Applications", "NonEVEHotkeys", serde_json::json!({"exe": ["notes.exe"], "title": [""], "hotkey": ["F7"]})),
+            ("DPS Monitoring", "dpsAverageSeconds", 33.into()),
+        ] {
+            p[section][key] = v;
+        }
+        p["Game Logs Monitoring"]["monitoredEvents"]["warpDisrupted"]["enabled"] = 1.into();
+        for k in ["FitText", "suppressFocusedEventSounds", "hideDPSForFocused"] {
+            p.as_object_mut().unwrap().values_mut().filter_map(Value::as_object_mut).for_each(|s| _ = s.remove(k));
+        }
+        let shared = serde_json::json!({"SettingsInheritance": {"mouse-actions": 1, "dps": 1, "labels": 1, "layout": 1}, "ActivationHotkey": "^F5"});
+        let file = serde_json::json!({"settings_version": "3", "LastUsedProfile": "Default", "MasterSoundVolume": 150, "_Profiles": {"Default": p, "Two": shared}});
+        fs::write(d.join(FILE), file.to_string()).unwrap();
+        let mut s = load(&d);
+        for (section, v) in p.as_object().unwrap() {
+            for (key, v) in v.as_object().into_iter().flatten() {
+                assert_eq!(s.get(&["p", section, key]), &plain_names(v), "{section}, {key}");
+            }
+        }
+        assert_eq!(text(s.get(&["p", "Thumbnail Settings", "FitText"])), "0");
+        assert_eq!(text(s.get(&["p", "DPS Monitoring", "hideDPSForFocused"])), "1");
+        assert_eq!((text(s.get(&["g", "MasterSoundVolume"])), s.profile_hotkey("Two")), ("150".into(), "^F5".into()));
+        // sections that are shared as a whole stay shared: a change counts for both profiles
+        s.set(&["g", "LastUsedProfile"], "Two".into());
+        assert_eq!(s.list(&["p", "SharedSections"]), ["Thumbnails Interactions", "DPS Monitoring"]);
+        s.set(&["p", "DPS Monitoring", "dpsAverageSeconds"], 5.into());
+        s.set(&["g", "LastUsedProfile"], "Default".into());
+        assert_eq!(text(s.get(&["p", "DPS Monitoring", "dpsAverageSeconds"])), "5");
+        if cfg!(feature = "new") {
+            let c = Cfg::new(&s);
+            assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+            let x = c.extra;
+            assert_eq!((x.direction, x.gestures.get(&7), x.alert_time, x.master_volume), (7, Some(&crate::extra::Gesture::Hide), 3000, 150));
+            assert!(x.dont_close.contains("Bob") && x.logs.on[5] && !x.logs.on[0] && x.logs.games);
+            assert_eq!(x.programs, [(("notes.exe".to_string(), String::new()), "F7".to_string())]);
+        }
     }
     #[test]
     fn custom_colors_by_line() {

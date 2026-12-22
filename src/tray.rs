@@ -1,5 +1,6 @@
 //! Tray icon, its menu and the short "Hotkeys disabled" note.
-use crate::shared::{APP_TRAY, MAIN, SUSPENDED};
+use crate::settings::on;
+use crate::shared::{ALL_SUSPENDED, APP_TRAY, MAIN, SUSPENDED};
 use crate::win::{cursor, wide};
 use crate::{app, gui};
 use std::cell::Cell;
@@ -12,7 +13,9 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub const TIMER_TIP: usize = 10;
-const NAME: &str = if cfg!(feature = "dps") {
+const NAME: &str = if cfg!(feature = "new") {
+    "EVE-X-Preview-New"
+} else if cfg!(feature = "dps") {
     "EVE-X-Preview-Ultimate"
 } else if cfg!(feature = "systems") {
     "EVE-X-Preview-Systems"
@@ -22,13 +25,52 @@ const NAME: &str = if cfg!(feature = "dps") {
 
 const OPEN: usize = 1;
 const SUSPEND: usize = 2;
-const CLOSE_ALL: usize = 3;
+pub const CLOSE_ALL: usize = 3;
 const TRACK: usize = 4;
 const SAVE_CLIENTS: usize = 5;
 const SAVE_THUMBS: usize = 6;
-const RELOAD: usize = 7;
-const EXIT: usize = 8;
-const PROFILE: usize = 100;
+pub const RELOAD: usize = 7;
+pub const EXIT: usize = 8;
+// variant New
+pub const SUSPEND_ALL: usize = 9;
+pub const HIDE: usize = 10;
+pub const PAUSE: usize = 11;
+pub const CLICK_THROUGH: usize = 12;
+const RECOVER: usize = 13;
+/// Switches for a setting: command, section, setting.
+const SWITCHES: [(usize, &str, &str); 8] = [
+    (HIDE, "Thumbnails Behavior", "HideThumbnails"),
+    (CLICK_THROUGH, "Thumbnails Behavior", "ClickThroughActive"),
+    (20, "Thumbnails Behavior", "LockThumbnailPositions"),
+    (21, "Thumbnails Behavior", "AutoSaveThumbnailPositions"),
+    (22, "Thumbnails Visuals", "AnonymizeThumbnails"),
+    (23, "Client Settings", "MinimizeInactiveClients"),
+    (24, "Client Settings", "dontCloseActiveClient"),
+    (25, "Thumbnail Settings", "ShowThumbnailsAlwaysOnTop"),
+];
+/// The commands that can be left out of the menu, by their name in the settings. "" = a line.
+pub const OPTIONAL: [(&str, usize); 19] = [
+    ("Suspend Hotkeys", SUSPEND),
+    ("Suspend All Hotkeys", SUSPEND_ALL),
+    ("Hide Thumbnails", HIDE),
+    ("Show Thumbnails Always on Top", 25),
+    ("Click Through Thumbnails", CLICK_THROUGH),
+    ("Minimize Inactive Clients", 23),
+    ("", 0),
+    ("Don't Close Active Client", 24),
+    ("Close all EVE Clients", CLOSE_ALL),
+    ("", 0),
+    ("Restore Client Positions", TRACK),
+    ("Save Client Positions", SAVE_CLIENTS),
+    ("", 0),
+    ("Auto Save Thumbnail Positions", 21),
+    ("Save Thumbnail Positions", SAVE_THUMBS),
+    ("Lock Thumbnail Positions", 20),
+    ("", 0),
+    ("Anonymize Thumbnails", 22),
+    ("Pause Live Previews", PAUSE),
+];
+pub const PROFILE: usize = 100;
 
 thread_local!(static TIP: Cell<HWND> = const { Cell::new(null_mut()) });
 
@@ -44,7 +86,7 @@ fn notify(action: NOTIFY_ICON_MESSAGE) {
         d.uID = 1;
         d.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         d.uCallbackMessage = APP_TRAY;
-        let icon = if SUSPENDED.load(Relaxed) { 2 } else { 1 };
+        let icon = if SUSPENDED.load(Relaxed) || ALL_SUSPENDED.load(Relaxed) { 2 } else { 1 };
         let (w, h) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
         d.hIcon = LoadImageW(GetModuleHandleW(null()), icon as _, IMAGE_ICON, w, h, LR_SHARED) as _;
         for (to, from) in d.szTip.iter_mut().zip(NAME.encode_utf16()) {
@@ -65,7 +107,7 @@ pub fn suspended(on: bool) {
 }
 
 /// Shows a note next to the mouse for 1.5 s.
-fn tip(text: &str) {
+pub fn tip(text: &str) {
     let text = wide(text);
     let (x, y) = cursor();
     // SAFETY: the text lives until the calls are done, the tooltip copies it
@@ -98,6 +140,7 @@ pub fn hide_tip() {
 
 pub fn menu() {
     let Some((profiles, current, tracks)) = app::with(|a| (a.settings.profiles(), a.settings.profile(), a.tracks_positions())) else { return };
+    let optional = app::with(|a| optional(a)).unwrap_or_default();
     let main = main_window();
     // SAFETY: menus are destroyed at the end, texts live until the calls return
     let chosen = unsafe {
@@ -115,14 +158,31 @@ pub fn menu() {
         line();
         AppendMenuW(m, MF_POPUP, sub as usize, windows_sys::w!("Profiles"));
         line();
-        add(SUSPEND, "Suspend Hotkeys", SUSPENDED.load(Relaxed));
-        line();
-        add(CLOSE_ALL, "Close all EVE Clients", false);
-        line();
-        add(TRACK, "Restore Client Positions", tracks);
-        add(SAVE_CLIENTS, "Save Client Positions", false);
-        line();
-        add(SAVE_THUMBS, "Save Thumbnail Positions", false);
+        if cfg!(feature = "new") {
+            let mut pending = false;
+            for (name, id, checked) in &optional {
+                if name.is_empty() {
+                    line();
+                    continue;
+                }
+                pending |= *id == PAUSE;
+                add(*id, name, *checked);
+            }
+            if !pending && app::with(|a| a.paused) == Some(true) {
+                add(PAUSE, "Pause Live Previews", true); // paused with a hotkey or by itself
+            }
+            add(RECOVER, "Recover Off-Screen Thumbnails", false);
+            line();
+        } else {
+            add(SUSPEND, "Suspend Hotkeys", SUSPENDED.load(Relaxed));
+            line();
+            add(CLOSE_ALL, "Close all EVE Clients", false);
+            line();
+            add(TRACK, "Restore Client Positions", tracks);
+            add(SAVE_CLIENTS, "Save Client Positions", false);
+            line();
+            add(SAVE_THUMBS, "Save Thumbnail Positions", false);
+        }
         add(RELOAD, "Reload", false);
         line();
         add(EXIT, "Exit", false);
@@ -133,23 +193,69 @@ pub fn menu() {
         DestroyMenu(m);
         id as usize
     };
-    match chosen {
+    command(chosen);
+}
+/// The commands of the variant New that are switched on: name, command, checked. No line at the end or twice.
+fn optional(a: &app::App) -> Vec<(&'static str, usize, bool)> {
+    let mut list: Vec<(&'static str, usize, bool)> = vec![];
+    for (name, id) in OPTIONAL {
+        let checked = match id {
+            SUSPEND => SUSPENDED.load(Relaxed),
+            SUSPEND_ALL => ALL_SUSPENDED.load(Relaxed),
+            TRACK => a.tracks_positions(),
+            PAUSE => a.paused,
+            _ => SWITCHES.iter().find(|s| s.0 == id).is_some_and(|s| on(a.settings.get(&["p", s.1, s.2]))),
+        };
+        // a command that was switched on by hotkey must be here to switch it off
+        let stuck = checked && matches!(id, SUSPEND | SUSPEND_ALL | HIDE | CLICK_THROUGH);
+        if if name.is_empty() { list.last().is_some_and(|l| !l.0.is_empty()) } else { stuck || a.extra().tray.contains(name) } {
+            list.push((name, id, checked));
+        }
+    }
+    if list.last().is_some_and(|l| !l.0.is_empty()) {
+        list.push(("", 0, false));
+    }
+    list
+}
+/// Runs a command of the menu.
+pub fn command(id: usize) {
+    let profiles = app::with(|a| a.settings.profiles()).unwrap_or_default();
+    match id {
         OPEN => gui::open(),
         SUSPEND => app::toggle_suspend(),
         CLOSE_ALL => _ = app::with(|a| a.close_all()),
         TRACK => _ = app::with(|a| a.toggle_tracking()),
         SAVE_CLIENTS => _ = app::with(|a| a.save_client_positions()),
         SAVE_THUMBS => _ = app::with(|a| a.save_thumb_positions()),
+        SUSPEND_ALL => {
+            let off = !ALL_SUSPENDED.fetch_xor(true, Relaxed);
+            suspended(off);
+        }
+        PAUSE => {
+            app::with(|a| a.pause());
+            tip(if app::with(|a| a.paused) == Some(true) { "Live previews paused" } else { "Live previews on" });
+        }
+        RECOVER => {
+            let n = app::with(|a| a.recover()).unwrap_or(0);
+            tip(&if n == 0 { "All thumbnails are on the screen".to_string() } else { format!("Thumbnails brought back: {n}") });
+        }
+        id if SWITCHES.iter().any(|s| s.0 == id) => {
+            let s = SWITCHES.iter().find(|s| s.0 == id).unwrap();
+            app::with(|a| a.toggle(s.1, s.2));
+        }
         RELOAD => {
             gui::close();
             app::with(|a| a.reload());
         }
         // SAFETY: our own window
-        EXIT => _ = unsafe { DestroyWindow(main) },
+        EXIT => _ = unsafe { DestroyWindow(main_window()) },
         id if id >= PROFILE => {
             if let Some(name) = profiles.get(id - PROFILE) {
                 gui::close();
                 app::with(|a| {
+                    if a.settings.profile() == *name && cfg!(feature = "new") {
+                        return;
+                    }
                     a.settings.set(&["g", "LastUsedProfile"], name.as_str().into());
                     a.changed();
                     a.rebuild();
