@@ -148,6 +148,83 @@ fn migrate(root: &mut Value, default: &Value) {
     }
 }
 
+/// Copy without the "EVE - " in front of character names.
+fn plain_names(v: &Value) -> Value {
+    let plain = |s: &str| s.strip_prefix("EVE - ").unwrap_or(s).to_string();
+    match v {
+        Value::String(s) => plain(s).into(),
+        Value::Array(a) => a.iter().map(plain_names).collect(),
+        Value::Object(m) => m.iter().map(|(k, v)| (plain(k), plain_names(v))).collect(),
+        _ => v.clone(),
+    }
+}
+/// Settings of the EVE-X-Preview by khivus, which writes a "settings_version": the same settings in other
+/// places. A profile can use a section of the profile "Default" instead of its own.
+fn convert(root: &Value, default: &Value) -> Value {
+    const LOOK: &str = "Thumbnails Visuals";
+    const BEHAVIOR: &str = "Thumbnails Behavior";
+    const KEYS: &str = "Hotkeys Settings";
+    const CLIENT: &str = "Client Settings";
+    let profiles = &root["_Profiles"];
+    // `group`: name in older files, `section`: name in newer files
+    let source = |profile: &str, group: &str, section: &str| {
+        let (own, shared) = (&profiles[profile], &profiles["Default"]);
+        let inherited = match own.get("SettingsInheritance") {
+            Some(flags) => on(flags.get(section).unwrap_or(&flags[group])),
+            None => on(&shared["Other"]["Global_Groups"][group]) && !on(&own["Other"]["Global_Groups"][group]),
+        };
+        if inherited && profile != "Default" { shared } else { own }
+    };
+    let mut new = serde_json::json!({"global_Settings": {}, "_Profiles": {}});
+    let mut put = |path: &[&str], v: &Value| {
+        if !v.is_null() {
+            *path.iter().fold(&mut new, |n, k| &mut n[*k]) = plain_names(v);
+        }
+    };
+    for name in profiles.as_object().into_iter().flat_map(Map::keys) {
+        put(&["_Profiles", name], &Value::Object(Map::new()));
+        for key in default["_Profiles"]["Default"]["Thumbnail Settings"].as_object().into_iter().flat_map(Map::keys) {
+            let (group, section) = match key.as_str() {
+                "HideThumbnailsOnLostFocus" | "ShowThumbnailsAlwaysOnTop" => (BEHAVIOR, "visibility"),
+                _ => (LOOK, "appearance"),
+            };
+            put(&["_Profiles", name, "Thumbnail Settings", key], &source(name, group, section)[group][key]);
+        }
+        for key in ["MinimizeInactiveClients", "AlwaysMaximize", "TrackClientPossitions"] {
+            put(&["_Profiles", name, CLIENT, key], &source(name, CLIENT, "window-behavior")[CLIENT][key]);
+        }
+        let key = "Dont_Minimize_Clients";
+        put(&["_Profiles", name, CLIENT, key], &source(name, CLIENT, "close-protection")[CLIENT][key]);
+        put(&["_Profiles", name, "Hotkeys"], &source(name, "Character shortcuts", "character-shortcuts")[KEYS]["CharacterHotkeys"]);
+        for (key, group, section) in [
+            ("Hotkey Groups", "Character groups", "character-groups"),
+            ("Custom Colors", "Custom Colors", "character-appearance"),
+            ("Thumbnail Visibility", "Thumbnail Visibility", "hidden-characters"),
+        ] {
+            put(&["_Profiles", name, key], &source(name, group, section)[key]);
+        }
+        for key in ["Thumbnail Positions", "Client Possitions"] {
+            put(&["_Profiles", name, key], &profiles[name][key]);
+        }
+    }
+    // these belong to each profile there, but to the whole program here: the active profile counts
+    let active = text(&root["LastUsedProfile"]);
+    for (key, group, section) in [
+        ("Suspend_Hotkeys_Hotkey", KEYS, "shortcuts"),
+        ("Global_Hotkeys", KEYS, "shortcuts"),
+        ("Minimize_Delay", CLIENT, "window-behavior"),
+        ("ThumbnailStartLocation", BEHAVIOR, "layout"),
+        ("ThumbnailSnap", BEHAVIOR, "layout"),
+        ("ThumbnailSnap_Distance", BEHAVIOR, "layout"),
+        ("ThumbnailBackgroundColor", LOOK, "appearance"),
+        ("ThumbnailMinimumSize", LOOK, "layout"),
+    ] {
+        put(&["global_Settings", key], &source(&active, group, section)[group][key]);
+    }
+    new["global_Settings"]["LastUsedProfile"] = active.into();
+    new
+}
+
 fn find<'a>(root: &'a Value, profile: &str, path: &[&str]) -> Option<&'a Value> {
     let start = if path[0] == "g" { root.get("global_Settings")? } else { root.get("_Profiles")?.get(profile)? };
     path[1..].iter().try_fold(start, |v, k| v.get(k))
@@ -174,7 +251,8 @@ impl Settings {
             Err(e) => return Err(LoadError::Io(e)),
         };
         let read = parse(&bytes).ok_or(LoadError::Corrupt)?;
-        s.root = read.clone();
+        let other = !read["global_Settings"].is_object() && read.get("settings_version").is_some();
+        s.root = if other { convert(&read, &s.default) } else { read.clone() };
         if !s.root["global_Settings"].is_object() {
             s.root["global_Settings"] = s.default["global_Settings"].clone();
         }
@@ -182,6 +260,9 @@ impl Settings {
         merge_missing(&s.default, &mut s.root);
         if !s.root["_Profiles"][s.profile()].is_object() {
             s.set(&["g", "LastUsedProfile"], "Default".into());
+        }
+        if other {
+            fs::copy(&s.path, s.path.with_extension("json.original")).map_err(LoadError::Io)?;
         }
         if s.root != read {
             s.save().map_err(LoadError::Io)?;
@@ -548,6 +629,41 @@ mod tests {
         let s = load(&d);
         assert_eq!(s.thumb_pos("Zed"), Some((2, 2, 20, 20)));
         assert_eq!(Cfg::new(&s).custom("Zed").border, Some(0xFF));
+    }
+    #[test]
+    fn file_of_the_khivus_version() {
+        let d = dir("khivus");
+        let file = r#"{"settings_version": "3", "LastUsedProfile": "Pack", "_Profiles": {
+            "Default": {"Other": {"Global_Groups": {"Thumbnails Visuals": 1, "Client Settings": 1}},
+                "Client Settings": {"AlwaysMaximize": 1, "Dont_Minimize_Clients": ["EVE - Bob"]},
+                "Thumbnails Visuals": {"ThumbnailTextSize": "9", "ThumbnailBackgroundColor": "112233"}},
+            "Pack": {"Other": {"Global_Groups": {"Thumbnails Visuals": 0, "Client Settings": 1}},
+                "Client Settings": {"AlwaysMaximize": 0, "Minimize_Delay": 200},
+                "Thumbnails Visuals": {"ThumbnailTextSize": "20"},
+                "Thumbnails Behavior": {"HideThumbnailsOnLostFocus": 1, "ThumbnailSnap": 0, "ThumbnailStartLocation": {"x": 5, "y": 6, "width": 70, "height": 80}},
+                "Hotkeys Settings": {"CharacterHotkeys": [{"EVE - Eve Two": "F1"}], "Global_Hotkeys": 0, "Suspend_Hotkeys_Hotkey": "F9"},
+                "Hotkey Groups": {"main": {"Characters": ["EVE - Bob", "EVE - Eve Two"], "ForwardsHotkey": "LAlt", "BackwardsHotkey": "F19", "FirstCharHotkey": ""}},
+                "Custom Colors": {"cColorActive": "1", "cColors": {"CharNames": ["EVE - Bob"], "Bordercolor": ["ff0000"]}},
+                "Thumbnail Visibility": {"EVE - Zed": 1},
+                "Client Possitions": {"EVE - Bob": {"x": 0, "y": 0, "width": 800, "height": 600, "IsMaximized": 0}},
+                "Thumbnail Positions": {"EVE - Bob": {"x": 1, "y": 2, "width": 3, "height": 4}}},
+            "New": {"SettingsInheritance": {"Thumbnails Visuals": 0, "appearance": 1}, "Thumbnails Visuals": {"ThumbnailTextSize": "20"}}}}"#;
+        fs::write(d.join(FILE), file).unwrap();
+        let mut s = load(&d);
+        let c = Cfg::new(&s);
+        assert!(c.warnings.is_empty() && s.profile() == "Pack" && s.profiles().len() == 3);
+        assert_eq!((c.start, c.snap, c.minimize_delay, c.global_hotkeys), ((5, 6, 70, 80), None, 200, false));
+        assert_eq!((c.text_size, c.background, c.hide_on_lost_focus, c.always_maximize), (9, 0x332211, true, false));
+        assert_eq!((s.thumb_pos("Bob"), s.client_pos("Bob")), (Some((1, 2, 3, 4)), Some(((0, 0, 800, 600), false))));
+        assert_eq!(s.hotkeys(), [("Eve Two".to_string(), "F1".to_string())]);
+        assert_eq!(s.list(&["p", "Hotkey Groups", "main", "Characters"]), ["Bob", "Eve Two"]);
+        assert_eq!(text(s.get(&["g", "Suspend_Hotkeys_Hotkey"])), "F9");
+        assert!(c.custom("Bob").border == Some(0xFF) && c.hidden.contains("Zed"));
+        s.set(&["g", "LastUsedProfile"], "New".into());
+        assert_eq!(Cfg::new(&s).text_size, 9);
+        // the file stays, and is only converted once
+        assert_eq!(fs::read_to_string(d.join("EVE-X-Preview.json.original")).unwrap(), file);
+        assert!(load(&d).root == load(&d).root && load(&d).root["settings_version"].is_null());
     }
     #[test]
     fn custom_colors_by_line() {

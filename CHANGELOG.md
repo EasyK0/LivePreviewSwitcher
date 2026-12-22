@@ -14,6 +14,7 @@ New:
 
 - One small exe (about 750 KB instead of 1.5 MB) that no longer contains AutoHotkey. Less than half the memory, and the border of the active client appears a little sooner. Switching itself takes the same time as before.
 - On the first start in a folder without settings the program offers to take over the settings of an older version.
+- Settings files of the EVE-X-Preview by khivus are converted. Before, their profile names were kept but positions, looks and character hotkeys were lost. The README lists what is not taken over.
 - `--diag` writes a diagnostic log in every variant; it replaces the Test variant.
 
 Fixed:
