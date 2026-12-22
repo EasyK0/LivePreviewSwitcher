@@ -328,6 +328,9 @@ def t_stays_maximized(w):
     w.tap('f14'); w.tap('f14') if fg() == w.clients[NAMES[0]] else None; w.active(NAMES[1]); stays(lambda: u.IsZoomed(h), 'must stay maximized', 0.5); w.menu('Save Client Positions'); time.sleep(0.3)
     p = w.profile()['Client Possitions'][NAMES[1]]; assert p['IsMaximized'] == 1 and p['width'] == 800, p; u.ShowWindow(h, 9)
 
+def t_login_screen_in_background(w):
+    s = base(); ts(s)['HideThumbnailsOnLostFocus'] = 1; o = w.client('Other program', w.other); w.start(s); w.focus(o); time.sleep(0.8); w.client('EVE'); w.focus(o); until(lambda: '' in w.thumbs() and visible(w.thumbs()['']), 'login thumbnail'); stays(lambda: visible(w.thumbs()['']) and not visible(w.thumbs()[NAMES[0]]), 'only the login screen', 0.8)
+
 def t_login_while_away(w):
     s = base(); ts(s)['HideThumbnailsOnLostFocus'] = 1; h = w.client('EVE'); o = w.client('Other program', w.other); w.start(s); w.focus(h); until(lambda: visible(w.thumbs()['']), 'login thumbnail'); t = w.thumbs()['']
     w.focus(o); until(lambda: not visible(w.thumbs()[NAMES[0]]), 'others hidden'); assert visible(t), 'the login screen stays'
@@ -397,10 +400,20 @@ def t_no_pull_back(w):
         w.tap('f14'); w.active(NAMES[1]); time.sleep(0.09); u.keybd_event(0xE7, 0, 0, 0); u.keybd_event(0xE7, 0, 2, 0); u.SetForegroundWindow(w.clients[back])
         until(lambda: fg() == w.clients[back], 'third client'); stays(lambda: fg() == w.clients[back], 'pulled back', 0.6)
 
+def focused(h):
+    info = (C.c_size_t * 9)(); C.cast(info, C.POINTER(W.DWORD))[0] = 72; u.GetGUIThreadInfo(u.GetWindowThreadProcessId(h, None), info); return info[2]
+def t_gui_focus(w):
+    w.start(base())
+    for _ in range(2):
+        w.menu('Open'); g_ = until(lambda: next(iter(wins('LpsSettings', w.app.pid)), None), 'settings'); until(lambda: fg() == g_, 'settings active'); until(lambda: focused(g_) == u.GetDlgItem(g_, 3), 'first button has the focus')
+        w.push(g_, 4); w.push(g_, 203, wait=False); d = until(lambda: next(iter(wins('LpsPrompt', w.app.pid)), None), 'prompt'); until(lambda: focused(d) == u.GetDlgItem(d, 10), 'field has the focus')
+        w.focus(w.clients[NAMES[0]]); u.keybd_event(0xE7, 0, 0, 0); u.keybd_event(0xE7, 0, 2, 0); u.SetForegroundWindow(d); until(lambda: fg() == d and focused(d) == u.GetDlgItem(d, 10), 'field has the focus again'); w.answer(2)
+        u.PostMessageW(g_, 0x10, 0, 0); until(lambda: not u.IsWindow(g_), 'closed')
+
 def t_gui_tab_enter_and_esc(w):
     w.start(base()); g_ = w.settings(); u.SetForegroundWindow(g_); f = u.GetDlgItem(g_, 101); x, y, ww, h = rect(f); u.SetWindowPos(g_, -1, 0, 0, 0, 0, 0x13); move(x + ww // 2, y + h // 2); mouse(2); mouse(4); until(lambda: fg() == g_, 'settings active')
     w.push(g_, 4); w.choose(g_, 204, 'Hotkeys'); x, y, ww, h = rect(u.GetDlgItem(g_, 601)); move(x + 40, y + 40); mouse(2); mouse(4); u.keybd_event(9, 0, 0, 0); u.keybd_event(9, 0, 2, 0); time.sleep(0.1)
-    info = (C.c_size_t * 9)(); C.cast(info, C.POINTER(W.DWORD))[0] = 72; u.GetGUIThreadInfo(u.GetWindowThreadProcessId(g_, None), info); assert info[2] == u.GetDlgItem(g_, 602), 'Tab goes to the next list'; w.push(g_, 3); u.PostMessageW(g_, 0x28, f, 1); time.sleep(0.1)
+    assert focused(g_) == u.GetDlgItem(g_, 602), 'Tab goes to the next list'; w.push(g_, 3); u.PostMessageW(g_, 0x28, f, 1); time.sleep(0.1)
     for vk in (0x0D, 0x1B): u.keybd_event(vk, 0, 0, 0); u.keybd_event(vk, 0, 2, 0); time.sleep(0.1); assert visible(f) and not wins('#32770', w.app.pid)
 
 def t_bad_hotkey_warning(w):
@@ -473,6 +486,40 @@ def t_system_and_dps(w):
 def t_moved_client_and_resize(w):
     w.start(base()); h = w.clients[NAMES[0]]; w.focus(h); u.SetWindowPos(h, None, 100, 400, 500, 500, 0x14); time.sleep(0.2); u.ShowWindow(h, 6); time.sleep(0.2); u.ShowWindow(h, 9); time.sleep(0.1); assert w.app.poll() is None
     u.SetWindowPos(h, None, 300, 360, 800, 450, 0x14)
+
+def t_random_actions(w):
+    """Random use for 25 s; after every step the thumbnails, the border and the settings file must agree."""
+    import random
+    seed = int(os.environ.get('SEED') or time.time()); r = random.Random(seed); print(f'      seed {seed}', flush=True)
+    s = base(MinimizeInactiveClients=r.randint(0, 1), AlwaysMaximize=r.randint(0, 1), TrackClientPossitions=r.randint(0, 1)); t = ts(s); t['HideThumbnailsOnLostFocus'] = r.randint(0, 1); t['ShowThumbnailsAlwaysOnTop'] = 1
+    s['_Profiles']['Two'] = json.loads(json.dumps(s['_Profiles']['T'])); w.start(s); o = w.client('Other program', w.other); w.focus(w.clients[NAMES[0]]); extra = 0; end = time.time() + 25; done = []
+    def step():
+        nonlocal extra
+        a = r.choice(['key', 'key', 'key', 'group', 'click', 'click', 'drag', 'login', 'new', 'close', 'other', 'settings', 'profile', 'reload', 'save', 'minimize']); done.append(a); n = r.choice(list(w.clients)); h = w.clients[n]
+        if fg() not in w.clients.values(): w.focus(w.clients[NAMES[0]])
+        if a == 'key': i = r.randrange(4); w.tap(f'f{13 + i}'); w.active(NAMES[i], 1.5)
+        elif a == 'group': [w.tap('ctrl', r.choice(['f13', 'f14'])) or time.sleep(r.random() / 10) for _ in range(5) if fg() in w.clients.values()]
+        elif a == 'click': until(lambda: visible(w.thumbs()[n]), 'thumbnail to click'); u.SendMessageW(w.thumbs()[n], 0x201, 1, 0); w.active(n, 1.5)
+        elif a == 'drag': c = w.center(n); drag(w, c, (c[0] + r.randint(-60, 60), c[1] + r.randint(-15, 90)), ctrl=r.random() < .3, both=r.random() < .3)
+        elif a == 'login':
+            for x in ('EVE', 'EVE - ' + n): b = C.create_unicode_buffer(x); u.SendMessageW(h, 0xC, 0, C.addressof(b)); time.sleep(r.random() / 5)
+        elif a == 'new' and len(w.clients) < 8: extra += 1; w.client(f'EVE - Extra {extra}')
+        elif a == 'close' and n not in NAMES: u.PostMessageW(h, 0x10, 0, 0); del w.clients[n]
+        elif a == 'other': w.focus(o); time.sleep(r.random())
+        elif a == 'settings': g_ = w.settings(); w.push(g_, 4); w.choose(g_, 204, r.choice(['Hotkeys', 'Thumbnail Settings', 'Custom Colors'])); u.PostMessageW(g_, 0x10, 0, 0); until(lambda: not u.IsWindow(g_), 'closed')
+        elif a == 'profile': w.menu('Profiles', r.choice(['T', 'Two']))
+        elif a == 'reload': w.menu('Reload')
+        elif a == 'save': w.menu(r.choice(['Save Thumbnail Positions', 'Save Client Positions']))
+        elif a == 'minimize': u.ShowWindow(h, 6)
+    def agree():
+        assert w.app.poll() is None, 'crashed'; act = fg()
+        if set(w.thumbs()) != set(w.clients): return False
+        if act not in w.clients.values(): return True
+        return all(map(visible, w.thumbs().values())) and [n for n in w.clients if w.border(n)] == [n for n, h in w.clients.items() if h == act] and all(rect(t) == rect(w.owned('LpsBorder', n)) == rect(w.owned('LpsText', n)) for n, t in w.thumbs().items())
+    while time.time() < end:
+        try: step(); until(lambda: agree(), lambda: f'agreement; thumbnails {sorted(w.thumbs())}, clients {sorted(w.clients)}, borders {[n for n in w.thumbs() if w.border(n)]}, front {title(fg() or 0)!r}', 2)
+        except Exception as e: raise AssertionError(f'{e} after {done[-6:]} (seed {seed})') from e
+    assert len(done) > 20 and set(w.saved()['_Profiles']) == {'Default', 'T', 'Two'}
 
 def main():
     args = sys.argv[1:]; opt = lambda o: args.pop(args.index(o) + 1) if o in args else ''; pick, skip, first = opt('-k'), opt('-not'), opt('-from'); args = [a for a in args if a not in ('-k', '-not', '-from')]

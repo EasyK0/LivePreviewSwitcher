@@ -124,13 +124,14 @@ fn migrate(root: &mut Value, default: &Value) {
             ("Thumbnail_visibility", "Thumbnail Visibility"),
             ("Hotkey_Groups", "Hotkey Groups"),
         ] {
+            // the file can have both, then the new section is the one in use
             if let Some(v) = p.remove(old) {
-                p.insert(new.into(), v);
+                p.entry(new).or_insert(v);
             }
         }
         // the old colours had another structure; they stay in the file under their old name
         if p.contains_key("Custom_Colors") {
-            p.insert("Custom Colors".into(), default["_Profiles"]["Default"]["Custom Colors"].clone());
+            p.entry("Custom Colors").or_insert_with(|| default["_Profiles"]["Default"]["Custom Colors"].clone());
         }
         if let Some(Value::Object(keys)) = p.get("Hotkeys") {
             let list = keys.iter().map(|(k, v)| Value::Object(Map::from_iter([(k.clone(), v.clone())]))).collect();
@@ -526,6 +527,16 @@ mod tests {
         assert_eq!(s.profile(), "Default");
         s.delete_profile("Default");
         assert_eq!(s.profiles(), ["A", "Default"]);
+    }
+    #[test]
+    fn new_section_wins_over_old() {
+        let d = dir("both");
+        let json = r#"{"_Profiles":{"Default":{"ClientPossitions":{},"ThumbnailPositions":{"Zed":{"x":1,"y":1,"width":10,"height":10}},"Thumbnail Positions":{"Zed":{"x":2,"y":2,"width":20,"height":20}},
+            "Custom_Colors":{},"Custom Colors":{"cColorActive":1,"cColors":{"CharNames":["Zed"],"Bordercolor":["ff0000"],"TextColor":[],"IABordercolor":[]}}}}}"#;
+        fs::write(d.join(FILE), json).unwrap();
+        let s = load(&d);
+        assert_eq!(s.thumb_pos("Zed"), Some((2, 2, 20, 20)));
+        assert_eq!(Cfg::new(&s).custom("Zed").border, Some(0xFF));
     }
     #[test]
     fn custom_colors_by_line() {

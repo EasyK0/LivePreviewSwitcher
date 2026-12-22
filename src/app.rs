@@ -397,8 +397,12 @@ impl App {
         self.fit_thumb(i);
         self.restore_client(i);
         self.shape_border(i);
-        if !self.cfg.hide_on_lost_focus {
+        // the login screen has no character to switch to by hotkey, so it always shows
+        if !self.cfg.hide_on_lost_focus || name.is_empty() {
             self.show(i);
+        }
+        if self.hiding {
+            self.timer(TIMER_HIDE, 500);
         }
         self.show_pending = true;
         self.add_name(name);
@@ -422,7 +426,7 @@ impl App {
         self.shape_border(i);
         self.show_pending = true;
         // SAFETY: state query
-        if !self.cfg.hide_on_lost_focus || unsafe { IsWindowVisible(self.clients[i].thumb) } != 0 {
+        if !self.cfg.hide_on_lost_focus || name.is_empty() || unsafe { IsWindowVisible(self.clients[i].thumb) } != 0 {
             self.show(i);
         }
         if self.hiding {
@@ -767,7 +771,9 @@ impl App {
                     let normal = (n.left, n.top, n.right - n.left, n.bottom - n.top);
                     // a window snapped to a screen edge has another size than its normal position
                     let snapped = !small && !big && (now.2, now.3) != (normal.2, normal.3);
-                    (if snapped { now } else { normal }, if small { p.flags & WPF_RESTORETOMAXIMIZED != 0 } else { big })
+                    // and a maximized one can have it on another monitor
+                    let moved = big && MonitorFromWindow(c.eve, MONITOR_DEFAULTTONEAREST) != MonitorFromRect(&n, MONITOR_DEFAULTTONEAREST);
+                    (if snapped || moved { now } else { normal }, if small { p.flags & WPF_RESTORETOMAXIMIZED != 0 } else { big })
                 }
             };
             self.settings.set_client_pos(&c.name, r, max);
@@ -787,8 +793,14 @@ impl App {
                 return;
             }
             p.flags = WPF_ASYNCWINDOWPLACEMENT;
-            p.showCmd = if max { SW_SHOWMAXIMIZED } else { SW_SHOWNOACTIVATE } as u32;
             p.rcNormalPosition = RECT { left: r.0, top: r.1, right: r.0 + r.2, bottom: r.1 + r.3 };
+            let other_monitor = MonitorFromWindow(c.eve, MONITOR_DEFAULTTONEAREST) != MonitorFromRect(&p.rcNormalPosition, MONITOR_DEFAULTTONEAREST);
+            if max && other_monitor && IsZoomed(c.eve) != 0 {
+                // a window that is already maximized would stay on its monitor
+                p.showCmd = SW_SHOWNOACTIVATE as u32;
+                SetWindowPlacement(c.eve, &p);
+            }
+            p.showCmd = if max { SW_SHOWMAXIMIZED } else { SW_SHOWNOACTIVATE } as u32;
             SetWindowPlacement(c.eve, &p);
         }
     }
