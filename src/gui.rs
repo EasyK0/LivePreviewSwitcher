@@ -648,7 +648,7 @@ fn new_profile() {
         ask("A profile with this name already exists", MB_ICONINFORMATION);
         return;
     }
-    let copy = s.profile() != "Default"
+    let copy = (s.profile() != "Default" || s.default_changed())
         && match ask("Do you want to use the current settings for the new profile?", MB_YESNO | MB_ICONQUESTION) {
             IDYES => true,
             IDNO => false,
