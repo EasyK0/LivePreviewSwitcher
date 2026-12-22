@@ -1,0 +1,504 @@
+//! The settings file (EVE-X-Preview.json). Same file and keys as the AutoHotkey version, odd spellings included.
+use serde_json::{Map, Value};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::{fs, io};
+
+pub const FILE: &str = "EVE-X-Preview.json";
+
+pub fn defaults() -> Value {
+    serde_json::from_str(include_str!("default.json")).expect("default.json is valid")
+}
+
+pub enum LoadError {
+    Io(io::Error),
+    Corrupt,
+}
+
+pub type Rect4 = (i32, i32, i32, i32); // x, y, width, height
+
+#[derive(Clone)]
+pub struct Settings {
+    root: Value,
+    default: Value,
+    path: PathBuf,
+}
+
+/// Text of a value; the AutoHotkey version stores numbers and switches as text or as numbers.
+pub fn text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => (*b as i32).to_string(),
+        _ => String::new(),
+    }
+}
+fn int(v: &Value) -> Option<i32> {
+    let n: f64 = text(v).trim().parse().ok()?;
+    n.is_finite().then(|| n.round().clamp(-100_000.0, 100_000.0) as i32)
+}
+fn on(v: &Value) -> bool {
+    !matches!(text(v).trim(), "" | "0" | "false")
+}
+
+/// "#RRGGBB", "0xRRGGBB" or "r, g, b" to "rrggbb"; anything else is returned unchanged.
+pub fn convert_to_hex(s: &str) -> String {
+    let t = s.trim();
+    let hex = t.strip_prefix('#').or(t.strip_prefix("0x")).unwrap_or(t);
+    if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return hex.to_lowercase();
+    }
+    let rgb = t.strip_prefix("rgb").unwrap_or(t).trim().trim_start_matches('(').trim_end_matches(')');
+    let parts: Vec<Option<u8>> = rgb.split(',').map(|p| p.trim().parse().ok()).collect();
+    if let [Some(r), Some(g), Some(b)] = parts[..] {
+        return format!("{r:02X}{g:02X}{b:02X}");
+    }
+    s.to_string()
+}
+/// Colour text to a Windows COLORREF (0x00BBGGRR).
+pub fn parse_color(s: &str) -> Option<u32> {
+    let hex = convert_to_hex(s);
+    // colour names AutoHotkey accepts
+    let hex = match hex.trim().to_lowercase().as_str() {
+        "black" => "000000",
+        "silver" => "C0C0C0",
+        "gray" => "808080",
+        "white" => "FFFFFF",
+        "maroon" => "800000",
+        "red" => "FF0000",
+        "purple" => "800080",
+        "fuchsia" => "FF00FF",
+        "green" => "008000",
+        "lime" => "00FF00",
+        "olive" => "808000",
+        "yellow" => "FFFF00",
+        "navy" => "000080",
+        "blue" => "0000FF",
+        "teal" => "008080",
+        "aqua" => "00FFFF",
+        _ => &hex,
+    };
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let n = u32::from_str_radix(hex, 16).ok()?;
+    Some((n & 0xFF) << 16 | n & 0xFF00 | n >> 16)
+}
+/// Window title without the "EVE - " in front: the character name, or "" on the login screen.
+pub fn clean_title(title: &str) -> &str {
+    let Some(head) = title.get(..3) else { return title };
+    if !head.eq_ignore_ascii_case("eve") {
+        return title;
+    }
+    let rest = &title[3..];
+    if let Some(name) = rest.trim_start().strip_prefix('-') {
+        return name.trim_start();
+    }
+    if rest.starts_with(|c: char| c.is_alphanumeric() || c == '_') { title } else { rest }
+}
+
+fn merge_missing(from: &Value, into: &mut Value) {
+    if let (Value::Object(from), Value::Object(into)) = (from, into) {
+        for (k, v) in from {
+            match into.get_mut(k) {
+                Some(have) => merge_missing(v, have),
+                None => {
+                    into.insert(k.clone(), v.clone());
+                }
+            }
+        }
+    }
+}
+/// Profiles written by EVE-X-Preview before 1.0 used other section names.
+fn migrate(root: &mut Value, default: &Value) {
+    let Some(profiles) = root.get_mut("_Profiles").and_then(Value::as_object_mut) else { return };
+    for p in profiles.values_mut().filter_map(Value::as_object_mut) {
+        if !p.contains_key("ClientPossitions") {
+            continue;
+        }
+        for (old, new) in [
+            ("ClientPossitions", "Client Possitions"),
+            ("ClientSettings", "Client Settings"),
+            ("ThumbnailSettings", "Thumbnail Settings"),
+            ("ThumbnailPositions", "Thumbnail Positions"),
+            ("Thumbnail_visibility", "Thumbnail Visibility"),
+            ("Hotkey_Groups", "Hotkey Groups"),
+        ] {
+            if let Some(v) = p.remove(old) {
+                p.insert(new.into(), v);
+            }
+        }
+        if p.remove("Custom_Colors").is_some() {
+            p.insert("Custom Colors".into(), default["_Profiles"]["Default"]["Custom Colors"].clone());
+        }
+        if let Some(Value::Object(keys)) = p.get("Hotkeys") {
+            let list = keys.iter().map(|(k, v)| Value::Object(Map::from_iter([(k.clone(), v.clone())]))).collect();
+            p.insert("Hotkeys".into(), Value::Array(list));
+        }
+    }
+}
+
+fn find<'a>(root: &'a Value, profile: &str, path: &[&str]) -> Option<&'a Value> {
+    let start = if path[0] == "g" { root.get("global_Settings")? } else { root.get("_Profiles")?.get(profile)? };
+    path[1..].iter().try_fold(start, |v, k| v.get(k))
+}
+
+impl Settings {
+    pub fn new(dir: &Path) -> Self {
+        Settings { root: defaults(), default: defaults(), path: dir.join(FILE) }
+    }
+    pub fn load(dir: &Path) -> Result<Self, LoadError> {
+        let mut s = Self::new(dir);
+        let bytes = match fs::read(&s.path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                s.save().map_err(LoadError::Io)?;
+                return Ok(s);
+            }
+            Err(e) => return Err(LoadError::Io(e)),
+        };
+        let json = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+        let read: Value = serde_json::from_slice(json).map_err(|_| LoadError::Corrupt)?;
+        if !read["_Profiles"].is_object() || !read["global_Settings"].is_object() {
+            return Err(LoadError::Corrupt);
+        }
+        s.root = read.clone();
+        migrate(&mut s.root, &s.default);
+        merge_missing(&s.default, &mut s.root);
+        if !s.root["_Profiles"][s.profile()].is_object() {
+            s.set(&["g", "LastUsedProfile"], "Default".into());
+        }
+        if s.root != read {
+            s.save().map_err(LoadError::Io)?;
+        }
+        Ok(s)
+    }
+    /// Starts over with default settings. The last good copy (.bak) gets a name of its own,
+    /// because later saves replace the .bak file.
+    pub fn replace_broken(dir: &Path, stamp: &str) -> io::Result<Self> {
+        let s = Self::new(dir);
+        let bak = s.path.with_extension("json.bak");
+        if bak.exists() {
+            fs::rename(&bak, s.path.with_extension(format!("json.{stamp}.bak")))?;
+        }
+        s.write(false)?;
+        Ok(s)
+    }
+    pub fn save(&self) -> io::Result<()> {
+        self.write(true)
+    }
+    /// Writes a .tmp file first and moves it over the real one, so a crash never leaves half a file.
+    fn write(&self, backup: bool) -> io::Result<()> {
+        let tmp = self.path.with_extension("json.tmp");
+        fs::write(&tmp, serde_json::to_string_pretty(&self.root)?)?;
+        if backup && self.path.exists() {
+            fs::copy(&self.path, self.path.with_extension("json.bak"))?;
+        }
+        fs::rename(&tmp, &self.path)
+    }
+
+    pub fn profile(&self) -> String {
+        text(&self.root["global_Settings"]["LastUsedProfile"])
+    }
+    pub fn profiles(&self) -> Vec<String> {
+        self.root["_Profiles"].as_object().map(|p| p.keys().cloned().collect()).unwrap_or_default()
+    }
+    /// Value at a path: "g" = global settings, "p" = the current profile. Falls back to the default value.
+    pub fn get(&self, path: &[&str]) -> &Value {
+        find(&self.root, &self.profile(), path).or_else(|| find(&self.default, "Default", path)).unwrap_or(&Value::Null)
+    }
+    pub fn set(&mut self, path: &[&str], value: Value) {
+        let profile = self.profile();
+        let mut v = if path[0] == "g" { &mut self.root["global_Settings"] } else { &mut self.root["_Profiles"][&profile] };
+        for k in &path[1..] {
+            if !v.is_object() {
+                *v = Value::Object(Map::new());
+            }
+            v = &mut v[*k];
+        }
+        *v = value;
+    }
+    pub fn remove(&mut self, path: &[&str], key: &str) {
+        let mut parent = self.get(path).clone();
+        if let Some(m) = parent.as_object_mut() {
+            m.remove(key);
+            self.set(path, parent);
+        }
+    }
+    pub fn add_profile(&mut self, name: &str, copy_current: bool) {
+        let from = if copy_current {
+            self.root["_Profiles"][self.profile()].clone()
+        } else {
+            self.default["_Profiles"]["Default"].clone()
+        };
+        self.root["_Profiles"][name] = from;
+        self.set(&["g", "LastUsedProfile"], name.into());
+    }
+    pub fn delete_profile(&mut self, name: &str) {
+        if name != "Default" {
+            if let Some(p) = self.root["_Profiles"].as_object_mut() {
+                p.remove(name);
+            }
+            if self.profile() == name {
+                self.set(&["g", "LastUsedProfile"], "Default".into());
+            }
+        }
+    }
+
+    pub fn list(&self, path: &[&str]) -> Vec<String> {
+        self.get(path).as_array().map(|a| a.iter().map(text).collect()).unwrap_or_default()
+    }
+    /// Keys of an object, sorted.
+    pub fn keys(&self, path: &[&str]) -> Vec<String> {
+        self.get(path).as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default()
+    }
+    /// Character hotkeys in file order.
+    pub fn hotkeys(&self) -> Vec<(String, String)> {
+        let list = self.get(&["p", "Hotkeys"]).as_array().cloned().unwrap_or_default();
+        list.iter().filter_map(Value::as_object).flatten().map(|(k, v)| (k.clone(), text(v))).collect()
+    }
+    pub fn thumb_pos(&self, name: &str) -> Option<Rect4> {
+        let v = self.get(&["p", "Thumbnail Positions", name]);
+        let r = (int(&v["x"])?, int(&v["y"])?, int(&v["width"])?, int(&v["height"])?);
+        (r.2 > 0 && r.3 > 0).then_some(r)
+    }
+    pub fn set_thumb_pos(&mut self, name: &str, r: Rect4) {
+        self.set(&["p", "Thumbnail Positions", name], serde_json::json!({"x": r.0, "y": r.1, "width": r.2, "height": r.3}));
+    }
+    pub fn client_pos(&self, name: &str) -> Option<(Rect4, bool)> {
+        let v = self.get(&["p", "Client Possitions", name]);
+        let r = (int(&v["x"])?, int(&v["y"])?, int(&v["width"])?, int(&v["height"])?);
+        (r.2 > 0 && r.3 > 0).then_some((r, on(&v["IsMaximized"])))
+    }
+    pub fn set_client_pos(&mut self, name: &str, r: Rect4, maximized: bool) {
+        let v = serde_json::json!({"x": r.0, "y": r.1, "width": r.2, "height": r.3, "IsMaximized": maximized as i32});
+        self.set(&["p", "Client Possitions", name], v);
+    }
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+pub struct CustomColor {
+    pub border: Option<u32>,
+    pub text: Option<u32>,
+    pub inactive: Option<u32>,
+}
+/// Settings of the current profile in ready-to-use form.
+#[derive(Default)]
+pub struct Cfg {
+    pub start: Rect4,
+    pub min_size: (i32, i32),
+    pub snap: Option<i32>,
+    pub minimize_delay: u32,
+    pub background: u32,
+    pub global_hotkeys: bool,
+    pub show_text: bool,
+    pub text_color: u32,
+    pub text_size: i32,
+    pub text_font: String,
+    pub text_margin: (i32, i32),
+    pub highlight: bool,
+    pub highlight_color: u32,
+    pub highlight_width: i32,
+    pub hide_on_lost_focus: bool,
+    pub opacity: u8,
+    pub topmost: bool,
+    pub all_borders: bool,
+    pub inactive_color: u32,
+    pub inactive_width: i32,
+    pub minimize_inactive: bool,
+    pub always_maximize: bool,
+    pub track_positions: bool,
+    pub dont_minimize: HashSet<String>,
+    pub hidden: HashSet<String>,
+    pub custom: HashMap<String, CustomColor>, // by lowercase name; empty when switched off
+    pub warnings: Vec<String>,
+}
+impl Cfg {
+    pub fn new(s: &Settings) -> Self {
+        let mut warnings = vec![];
+        let default = Settings { root: s.default.clone(), default: s.default.clone(), path: PathBuf::new() };
+        let num = |path: &[&str], min: i32| int(s.get(path)).filter(|n| *n >= min).or(int(default.get(path))).unwrap_or(min);
+        let ts = |key: &'static str| ["p", "Thumbnail Settings", key];
+        let mut color = |path: &[&str]| {
+            let value = text(s.get(path));
+            parse_color(&value).unwrap_or_else(|| {
+                warnings.push(format!("{}: \"{value}\" is not a colour, the default is used. Write #FFFFFF, 0xFFFFFF, FFFFFF or 255, 255, 255.", path[path.len() - 1]));
+                parse_color(&text(default.get(path))).unwrap_or(0)
+            })
+        };
+        let background = color(&["g", "ThumbnailBackgroundColor"]);
+        let text_color = color(&ts("ThumbnailTextColor"));
+        let highlight_color = color(&ts("ClientHighligtColor"));
+        let inactive_color = color(&ts("InactiveClientBorderColor"));
+        let mut custom = HashMap::new();
+        if on(s.get(&["p", "Custom Colors", "cColorActive"])) {
+            let col = |key: &str| s.list(&["p", "Custom Colors", "cColors", key]);
+            let (border, text, inactive) = (col("Bordercolor"), col("TextColor"), col("IABordercolor"));
+            let at = |l: &[String], i: usize| l.get(i).and_then(|c| parse_color(c));
+            for (i, name) in col("CharNames").iter().enumerate().filter(|(_, n)| !n.is_empty()) {
+                let c = CustomColor { border: at(&border, i), text: at(&text, i), inactive: at(&inactive, i) };
+                custom.entry(name.to_lowercase()).or_insert(c);
+            }
+        }
+        let font = text(s.get(&ts("ThumbnailTextFont")));
+        Cfg {
+            start: (
+                num(&["g", "ThumbnailStartLocation", "x"], -100_000),
+                num(&["g", "ThumbnailStartLocation", "y"], -100_000),
+                num(&["g", "ThumbnailStartLocation", "width"], 1),
+                num(&["g", "ThumbnailStartLocation", "height"], 1),
+            ),
+            min_size: (num(&["g", "ThumbnailMinimumSize", "width"], 1), num(&["g", "ThumbnailMinimumSize", "height"], 1)),
+            snap: on(s.get(&["g", "ThumbnailSnap"])).then(|| num(&["g", "ThumbnailSnap_Distance"], 1)),
+            minimize_delay: num(&["g", "Minimize_Delay"], 1).max(50) as u32,
+            background,
+            global_hotkeys: on(s.get(&["g", "Global_Hotkeys"])),
+            show_text: on(s.get(&ts("ShowThumbnailTextOverlay"))),
+            text_color,
+            text_size: num(&ts("ThumbnailTextSize"), 1),
+            text_font: if font.is_empty() { text(default.get(&ts("ThumbnailTextFont"))) } else { font },
+            text_margin: (num(&["p", "Thumbnail Settings", "ThumbnailTextMargins", "x"], 0), num(&["p", "Thumbnail Settings", "ThumbnailTextMargins", "y"], 0)),
+            highlight: on(s.get(&ts("ShowClientHighlightBorder"))),
+            highlight_color,
+            highlight_width: num(&ts("ClientHighligtBorderthickness"), 1),
+            hide_on_lost_focus: on(s.get(&ts("HideThumbnailsOnLostFocus"))),
+            opacity: (num(&ts("ThumbnailOpacity"), 0).min(100) as f64 * 2.55).round() as u8,
+            topmost: on(s.get(&ts("ShowThumbnailsAlwaysOnTop"))),
+            all_borders: on(s.get(&ts("ShowAllColoredBorders"))),
+            inactive_color,
+            inactive_width: num(&ts("InactiveClientBorderthickness"), 1),
+            minimize_inactive: on(s.get(&["p", "Client Settings", "MinimizeInactiveClients"])),
+            always_maximize: on(s.get(&["p", "Client Settings", "AlwaysMaximize"])),
+            track_positions: on(s.get(&["p", "Client Settings", "TrackClientPossitions"])),
+            dont_minimize: s.list(&["p", "Client Settings", "Dont_Minimize_Clients"]).iter().map(|n| clean_title(n).to_string()).collect(),
+            hidden: s.keys(&["p", "Thumbnail Visibility"]).into_iter().collect(),
+            custom,
+            warnings,
+        }
+    }
+    pub fn custom(&self, name: &str) -> CustomColor {
+        self.custom.get(&name.to_lowercase()).copied().unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("lps-test-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+    fn load(d: &Path) -> Settings {
+        Settings::load(d).unwrap_or_else(|_| panic!("settings did not load"))
+    }
+
+    #[test]
+    fn titles() {
+        for (t, want) in [("EVE - Aria Voss", "Aria Voss"), ("EVE", ""), ("eve-Bob", "Bob"), ("Everest", "Everest"), ("", ""), ("EV", "EV"), ("Zażółć", "Zażółć"), ("ąęó", "ąęó")] {
+            assert_eq!(clean_title(t), want, "{t}");
+        }
+    }
+    #[test]
+    fn colors() {
+        assert_eq!(parse_color("#E36A0D"), Some(0x0D6AE3));
+        assert_eq!(parse_color(" 0xffffff "), Some(0xFFFFFF));
+        assert_eq!(parse_color("rgb(255, 0, 1)"), Some(0x0100FF));
+        assert_eq!(parse_color("227,106,13"), parse_color("e36a0d"));
+        assert_eq!(parse_color("Red"), Some(0x0000FF));
+        for bad in ["", "#12", "1,2", "300,0,0", "zzzzzz", "żółty1"] {
+            assert_eq!(parse_color(bad), None, "{bad}");
+        }
+    }
+    #[test]
+    fn first_start_writes_defaults() {
+        let d = dir("first");
+        let s = load(&d);
+        assert_eq!(s.profile(), "Default");
+        assert!(d.join(FILE).exists() && !d.join("EVE-X-Preview.json.bak").exists());
+        assert!(Cfg::new(&s).warnings.is_empty());
+        assert_eq!(Cfg::new(&s).opacity, 204);
+    }
+    #[test]
+    fn autohotkey_file_with_bom_and_text_numbers() {
+        let d = dir("ahk");
+        let json = r##"{"_Profiles":{"PvP":{"Thumbnail Settings":{"ThumbnailOpacity":"50","ShowThumbnailTextOverlay":0,"ClientHighligtColor":"nope"},
+            "Hotkeys":[{"Zed":"F2"},{"Abe":"^1"}],"Thumbnail Positions":{"Zed":{"x":"5","y":6,"width":"100","height":50}},"Thumbnail Visibility":{"Abe":1}}},
+            "global_Settings":{"LastUsedProfile":"PvP","Minimize_Delay":"10","ThumbnailSnap":0}}"##;
+        fs::write(d.join(FILE), format!("\u{FEFF}{json}")).unwrap();
+        let s = load(&d);
+        let c = Cfg::new(&s);
+        assert_eq!((c.opacity, c.show_text, c.snap, c.minimize_delay), (127, false, None, 50));
+        assert_eq!(c.highlight_color, 0x0D6AE3);
+        assert_eq!(c.warnings.len(), 1);
+        assert_eq!(s.hotkeys(), [("Zed".into(), "F2".into()), ("Abe".into(), "^1".to_string())]);
+        assert_eq!(s.thumb_pos("Zed"), Some((5, 6, 100, 50)));
+        assert_eq!(s.thumb_pos("Abe"), None);
+        assert!(c.hidden.contains("Abe"));
+        assert_eq!(c.highlight_width, 4); // missing in the profile: default
+        assert_eq!(load(&d).root, s.root);
+    }
+    #[test]
+    fn unknown_profile_falls_back() {
+        let d = dir("gone");
+        fs::write(d.join(FILE), r#"{"_Profiles":{},"global_Settings":{"LastUsedProfile":"Gone"}}"#).unwrap();
+        assert_eq!(load(&d).profile(), "Default");
+    }
+    #[test]
+    fn broken_file_keeps_last_good_copy() {
+        let d = dir("broken");
+        for bad in ["{\"half", "", "[]", "{}"] {
+            fs::write(d.join(FILE), bad).unwrap();
+            assert!(matches!(Settings::load(&d), Err(LoadError::Corrupt)), "{bad}");
+        }
+        fs::write(d.join("EVE-X-Preview.json.bak"), "good").unwrap();
+        Settings::replace_broken(&d, "20270101120000").unwrap().save().unwrap();
+        assert_eq!(fs::read_to_string(d.join("EVE-X-Preview.json.20270101120000.bak")).unwrap(), "good");
+        load(&d);
+    }
+    #[test]
+    fn save_keeps_previous_file() {
+        let d = dir("bak");
+        let mut s = load(&d);
+        let before = fs::read(d.join(FILE)).unwrap();
+        s.set(&["g", "Minimize_Delay"], 70.into());
+        s.save().unwrap();
+        assert_eq!(fs::read(d.join("EVE-X-Preview.json.bak")).unwrap(), before);
+        assert!(!d.join("EVE-X-Preview.json.tmp").exists());
+        assert_eq!(Cfg::new(&load(&d)).minimize_delay, 70);
+    }
+    #[test]
+    fn profiles_do_not_share_settings() {
+        let mut s = Settings::new(Path::new("."));
+        s.add_profile("A", false);
+        s.set(&["p", "Thumbnail Settings", "ThumbnailOpacity"], 10.into());
+        s.add_profile("B", false);
+        assert_eq!(text(s.get(&["p", "Thumbnail Settings", "ThumbnailOpacity"])), "80");
+        s.delete_profile("B");
+        assert_eq!(s.profile(), "Default");
+        s.delete_profile("Default");
+        assert_eq!(s.profiles(), ["A", "Default"]);
+    }
+    #[test]
+    fn old_section_names() {
+        let d = dir("old");
+        let json = r#"{"_Profiles":{"X":{"ClientPossitions":{"Bob":{"x":1,"y":2,"width":3,"height":4,"IsMaximized":1}},"Hotkeys":{"Bob":"F5"},"Custom_Colors":{}}},"global_Settings":{"LastUsedProfile":"X"}}"#;
+        fs::write(d.join(FILE), json).unwrap();
+        let s = load(&d);
+        assert_eq!(s.client_pos("Bob"), Some(((1, 2, 3, 4), true)));
+        assert_eq!(s.hotkeys(), [("Bob".to_string(), "F5".to_string())]);
+    }
+    #[test]
+    fn custom_colors_by_line() {
+        let mut s = Settings::new(Path::new("."));
+        s.set(&["p", "Custom Colors", "cColorActive"], 1.into());
+        s.set(&["p", "Custom Colors", "cColors", "CharNames"], serde_json::json!(["Bob", "Eve Two"]));
+        s.set(&["p", "Custom Colors", "cColors", "Bordercolor"], serde_json::json!(["ff0000"]));
+        let c = Cfg::new(&s);
+        assert_eq!(c.custom("BOB").border, Some(0xFF));
+        assert_eq!(c.custom("Eve Two").border, None);
+        assert_eq!(c.custom("Nobody"), CustomColor::default());
+    }
+}

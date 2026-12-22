@@ -29,7 +29,7 @@ for h in WinGetList("ahk_pid " pid) {
     try ctrls := WinGetControls(h)
     if (ex & 0x08000000) && title != "" && !ctrls.Length
         thumbs[title] := {thumb: h, border: 0, eve: WinExist("EVE - " title " ahk_exe exefile.exe")}
-    else if owner && !ctrls.Length
+    else if owner && !ctrls.Length && !(ex & 0x80000)   ; the text overlay is a layered window, the border is not
         byOwner[h] := owner
 }
 for name, t in thumbs
