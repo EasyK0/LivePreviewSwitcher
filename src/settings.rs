@@ -222,6 +222,29 @@ fn convert(root: &Value, default: &Value) -> Value {
         put(&["global_Settings", key], &source(&active, group, section)[group][key]);
     }
     new["global_Settings"]["LastUsedProfile"] = active.into();
+    // its hotkeys also work while other modifier keys are held, unless that is switched off
+    for (name, p) in new["_Profiles"].as_object_mut().into_iter().flatten() {
+        if source(name, "Hotkey Groups", "shortcuts")[KEYS].get("AutoWildcardWindowHotkeys").is_some_and(|v| !on(v)) {
+            continue;
+        }
+        let mut keys: Vec<&mut Value> = vec![];
+        for (section, v) in p.as_object_mut().into_iter().flatten() {
+            match (section.as_str(), v) {
+                ("Hotkeys", Value::Array(a)) => keys.extend(a.iter_mut().filter_map(Value::as_object_mut).flat_map(Map::values_mut)),
+                ("Hotkey Groups", Value::Object(g)) => {
+                    let values = g.values_mut().filter_map(Value::as_object_mut).flatten();
+                    keys.extend(values.filter(|(k, _)| k.ends_with("wardsHotkey")).map(|(_, v)| v));
+                }
+                _ => {}
+            }
+        }
+        for v in keys {
+            let key = text(v);
+            if !key.trim().is_empty() && !key.contains('*') && !key.contains(" & ") {
+                *v = format!("*{}", key.trim()).into();
+            }
+        }
+    }
     new
 }
 
@@ -328,6 +351,10 @@ impl Settings {
             m.remove(key);
             self.set(path, parent);
         }
+    }
+    /// The profile "Default" has other settings than a new installation, so copying it makes sense.
+    pub fn default_changed(&self) -> bool {
+        self.root["_Profiles"]["Default"] != self.default["_Profiles"]["Default"]
     }
     pub fn add_profile(&mut self, name: &str, copy_current: bool) {
         let from = if copy_current {
@@ -647,20 +674,26 @@ mod tests {
                 "Thumbnail Visibility": {"EVE - Zed": 1},
                 "Client Possitions": {"EVE - Bob": {"x": 0, "y": 0, "width": 800, "height": 600, "IsMaximized": 0}},
                 "Thumbnail Positions": {"EVE - Bob": {"x": 1, "y": 2, "width": 3, "height": 4}}},
-            "New": {"SettingsInheritance": {"Thumbnails Visuals": 0, "appearance": 1}, "Thumbnails Visuals": {"ThumbnailTextSize": "20"}}}}"#;
+            "New": {"SettingsInheritance": {"Thumbnails Visuals": 0, "appearance": 1}, "Thumbnails Visuals": {"ThumbnailTextSize": "20"},
+                "Hotkey Groups": {"main": {"Characters": [], "ForwardsHotkey": "XButton1 & 1", "BackwardsHotkey": ""}}},
+            "Exact": {"Hotkeys Settings": {"AutoWildcardWindowHotkeys": 0}, "Hotkey Groups": {"main": {"Characters": [], "ForwardsHotkey": "F1", "BackwardsHotkey": ""}}}}}"#;
         fs::write(d.join(FILE), file).unwrap();
         let mut s = load(&d);
         let c = Cfg::new(&s);
-        assert!(c.warnings.is_empty() && s.profile() == "Pack" && s.profiles().len() == 3);
+        assert!(c.warnings.is_empty() && s.profile() == "Pack" && s.profiles().len() == 4);
         assert_eq!((c.start, c.snap, c.minimize_delay, c.global_hotkeys), ((5, 6, 70, 80), None, 200, false));
         assert_eq!((c.text_size, c.background, c.hide_on_lost_focus, c.always_maximize), (9, 0x332211, true, false));
         assert_eq!((s.thumb_pos("Bob"), s.client_pos("Bob")), (Some((1, 2, 3, 4)), Some(((0, 0, 800, 600), false))));
-        assert_eq!(s.hotkeys(), [("Eve Two".to_string(), "F1".to_string())]);
+        assert_eq!(s.hotkeys(), [("Eve Two".to_string(), "*F1".to_string())]);
         assert_eq!(s.list(&["p", "Hotkey Groups", "main", "Characters"]), ["Bob", "Eve Two"]);
-        assert_eq!(text(s.get(&["g", "Suspend_Hotkeys_Hotkey"])), "F9");
+        let forward = |s: &Settings| text(s.get(&["p", "Hotkey Groups", "main", "ForwardsHotkey"]));
+        assert_eq!((text(s.get(&["g", "Suspend_Hotkeys_Hotkey"])), forward(&s)), ("F9".into(), "*LAlt".into()));
+        assert!(s.default_changed() && !Settings::new(Path::new(".")).default_changed());
         assert!(c.custom("Bob").border == Some(0xFF) && c.hidden.contains("Zed"));
         s.set(&["g", "LastUsedProfile"], "New".into());
-        assert_eq!(Cfg::new(&s).text_size, 9);
+        assert_eq!((Cfg::new(&s).text_size, forward(&s)), (9, "XButton1 & 1".into()));
+        s.set(&["g", "LastUsedProfile"], "Exact".into());
+        assert_eq!(forward(&s), "F1");
         // the file stays, and is only converted once
         assert_eq!(fs::read_to_string(d.join("EVE-X-Preview.json.original")).unwrap(), file);
         assert!(load(&d).root == load(&d).root && load(&d).root["settings_version"].is_null());

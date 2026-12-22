@@ -375,8 +375,10 @@ impl Engine {
         Outcome { swallow: !h.tilde, fire: (!h.up).then_some(i) }
     }
     fn on_up(&mut self, list: &[Hotkey], e: Event, mods: u8, live: impl Fn(&Hotkey) -> bool) -> Outcome {
-        let mods = mods & !Key { vk: e.vk, ..Key::default() }.mod_bits();
-        let swallow = self.swallowed.remove(&e.id()).is_some();
+        let own = Key { vk: e.vk, ..Key::default() }.mod_bits();
+        // a modifier whose press got through (its hotkey only matched later) must not stay down
+        let swallow = self.swallowed.remove(&e.id()).is_some() && mods & own == 0;
+        let mods = mods & !own;
         let mut fire = None;
         if let Some(n) = self.prefixes.iter().position(|(pe, ..)| pe.id() == e.id()) {
             let (_, used, solo) = self.prefixes.remove(n);
@@ -550,6 +552,17 @@ mod tests {
         assert_eq!(e.on_event(&l, ev(0x72, false, 6), 0, |_| true), out(true, Some(1)));
         assert_eq!(e.on_event(&l, ev(0xA2, true, 7), 0, |_| true), out(false, None));
         assert_eq!(e.on_event(&l, ev(0xA2, false, 8), LCTRL, |_| true), out(false, Some(2)));
+    }
+    #[test]
+    fn modifier_as_hotkey_never_stays_down() {
+        let l = [hk("LAlt")];
+        let mut e = Engine::default();
+        assert_eq!(e.on_event(&l, ev(0xA4, true, 0), 0, |_| true), out(true, Some(0)));
+        assert_eq!(e.on_event(&l, ev(0xA4, false, 9), 0, |_| true), out(true, None));
+        // first together with Ctrl, which is let go before Alt
+        assert_eq!(e.on_event(&l, ev(0xA4, true, 10), LCTRL, |_| true), out(false, None));
+        assert_eq!(e.on_event(&l, ev(0xA4, true, 40), LALT, |_| true), out(true, Some(0)));
+        assert_eq!(e.on_event(&l, ev(0xA4, false, 60), LALT, |_| true), out(false, None));
     }
     #[test]
     fn same_key_for_two_characters() {

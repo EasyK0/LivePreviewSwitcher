@@ -17,8 +17,11 @@ fn wide(s: &str) -> Vec<u16> {
 }
 unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
     let kind = match m {
-        WM_KEYDOWN | WM_SYSKEYDOWN => "down",
-        WM_KEYUP | WM_SYSKEYUP => "up",
+        WM_KEYDOWN => "down",
+        WM_KEYUP => "up",
+        // Windows sends these while it thinks that Alt is held
+        WM_SYSKEYDOWN => "alt-down",
+        WM_SYSKEYUP => "alt-up",
         WM_HOTKEY => "hotkey",
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN => "mouse",
         WM_SYSCOMMAND => "command",

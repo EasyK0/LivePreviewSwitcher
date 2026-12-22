@@ -251,6 +251,14 @@ def t_alt_hotkey_no_menu(w):
         w.tap('alt', k); w.active(NAMES[n]); time.sleep(0.1)
         assert 'command F100' not in open(h_log[w.clients[NAMES[n]]]).read(), 'the Alt menu opened'
 
+def t_alt_alone_as_hotkey(w):
+    s = base(); s['_Profiles']['T']['Hotkey Groups']['Main']['ForwardsHotkey'] = 'LAlt'; w.start(s); w.focus(w.clients[NAMES[0]])
+    w.tap('alt', up=False); w.active(NAMES[1]); n = len(w.keys(w.clients[NAMES[1]])); w.tap('f2'); w.release('alt'); w.tap('f3')
+    assert w.keys(w.clients[NAMES[1]])[n:] == ['down 71', 'up 71', 'down 72', 'up 72'], 'the next keys must not count as Alt+key'
+    # first with Ctrl, which is let go before Alt: the held Alt switches, and must not stay down
+    w.tap('lctrl', 'alt', up=False); key('lctrl', False); time.sleep(0.03); key('alt', True); w.active(NAMES[2]); w.release('alt')
+    until(lambda: u.GetAsyncKeyState(0xA4) & 0x8000 == 0, 'Alt is up again', 0.5)
+
 def t_suspend(w):
     w.start(base()); w.focus(w.clients[NAMES[0]]); w.tap('f20'); time.sleep(0.1); n = len(w.keys(w.clients[NAMES[0]]))
     w.tap('f14'); stays(lambda: fg() == w.clients[NAMES[0]], 'suspended'); assert w.keys(w.clients[NAMES[0]])[n:] == ['down 7D', 'up 7D'], 'the key must reach the client'
@@ -453,6 +461,10 @@ def t_gui_profiles(w):
     w.push(g_, 203, wait=False); w.answer(1, 'Fresh'); w.answer(7); until(lambda: int(w.saved()['_Profiles'].get('Fresh', {}).get('Client Settings', {}).get('MinimizeInactiveClients', 9)) == 0, 'fresh')
     w.push(g_, 202); until(lambda: (s := w.saved())['global_Settings']['LastUsedProfile'] == 'Default' and 'Fresh' not in s['_Profiles'], 'deleted')
     w.push(g_, 202, wait=False); assert 'cannot delete' in w.answer(2); w.choose(g_, 201, 'Copy'); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'Copy', 'chosen'); assert u.SendMessageW(u.GetDlgItem(g_, 301), 0xF0, 0, 0) == 1
+
+def t_gui_copy_of_changed_default(w):
+    s = base(); s['_Profiles']['Default']['Client Settings']['AlwaysMaximize'] = 1; s['global_Settings']['LastUsedProfile'] = 'Default'; w.start(s); g_ = w.settings()
+    w.push(g_, 203, wait=False); w.answer(1, 'Mine'); w.answer(6); until(lambda: int(w.saved()['_Profiles'].get('Mine', {}).get('Client Settings', {}).get('AlwaysMaximize', 0)) == 1, 'copied')
 
 def t_gui_hotkeys_and_groups(w):
     w.start(base()); g_ = w.settings(); w.push(g_, 4); w.choose(g_, 204, 'Hotkeys'); assert ctext(u.GetDlgItem(g_, 601)) == '\n'.join(NAMES)

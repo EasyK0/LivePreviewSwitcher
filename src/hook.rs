@@ -8,11 +8,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::*;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, keybd_event};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 /// Marks the program's own vkE8 presses.
 pub const OWN_INPUT: usize = 0x4C50_5357;
+/// Marks a key release that is only meant for Windows itself, see `keyboard`.
+const OWN_RELEASE: usize = 0x4C50_5358;
 static THREAD: AtomicU32 = AtomicU32::new(0);
 
 thread_local!(static ENGINE: RefCell<Engine> = RefCell::default());
@@ -39,10 +41,20 @@ unsafe extern "system" fn keyboard(code: i32, w: usize, l: isize) -> isize {
     if code == HC_ACTION as i32 {
         // SAFETY: Windows passes a KBDLLHOOKSTRUCT
         let k = unsafe { &*(l as *const KBDLLHOOKSTRUCT) };
+        if k.dwExtraInfo == OWN_RELEASE {
+            return 1;
+        }
         if k.dwExtraInfo != OWN_INPUT {
             let sc = (k.scanCode as u16 & 0xFF) | ((k.flags & LLKHF_EXTENDED != 0) as u16 * 0x100);
             let down = matches!(w as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
             if handle(Event { vk: k.vkCode as u16, sc, down, time: k.time }) {
+                let (vk, held) = (k.vkCode as u8, unsafe { GetAsyncKeyState(k.vkCode as i32) } < 0);
+                if down && !held && matches!(vk, 0xA0..=0xA5 | 0x5B | 0x5C) {
+                    // Windows can go on treating the next keys as Alt+key although it never got the Alt key.
+                    // AutoHotkey found that a release puts this right; it goes no further than this hook.
+                    let ext = if sc & 0x100 != 0 { KEYEVENTF_EXTENDEDKEY } else { 0 };
+                    unsafe { keybd_event(vk, k.scanCode as u8, KEYEVENTF_KEYUP | ext, OWN_RELEASE) };
+                }
                 return 1;
             }
         }
