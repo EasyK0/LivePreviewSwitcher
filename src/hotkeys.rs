@@ -105,11 +105,13 @@ impl Hotkey {
             let (a, b) = (a.trim(), b.trim());
             let a2 = a.strip_prefix(['~', '$']).unwrap_or(a);
             h.prefix_tilde = a.starts_with('~');
-            h.prefix = Some(key(a2).ok_or_else(|| format!("\"{a}\" is not a key name"))?);
+            // the wheel cannot be held
+            h.prefix = Some(key(a2).filter(|k| k.vk < WHEEL_UP).ok_or_else(|| format!("\"{a}\" is not a key name"))?);
             let b2 = b.strip_prefix('~').unwrap_or(b);
             h.tilde = b2.len() != b.len();
             h.key = key(b2).ok_or_else(|| format!("\"{b}\" is not a key name"))?;
             h.wild = true;
+            h.up = false; // combinations always act on the press
             return Ok(h);
         }
         let mut side = 0; // 1 = left, 2 = right
@@ -147,7 +149,7 @@ impl Hotkey {
     }
     /// Alt or Win is held: without another key press Windows would open a menu on release.
     pub fn needs_menu_mask(&self) -> bool {
-        self.any & 0b1010 != 0 || self.side & 0b1100_1100 != 0
+        self.any & 0b1010 != 0 || (self.side | self.prefix.map_or(0, |p| p.mod_bits())) & 0b1100_1100 != 0
     }
 }
 
@@ -327,7 +329,9 @@ impl Engine {
                 return self.fired(h, i, e);
             }
         }
-        let solo = list.iter().position(|h| h.prefix.is_none() && h.key.matches(&e) && h.mods_match(mods) && live(h));
+        // the exact hotkey wins over one for any modifiers
+        let solo = |wild| list.iter().position(|h| h.wild == wild && h.prefix.is_none() && h.key.matches(&e) && h.mods_match(mods) && live(h));
+        let solo = solo(false).or_else(|| solo(true));
         // first key of a combination: loses its own meaning until released
         let first = list.iter().find(|h| h.prefix.is_some_and(|p| p.mod_bits() == 0 && p.matches(&e)) && live(h));
         if let Some(h) = first {
@@ -398,11 +402,23 @@ mod tests {
         assert_eq!(hk("sc029").key.sc, 0x29);
         assert_eq!(hk("Home").key.ext, Some(true));
         assert_eq!(hk("NumpadHome").key.ext, Some(false));
-        for bad in ["", "foo", "^", "F25", "F0", "Numpad12", "a & foo", "foo & a", "^XButton1 & 1", "ctrl+1", "vk", "ąę", "sc999"] {
+        for bad in ["", "foo", "^", "F25", "F0", "Numpad12", "a & foo", "foo & a", "^XButton1 & 1", "ctrl+1", "vk", "ąę", "sc999", "WheelUp & 1"] {
             // a lone "^" is the key itself where the layout has one
             if bad != "^" {
                 assert!(Hotkey::parse(bad, Scope::Suspend, Action::Suspend).is_err(), "{bad}");
             }
+        }
+    }
+    #[test]
+    fn exact_wins_and_menu_mask() {
+        let l = [hk("*1"), hk("^1"), hk("XButton1 & 2 up")];
+        let mut e = Engine::default();
+        assert_eq!(e.on_event(&l, ev(0x31, true, 0), LCTRL, |_| true).fire, Some(1));
+        assert_eq!(e.on_event(&l, ev(0x31, true, 0), LALT, |_| true).fire, Some(0));
+        e.on_event(&l, ev(5, true, 0), 0, |_| true);
+        assert_eq!(e.on_event(&l, ev(0x32, true, 0), 0, |_| true).fire, Some(2));
+        for (s, mask) in [("LWin & 1", true), ("Alt & 1", true), ("!1", true), ("Ctrl & 1", false), ("^+1", false)] {
+            assert_eq!(hk(s).needs_menu_mask(), mask, "{s}");
         }
     }
     #[test]

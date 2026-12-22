@@ -12,7 +12,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::SystemServices::{SS_ETCHEDHORZ, SS_NOPREFIX};
 use windows_sys::Win32::UI::Controls::*;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const TITLE: &str = "EVE-X-Preview - Settings";
@@ -23,8 +23,9 @@ const SECTIONS: [&str; 6] = ["Client Settings", "Custom Colors", "Hotkey Groups"
 const LABEL: i32 = 99;
 const FRAME: i32 = 98;
 
-const BTN_GLOBAL: i32 = 1;
-const BTN_PROFILE: i32 = 2;
+// not 1 and 2: Enter and Esc would press them
+const BTN_GLOBAL: i32 = 3;
+const BTN_PROFILE: i32 = 4;
 const SCOPE: i32 = 102;
 const SNAP_ON: i32 = 110;
 const SNAP_OFF: i32 = 111;
@@ -95,6 +96,8 @@ thread_local! {
     static RESTART: Cell<bool> = const { Cell::new(false) };
     /// Shown page: GLOBAL or PROFILE.
     static PAGE: Cell<i32> = const { Cell::new(GLOBAL) };
+    /// Control to return to when the window becomes active again.
+    static FOCUS: Cell<HWND> = const { Cell::new(null_mut()) };
     static ANSWER: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
@@ -686,7 +689,9 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, w: usize, l: isize) -> is
                 hidden_changed(l);
             }
         }
-        WM_CTLCOLORSTATIC => return unsafe { DefWindowProcW(h, m, w, l) },
+        WM_ACTIVATE if w & 0xFFFF == WA_INACTIVE as usize => FOCUS.set(unsafe { GetFocus() }),
+        // SAFETY: a control that is gone only makes the call fail
+        WM_SETFOCUS => _ = unsafe { SetFocus(FOCUS.get()) },
         WM_DESTROY => {
             LOADING.set(true);
             WINDOW.set(null_mut());

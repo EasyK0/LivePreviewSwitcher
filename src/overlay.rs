@@ -140,7 +140,8 @@ pub unsafe fn paint(hwnd: HWND) {
             }
         } else {
             SetTextColor(dc, t.color);
-            let r = RECT { left: t.margin.0, top: t.margin.1, right: w, bottom: h };
+            let dpi = GetDeviceCaps(dc, LOGPIXELSX as i32);
+            let r = RECT { left: t.margin.0 * dpi / 96, top: t.margin.1 * dpi / 96, right: w, bottom: h };
             draw(dc, &t.name, &t.font, (t.size, 500), r, false);
         }
         BitBlt(screen, 0, 0, w, h, dc, 0, 0, SRCCOPY);

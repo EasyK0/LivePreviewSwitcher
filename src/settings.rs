@@ -2,7 +2,7 @@
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::{fs, io};
+use std::{fs, io, io::Write};
 
 pub const FILE: &str = "EVE-X-Preview.json";
 
@@ -128,7 +128,8 @@ fn migrate(root: &mut Value, default: &Value) {
                 p.insert(new.into(), v);
             }
         }
-        if p.remove("Custom_Colors").is_some() {
+        // the old colours had another structure; they stay in the file under their old name
+        if p.contains_key("Custom_Colors") {
             p.insert("Custom Colors".into(), default["_Profiles"]["Default"]["Custom Colors"].clone());
         }
         if let Some(Value::Object(keys)) = p.get("Hotkeys") {
@@ -159,10 +160,13 @@ impl Settings {
         };
         let json = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
         let read: Value = serde_json::from_slice(json).map_err(|_| LoadError::Corrupt)?;
-        if !read["_Profiles"].is_object() || !read["global_Settings"].is_object() {
+        if !read["_Profiles"].is_object() {
             return Err(LoadError::Corrupt);
         }
         s.root = read.clone();
+        if !s.root["global_Settings"].is_object() {
+            s.root["global_Settings"] = s.default["global_Settings"].clone();
+        }
         migrate(&mut s.root, &s.default);
         merge_missing(&s.default, &mut s.root);
         if !s.root["_Profiles"][s.profile()].is_object() {
@@ -173,14 +177,19 @@ impl Settings {
         }
         Ok(s)
     }
-    /// Starts over with default settings. The last good copy (.bak) gets a name of its own,
-    /// because later saves replace the .bak file.
+    /// Reads the file again.
+    pub fn reload(&self) -> Result<Self, LoadError> {
+        Self::load(self.path.parent().unwrap_or(Path::new("")))
+    }
+    /// Starts over with default settings. The broken file is kept, and the last good copy (.bak)
+    /// gets a name of its own, because later saves replace the .bak file.
     pub fn replace_broken(dir: &Path, stamp: &str) -> io::Result<Self> {
         let s = Self::new(dir);
         let bak = s.path.with_extension("json.bak");
         if bak.exists() {
             fs::rename(&bak, s.path.with_extension(format!("json.{stamp}.bak")))?;
         }
+        fs::rename(&s.path, s.path.with_extension(format!("json.{stamp}.broken")))?;
         s.write(false)?;
         Ok(s)
     }
@@ -190,7 +199,10 @@ impl Settings {
     /// Writes a .tmp file first and moves it over the real one, so a crash never leaves half a file.
     fn write(&self, backup: bool) -> io::Result<()> {
         let tmp = self.path.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_string_pretty(&self.root)?)?;
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(serde_json::to_string_pretty(&self.root)?.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
         if backup && self.path.exists() {
             fs::copy(&self.path, self.path.with_extension("json.bak"))?;
         }
@@ -317,11 +329,13 @@ impl Cfg {
     pub fn new(s: &Settings) -> Self {
         let mut warnings = vec![];
         let default = Settings { root: s.default.clone(), default: s.default.clone(), path: PathBuf::new() };
-        let num = |path: &[&str], min: i32| int(s.get(path)).filter(|n| *n >= min).or(int(default.get(path))).unwrap_or(min);
+        let num = |path: &[&str], min: i32| int(s.get(path)).or(int(default.get(path))).map_or(min, |n| n.max(min));
         let ts = |key: &'static str| ["p", "Thumbnail Settings", key];
         let mut color = |path: &[&str]| {
             let value = text(s.get(path));
-            parse_color(&value).unwrap_or_else(|| {
+            // the AutoHotkey version sometimes stored a colour as a plain number
+            let number = || s.get(path).as_u64().filter(|n| *n <= 0xFF_FFFF).and_then(|n| parse_color(&format!("{n:06x}")));
+            parse_color(&value).or_else(number).unwrap_or_else(|| {
                 warnings.push(format!("{}: \"{value}\" is not a colour, the default is used. Write #FFFFFF, 0xFFFFFF, FFFFFF or 255, 255, 255.", path[path.len() - 1]));
                 parse_color(&text(default.get(path))).unwrap_or(0)
             })
@@ -449,14 +463,44 @@ mod tests {
     #[test]
     fn broken_file_keeps_last_good_copy() {
         let d = dir("broken");
-        for bad in ["{\"half", "", "[]", "{}"] {
+        for bad in ["{}", "[]", "", "{\"half"] {
             fs::write(d.join(FILE), bad).unwrap();
             assert!(matches!(Settings::load(&d), Err(LoadError::Corrupt)), "{bad}");
         }
         fs::write(d.join("EVE-X-Preview.json.bak"), "good").unwrap();
         Settings::replace_broken(&d, "20270101120000").unwrap().save().unwrap();
         assert_eq!(fs::read_to_string(d.join("EVE-X-Preview.json.20270101120000.bak")).unwrap(), "good");
+        assert_eq!(fs::read_to_string(d.join("EVE-X-Preview.json.20270101120000.broken")).unwrap(), "{\"half");
         load(&d);
+    }
+    #[test]
+    fn odd_values() {
+        let d = dir("odd");
+        let json = r#"{"_Profiles":{"Default":{"Thumbnail Settings":{"ClientHighligtBorderthickness":"0","ThumbnailOpacity":-5,"ThumbnailTextSize":"x","ThumbnailTextColor":111111}}}}"#;
+        fs::write(d.join(FILE), json).unwrap();
+        let mut s = load(&d); // without the global section
+        s.set(&["g", "ThumbnailBackgroundColor"], 5722190.into());
+        let c = Cfg::new(&s);
+        assert_eq!((c.highlight_width, c.opacity, c.text_size, c.text_color, c.background), (1, 0, 12, 0x111111, 0x4E5057));
+        assert!(c.warnings.is_empty());
+    }
+    #[test]
+    fn profile_from_before_1_0() {
+        let d = dir("old");
+        let json = r#"{"_Profiles":{"Mine":{"ClientPossitions":{"Zed":{"x":1,"y":2,"width":3,"height":4,"IsMaximized":1}},"ClientSettings":{"AlwaysMaximize":1},"Custom_Colors":{"Zed":"x"},
+            "Hotkey_Groups":{"G":{"Characters":["Zed"],"ForwardsHotkey":"F1","BackwardsHotkey":""}},"Hotkeys":{"Zed":"F2"},"Thumbnail_visibility":{"Zed":1},"ThumbnailPositions":{"Zed":{"x":1,"y":2,"width":30,"height":40}}}},
+            "global_Settings":{"LastUsedProfile":"Mine"}}"#;
+        fs::write(d.join(FILE), json).unwrap();
+        for _ in 0..2 {
+            let s = load(&d);
+            let c = Cfg::new(&s);
+            assert!(c.always_maximize && c.hidden.contains("Zed"));
+            assert_eq!(s.client_pos("Zed"), Some(((1, 2, 3, 4), true)));
+            assert_eq!(s.thumb_pos("Zed"), Some((1, 2, 30, 40)));
+            assert_eq!(s.hotkeys(), [("Zed".to_string(), "F2".to_string())]);
+            assert_eq!(s.keys(&["p", "Hotkey Groups"]), ["G"]);
+            assert_eq!(text(s.get(&["p", "Custom_Colors", "Zed"])), "x");
+        }
     }
     #[test]
     fn save_keeps_previous_file() {
@@ -480,15 +524,6 @@ mod tests {
         assert_eq!(s.profile(), "Default");
         s.delete_profile("Default");
         assert_eq!(s.profiles(), ["A", "Default"]);
-    }
-    #[test]
-    fn old_section_names() {
-        let d = dir("old");
-        let json = r#"{"_Profiles":{"X":{"ClientPossitions":{"Bob":{"x":1,"y":2,"width":3,"height":4,"IsMaximized":1}},"Hotkeys":{"Bob":"F5"},"Custom_Colors":{}}},"global_Settings":{"LastUsedProfile":"X"}}"#;
-        fs::write(d.join(FILE), json).unwrap();
-        let s = load(&d);
-        assert_eq!(s.client_pos("Bob"), Some(((1, 2, 3, 4), true)));
-        assert_eq!(s.hotkeys(), [("Bob".to_string(), "F5".to_string())]);
     }
     #[test]
     fn custom_colors_by_line() {

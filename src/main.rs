@@ -49,10 +49,10 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: usize, l: isize) -> isiz
             WM_LBUTTONDBLCLK => gui::open(),
             _ => {}
         },
-        WM_ENDSESSION if w != 0 => _ = app::with(|a| a.save()),
+        WM_ENDSESSION if w != 0 => _ = app::with(|a| a.save_now()),
         WM_CLOSE => _ = unsafe { DestroyWindow(h) },
         WM_DESTROY => {
-            app::with(|a| a.save());
+            app::with(|a| a.save_now());
             tray::remove();
             unsafe { PostQuitMessage(0) };
         }
@@ -115,7 +115,7 @@ fn import_settings(dir: &std::path::Path) {
         No = start with default settings.";
     while !to.exists() && win::message(null_mut(), text, MB_YESNO | MB_ICONQUESTION) == IDYES {
         if let Some(from) = win::pick_settings_file()
-            && let Err(e) = std::fs::copy(from, &to)
+            && let Err(e) = std::fs::read(from).and_then(|b| std::fs::write(&to, b))
         {
             win::message(null_mut(), &format!("The settings could not be copied: {e}"), MB_ICONERROR);
         }
@@ -126,8 +126,9 @@ fn load_settings(dir: &std::path::Path) -> Option<Settings> {
     let error = match Settings::load(dir) {
         Ok(s) => return Some(s),
         Err(LoadError::Corrupt) => {
-            let text = "The settings file is corrupted. Do you want to create a new one?";
-            if win::message(null_mut(), text, MB_OKCANCEL | MB_ICONWARNING) != IDOK {
+            let text = "The settings file EVE-X-Preview.json is corrupted. Do you want to create a new one?\n\n\
+                The corrupted file is kept in the same folder with the ending .broken.";
+            if win::message(null_mut(), text, MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK {
                 return None;
             }
             let now = logs::now_utc();
