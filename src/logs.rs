@@ -28,7 +28,7 @@ pub fn date(day: i64) -> String {
 }
 
 /// The newest log file of a character, kept open between reads (this does not block the game).
-struct Tail {
+pub struct Tail {
     path: PathBuf,
     stamp: String,
     file: Option<File>,
@@ -36,7 +36,7 @@ struct Tail {
 }
 impl Tail {
     /// Complete lines written since the last call. `width` = bytes per character.
-    fn read_new(&mut self, from_end: bool, width: usize) -> std::io::Result<Vec<u8>> {
+    pub fn read_new(&mut self, from_end: bool, width: usize) -> std::io::Result<Vec<u8>> {
         if self.file.is_none() {
             self.file = Some(File::open(&self.path)?);
         }
@@ -55,6 +55,10 @@ impl Tail {
         self.pos = Some(pos + end as u64);
         Ok(buf)
     }
+    /// Opens the file again next time.
+    pub fn lost(&mut self) {
+        self.file = None;
+    }
 }
 
 fn utf16(bytes: &[u8]) -> String {
@@ -72,18 +76,18 @@ fn listener(path: &Path, wide: bool) -> Option<String> {
 }
 
 /// Log files of one kind by character: `prefix` + "YYYYMMDD_HHMMSS_*.txt" from today and yesterday.
-struct Folder<T> {
+pub struct Folder<T> {
     dir: Option<PathBuf>,
     prefix: &'static str,
     wide: bool,
     seen: HashSet<String>,
-    chars: HashMap<String, (Tail, T)>,
+    pub chars: HashMap<String, (Tail, T)>,
 }
 impl<T: Default> Folder<T> {
-    fn new(dir: Option<PathBuf>, prefix: &'static str, wide: bool) -> Self {
+    pub fn new(dir: Option<PathBuf>, prefix: &'static str, wide: bool) -> Self {
         Folder { dir, prefix, wide, seen: HashSet::new(), chars: HashMap::new() }
     }
-    fn scan(&mut self, now: i64) {
+    pub fn scan(&mut self, now: i64) {
         let Some(entries) = self.dir.as_ref().and_then(|d| std::fs::read_dir(d).ok()) else { return };
         let today = now.div_euclid(86_400);
         let wanted = [date(today - 1), date(today)];
@@ -138,7 +142,7 @@ impl Systems {
                     *system = s.to_string();
                 }
             }
-            Err(_) => tail.file = None,
+            Err(_) => tail.lost(),
         }
         system.clone()
     }
@@ -155,12 +159,17 @@ struct Fight {
     hits: u32,
     ticks: i64, // distinct seconds with hits: several weapon groups firing together are one volley
 }
+/// EVE time of a log line, in seconds.
+pub fn log_time(line: &str) -> Option<i64> {
+    let at = line.find(" ] (")?;
+    let time = line.get(at.checked_sub(21)?..at)?.strip_prefix("[ ")?;
+    let n = |r: std::ops::Range<usize>| time.get(r)?.parse::<i64>().ok();
+    Some(days(n(0..4)?, n(5..7)?, n(8..10)?) * 86_400 + n(11..13)? * 3600 + n(14..16)? * 60 + n(17..19)?)
+}
 /// Outgoing hit in a combat log line: (time, damage).
 fn hit_in(line: &str) -> Option<(i64, u64)> {
     let at = line.find(" ] (combat) <color=0x")?;
-    let time = line.get(at.checked_sub(21)?..at)?.strip_prefix("[ ")?;
-    let n = |r: std::ops::Range<usize>| time.get(r)?.parse::<i64>().ok();
-    let ts = days(n(0..4)?, n(5..7)?, n(8..10)?) * 86_400 + n(11..13)? * 3600 + n(14..16)? * 60 + n(17..19)?;
+    let ts = log_time(line)?;
     let rest = &line[at + 21..];
     let (color, rest) = rest.split_once("><b>")?;
     if color.is_empty() || !color.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -206,7 +215,7 @@ impl Damage {
                     self.skew = Some(self.skew.map_or(ts - now, |s| s.max(ts - now)));
                 }
             }
-            Err(_) => tail.file = None,
+            Err(_) => tail.lost(),
         }
         // fight over, or only one volley so far
         if f.ticks < 2 || now + self.skew.unwrap_or(0) - f.last > FIGHT_GAP {

@@ -1,5 +1,8 @@
 //! What the keyboard hook thread and the log reader thread share with the main thread.
-use crate::hotkeys::{Hotkey, Scope};
+use crate::alerts::LogCfg;
+use crate::extra::Program;
+use crate::hotkeys::{Action, Hotkey, Scope};
+use crate::tray;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
@@ -10,17 +13,36 @@ pub const APP_TEXT: u32 = WM_APP + 2;
 pub const APP_TRAY: u32 = WM_APP + 3;
 pub const APP_WARN: u32 = WM_APP + 4;
 pub const APP_TICK: u32 = WM_APP + 5;
+pub const APP_ALERT: u32 = WM_APP + 6;
 
 /// Handles are kept as numbers here because raw pointers cannot be shared between threads.
 pub static MAIN: AtomicIsize = AtomicIsize::new(0);
 pub static SETTINGS_WINDOW: AtomicIsize = AtomicIsize::new(0);
 pub static SUSPENDED: AtomicBool = AtomicBool::new(false);
+/// Variant New: every hotkey except the one that turns them on again.
+pub static ALL_SUSPENDED: AtomicBool = AtomicBool::new(false);
+/// The settings window waits for a new shortcut, which must not do anything else.
+pub static RECORDING: AtomicBool = AtomicBool::new(false);
 pub static GLOBAL_HOTKEYS: AtomicBool = AtomicBool::new(true);
 /// Running clients: (window, character name).
 pub static CLIENTS: Mutex<Vec<(isize, String)>> = Mutex::new(vec![]);
+/// The Quick Group has members.
+pub static QUICK: AtomicBool = AtomicBool::new(false);
+/// Open windows of the other programs in the settings.
+pub static PROGRAMS: Mutex<Vec<(Program, isize)>> = Mutex::new(vec![]);
 pub static HOTKEYS: LazyLock<Mutex<Arc<Vec<Hotkey>>>> = LazyLock::new(Default::default);
-/// Solar system and DPS by character name.
-pub static TEXTS: LazyLock<Mutex<HashMap<String, (String, String)>>> = LazyLock::new(Default::default);
+
+#[derive(Clone, Default, PartialEq)]
+pub struct Info {
+    pub system: String,
+    pub dps: String,
+    pub types: String, // damage types
+}
+/// What the logs say, by character name.
+pub static TEXTS: LazyLock<Mutex<HashMap<String, Info>>> = LazyLock::new(Default::default);
+/// New alerts: character name and place in `alerts::EVENTS`.
+pub static ALERTS: Mutex<Vec<(String, usize)>> = Mutex::new(vec![]);
+pub static LOG_CFG: LazyLock<Mutex<LogCfg>> = LazyLock::new(Default::default);
 
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -31,14 +53,27 @@ pub fn post(msg: u32, w: usize, l: isize) {
 }
 /// Does the hotkey count right now? Otherwise the key goes to the active program as usual.
 pub fn live(h: &Hotkey) -> bool {
+    if RECORDING.load(Relaxed) || ALL_SUSPENDED.load(Relaxed) && h.action != Action::Command(tray::SUSPEND_ALL) {
+        return false;
+    }
     let clients = lock(&CLIENTS);
-    let Scope::Names(names) = &h.scope else { return !clients.is_empty() };
-    if SUSPENDED.load(Relaxed) || !clients.iter().any(|(_, n)| !n.is_empty() && names.contains(n)) {
+    let (possible, game) = match &h.scope {
+        Scope::Suspend => return !clients.is_empty(),
+        Scope::Names(names) => (clients.iter().any(|(_, n)| !n.is_empty() && names.contains(n)), true),
+        Scope::Login => (clients.iter().any(|(_, n)| n.is_empty()), true),
+        Scope::Clients => (!clients.is_empty(), true),
+        Scope::Quick => (QUICK.load(Relaxed), true),
+        Scope::Programs(list) => (lock(&PROGRAMS).iter().any(|(p, _)| list.contains(p)), false),
+        Scope::Always => (true, false),
+    };
+    // suspending is about switching, closing clients stays possible
+    let closes = matches!(h.action, Action::CloseActive | Action::Command(_));
+    if !possible || game && !closes && SUSPENDED.load(Relaxed) {
         return false;
     }
     // SAFETY: no arguments
     let active = unsafe { GetForegroundWindow() } as isize;
-    if GLOBAL_HOTKEYS.load(Relaxed) {
+    if !game || GLOBAL_HOTKEYS.load(Relaxed) {
         // not while typing in the settings window or in a box that belongs to it
         let own = SETTINGS_WINDOW.load(Relaxed);
         // SAFETY: state query

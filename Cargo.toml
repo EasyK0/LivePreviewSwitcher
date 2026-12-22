@@ -10,11 +10,12 @@ publish = false
 name = "EVE-X-Preview"
 path = "src/main.rs"
 
-# High = no default features, Systems = "systems", Ultimate = default (see build.ps1)
+# High = no default features, Systems = "systems", Ultimate = default, New = "new" (see build.ps1)
 [features]
 default = ["dps"]
 systems = []
 dps = ["systems"]
+new = ["dps"]
 
 [dependencies]
 serde_json = "1"
@@ -23,6 +24,8 @@ windows-sys = { version = "0.61", features = [
     "Win32_Globalization",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Security",
     "Win32_System_Com",
     "Win32_System_LibraryLoader",
     "Win32_System_SystemServices",

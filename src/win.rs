@@ -63,6 +63,10 @@ pub fn cursor() -> (i32, i32) {
 }
 /// Does the window belong to the game (exefile.exe)? None = Windows did not tell.
 pub fn is_game(h: HWND) -> Option<bool> {
+    exe_name(h).map(|n| n == "exefile.exe")
+}
+/// File name of the program a window belongs to, in small letters.
+fn exe_name(h: HWND) -> Option<String> {
     // SAFETY: the process handle is closed, the buffer is as long as stated
     unsafe {
         let mut pid = 0;
@@ -75,8 +79,26 @@ pub fn is_game(h: HWND) -> Option<bool> {
         let mut n = buf.len() as u32;
         let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut n) != 0;
         CloseHandle(p);
-        ok.then(|| String::from_utf16_lossy(&buf[..n as usize]).to_lowercase().ends_with("\\exefile.exe"))
+        ok.then(|| String::from_utf16_lossy(&buf[..n as usize]).to_lowercase()).and_then(|p| p.rsplit('\\').next().map(String::from))
     }
+}
+/// Visible windows with a title of all other programs, from top to bottom: window, exe name, title.
+pub fn program_windows() -> Vec<(HWND, String, String)> {
+    unsafe extern "system" fn add(h: HWND, list: LPARAM) -> i32 {
+        // SAFETY: the pointer passed below; state queries
+        unsafe {
+            let mut pid = 0;
+            GetWindowThreadProcessId(h, &mut pid);
+            if IsWindowVisible(h) != 0 && pid != GetCurrentProcessId() && GetWindowTextLengthW(h) > 0 {
+                (*(list as *mut Vec<HWND>)).push(h);
+            }
+        }
+        1
+    }
+    let mut list: Vec<HWND> = vec![];
+    // SAFETY: the list lives until the call returns
+    unsafe { EnumWindows(Some(add), &mut list as *mut _ as LPARAM) };
+    list.into_iter().filter_map(|h| Some((h, exe_name(h)?, window_text(h)))).collect()
 }
 /// `sub` in the EVE logs folder, in Documents or, when that was moved, in the user folder.
 #[cfg(feature = "systems")]
