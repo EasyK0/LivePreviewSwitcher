@@ -96,10 +96,13 @@ pub fn clean_title(title: &str) -> &str {
         return title;
     }
     let rest = &title[3..];
-    if let Some(name) = rest.trim_start().strip_prefix('-') {
-        return name.trim_start();
+    let trimmed = rest.trim_start();
+    // a character can be called Eve Something or Eve-Something
+    match trimmed.strip_prefix('-') {
+        Some(name) if trimmed.len() < rest.len() => name.trim_start(),
+        _ if trimmed.is_empty() => "",
+        _ => title,
     }
-    if rest.trim().is_empty() { "" } else { title } // a character can be called Eve Something
 }
 
 fn merge_missing(from: &Value, into: &mut Value) {
@@ -422,7 +425,7 @@ mod tests {
 
     #[test]
     fn titles() {
-        for (t, want) in [("EVE - Aria Voss", "Aria Voss"), ("EVE", ""), ("eve-Bob", "Bob"), ("Everest", "Everest"), ("Eve Smith", "Eve Smith"), ("EVE - Eve Smith", "Eve Smith"), ("EVE ", ""), ("", ""), ("EV", "EV"), ("Zażółć", "Zażółć"), ("ąęó", "ąęó")] {
+        for (t, want) in [("EVE - Aria Voss", "Aria Voss"), ("EVE", ""), ("eve - Bob", "Bob"), ("EVE - ", ""), ("Eve-Lynn Foo", "Eve-Lynn Foo"), ("EVE - Eve-Lynn Foo", "Eve-Lynn Foo"), ("Everest", "Everest"), ("Eve Smith", "Eve Smith"), ("EVE - Eve Smith", "Eve Smith"), ("EVE ", ""), ("", ""), ("EV", "EV"), ("Zażółć", "Zażółć"), ("ąęó", "ąęó")] {
             assert_eq!(clean_title(t), want, "{t}");
         }
     }

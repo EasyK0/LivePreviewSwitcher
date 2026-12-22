@@ -143,7 +143,9 @@ impl App {
             destroy(&c);
         }
         lock(&CLIENTS).clear();
-        self.warned.clear();
+        // messages of the settings before that are not shown yet
+        let warned = std::mem::take(&mut self.warned);
+        self.warnings.retain(|w| !warned.contains(w));
         self.names.clear();
         self.active = null_mut();
         self.hiding = false;
@@ -642,7 +644,10 @@ impl App {
         if !h.pending.swap(false, Relaxed) {
             return; // meant for an older list at the same address
         }
-        let online = |name: &str| self.clients.iter().find(|c| !name.is_empty() && c.name == name).map(|c| c.eve);
+        // a character can have two windows, for example a disconnected one: the one used last counts
+        let order = self.find_clients();
+        let place = |h: HWND| order.iter().position(|o| *o == h).unwrap_or(usize::MAX);
+        let online = |name: &str| self.clients.iter().filter(|c| !name.is_empty() && c.name == name).min_by_key(|c| place(c.eve)).map(|c| c.eve);
         let to = match &h.action {
             Action::Suspend => {
                 toggle_suspend();
