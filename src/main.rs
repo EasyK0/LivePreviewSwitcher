@@ -4,15 +4,20 @@
 #[cfg_attr(not(feature = "new"), allow(dead_code))]
 mod alerts;
 mod app;
+#[cfg(feature = "new")]
+mod canvas;
 mod diag;
 #[cfg_attr(not(feature = "new"), allow(dead_code))]
 mod extra;
+#[cfg_attr(feature = "new", path = "gui_new.rs")]
 mod gui;
 mod hook;
 mod hotkeys;
 #[cfg_attr(any(feature = "new", not(feature = "dps")), allow(dead_code))]
 mod logs;
 mod overlay;
+#[cfg(feature = "new")]
+mod pages;
 #[cfg_attr(not(feature = "new"), allow(dead_code))]
 mod place;
 mod settings;
@@ -175,7 +180,7 @@ fn import_settings(dir: &std::path::Path) {
         Then choose the file EVE-X-Preview.json in the folder of the old program. It is copied, the old file stays as it is.\n\n\
         No = start with default settings.";
     while !to.exists() && win::message(null_mut(), text, MB_YESNO | MB_ICONQUESTION) == IDYES {
-        let Some(from) = win::pick_settings_file() else { continue };
+        let Some(from) = win::pick_file(null_mut(), "EVE-X-Preview settings (*.json)\0*.json\0", "Choose EVE-X-Preview.json from the folder of the old version") else { continue };
         let error = match std::fs::read(from) {
             Ok(b) if settings::parse(&b).is_none() => "This is not an EVE-X-Preview settings file, or it is damaged.".into(),
             Ok(b) => match std::fs::write(&to, b) {

@@ -1,7 +1,7 @@
 // Icon, version and manifest of the exe. Every variant has its own icon colour.
 fn main() {
     let on = |f: &str| std::env::var_os(format!("CARGO_FEATURE_{f}")).is_some();
-    let variant = if on("DPS") { "ultimate" } else if on("SYSTEMS") { "systems" } else { "high" };
+    let variant = if on("NEW") { "new" } else if on("DPS") { "ultimate" } else if on("SYSTEMS") { "systems" } else { "high" };
     println!("cargo:rerun-if-changed=assets");
     winresource::WindowsResource::new()
         .set_icon_with_id(&format!("assets/{variant}.ico"), "1")

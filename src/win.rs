@@ -12,18 +12,20 @@ pub fn message(owner: HWND, text: &str, flags: u32) -> i32 {
     // SAFETY: both strings live until the call returns
     unsafe { MessageBoxW(owner, wide(text).as_ptr(), wide("EVE-X-Preview").as_ptr(), flags | MB_SETFOREGROUND) }
 }
-/// Lets the user pick a settings file. None = cancelled.
-pub fn pick_settings_file() -> Option<std::path::PathBuf> {
+/// Lets the user pick a file. None = cancelled. `filter`: pairs of name and pattern, each with a zero behind it.
+pub fn pick_file(owner: HWND, filter: &str, title: &str) -> Option<std::path::PathBuf> {
     use windows_sys::Win32::UI::Controls::Dialogs::*;
     let mut file = [0u16; 1024];
+    let (filter, title) = (wide(filter), wide(title));
     // SAFETY: the structure and all texts live until the call returns, the buffer is as long as stated
     unsafe {
         let mut o: OPENFILENAMEW = std::mem::zeroed();
         o.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-        o.lpstrFilter = windows_sys::w!("EVE-X-Preview settings (*.json)\0*.json\0");
+        o.hwndOwner = owner;
+        o.lpstrFilter = filter.as_ptr();
         o.lpstrFile = file.as_mut_ptr();
         o.nMaxFile = file.len() as u32;
-        o.lpstrTitle = windows_sys::w!("Choose EVE-X-Preview.json from the folder of the old version");
+        o.lpstrTitle = title.as_ptr();
         o.Flags = OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_EXPLORER;
         if GetOpenFileNameW(&mut o) == 0 {
             return None;
@@ -31,6 +33,31 @@ pub fn pick_settings_file() -> Option<std::path::PathBuf> {
     }
     let len = file.iter().position(|c| *c == 0)?;
     Some(String::from_utf16_lossy(&file[..len]).into())
+}
+#[cfg(feature = "new")]
+pub fn pick_folder(owner: HWND) -> Option<String> {
+    use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree};
+    use windows_sys::Win32::UI::Shell::*;
+    let mut path = [0u16; 1024];
+    // SAFETY: the structure and the texts live until the calls return; the returned list is freed
+    unsafe {
+        CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
+        let mut b: BROWSEINFOW = std::mem::zeroed();
+        b.hwndOwner = owner;
+        b.lpszTitle = windows_sys::w!("Choose a folder");
+        b.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+        let id = SHBrowseForFolderW(&b);
+        if id.is_null() {
+            return None;
+        }
+        let ok = SHGetPathFromIDListEx(id, path.as_mut_ptr(), path.len() as u32, GPFIDL_DEFAULT) != 0;
+        CoTaskMemFree(id as _);
+        if !ok {
+            return None;
+        }
+    }
+    let len = path.iter().position(|c| *c == 0)?;
+    Some(String::from_utf16_lossy(&path[..len]))
 }
 pub fn window_text(h: HWND) -> String {
     // SAFETY: the buffer is as long as stated

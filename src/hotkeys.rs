@@ -162,6 +162,11 @@ impl Hotkey {
         }
         Ok(h)
     }
+    /// The same key press, whatever it does.
+    #[cfg(feature = "new")]
+    pub fn same_keys(&self, o: &Hotkey) -> bool {
+        (self.key, self.prefix, self.any, self.side, self.up) == (o.key, o.prefix, o.any, o.side, o.up)
+    }
     fn mods_match(&self, mods: u8) -> bool {
         (0..4).all(|g| {
             let state = mods >> (2 * g) & 3;
@@ -174,6 +179,90 @@ impl Hotkey {
     pub fn needs_menu_mask(&self) -> bool {
         self.any & 0b1010 != 0 || (self.side | self.prefix.map_or(0, |p| p.mod_bits())) & 0b1100_1100 != 0
     }
+}
+
+/// Key names; the first name of a key is the usual one.
+const NAMES: [(&str, u16); 58] = [
+    ("LButton", 1), ("RButton", 2), ("CtrlBreak", 3), ("MButton", 4), ("XButton1", 5), ("XButton2", 6),
+    ("WheelUp", WHEEL_UP), ("WheelDown", WHEEL_DOWN), ("WheelLeft", WHEEL_LEFT), ("WheelRight", WHEEL_RIGHT), ("Backspace", 0x08), ("Bs", 0x08),
+    ("Tab", 0x09), ("Enter", 0x0D), ("Return", 0x0D), ("Shift", 0x10), ("Ctrl", 0x11), ("Control", 0x11),
+    ("Alt", 0x12), ("Pause", 0x13), ("CapsLock", 0x14), ("Escape", 0x1B), ("Esc", 0x1B), ("Space", 0x20),
+    ("PrintScreen", 0x2C), ("Help", 0x2F), ("LWin", 0x5B), ("RWin", 0x5C), ("AppsKey", 0x5D), ("Sleep", 0x5F),
+    ("NumLock", 0x90), ("ScrollLock", 0x91), ("LShift", 0xA0), ("RShift", 0xA1), ("LCtrl", 0xA2), ("Lcontrol", 0xA2),
+    ("RCtrl", 0xA3), ("Rcontrol", 0xA3), ("LAlt", 0xA4), ("RAlt", 0xA5), ("Browser_Back", 0xA6), ("Browser_Forward", 0xA7),
+    ("Browser_Refresh", 0xA8), ("Browser_Stop", 0xA9), ("Browser_Search", 0xAA), ("Browser_Favorites", 0xAB), ("Browser_Home", 0xAC), ("Volume_Mute", 0xAD),
+    ("Volume_Down", 0xAE), ("Volume_Up", 0xAF), ("Media_Next", 0xB0), ("Media_Prev", 0xB1), ("Media_Stop", 0xB2), ("Media_Play_Pause", 0xB3),
+    ("Launch_Mail", 0xB4), ("Launch_Media", 0xB5), ("Launch_App1", 0xB6), ("Launch_App2", 0xB7),
+];
+/// Keys that exist twice, the second time on the number pad.
+const TWINS: [(&str, u16); 12] = [
+    ("home", 0x24), ("end", 0x23), ("pgup", 0x21), ("pgdn", 0x22), ("up", 0x26), ("down", 0x28),
+    ("left", 0x25), ("right", 0x27), ("insert", 0x2D), ("ins", 0x2D), ("delete", 0x2E), ("del", 0x2E),
+];
+/// Keys of the number pad, after "Numpad".
+const PAD: [(&str, u16); 6] = [
+    ("dot", 0x6E), ("div", 0x6F), ("mult", 0x6A), ("add", 0x6B), ("sub", 0x6D), ("clear", 0x0C),
+];
+/// Name of a key that was pressed.
+#[cfg(feature = "new")]
+pub fn key_name(vk: u16, ext: bool) -> String {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_CHAR, MapVirtualKeyW};
+    let capital = |s: &str| s[..1].to_uppercase() + &s[1..];
+    let pad = |s: &str| format!("Numpad{}", capital(s));
+    if let Some(t) = TWINS.iter().find(|t| t.1 == vk) {
+        return match t.0 {
+            "pgup" | "pgdn" if ext => format!("Pg{}", capital(&t.0[2..])),
+            "pgup" | "pgdn" => format!("NumpadPg{}", capital(&t.0[2..])),
+            n if ext => capital(n),
+            n => pad(n),
+        };
+    }
+    match vk {
+        0x0D if ext => return "NumpadEnter".into(),
+        0x60..=0x69 => return format!("Numpad{}", vk - 0x60),
+        0x70..=0x87 => return format!("F{}", vk - 0x6F),
+        _ => {}
+    }
+    if let Some(p) = PAD.iter().find(|p| p.1 == vk) {
+        return pad(p.0);
+    }
+    if let Some(n) = NAMES.iter().find(|n| n.1 == vk) {
+        return n.0.into();
+    }
+    // SAFETY: plain lookup in the current keyboard layout
+    let c = char::from_u32(unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_CHAR) } & 0xFFFF).filter(|c| !c.is_control());
+    match c.map(|c| c.to_lowercase().to_string()).filter(|c| key(c).is_some_and(|k| k.vk == vk)) {
+        Some(c) => c,
+        None => format!("vk{vk:02X}"),
+    }
+}
+/// The hotkey text in words.
+#[cfg(feature = "new")]
+pub fn readable(text: &str) -> String {
+    let t = text.trim();
+    if let Some((a, b)) = t.split_once(" & ") {
+        return format!("{} + {}", a.trim().trim_start_matches(['~', '$']), b.trim().trim_start_matches('~'));
+    }
+    let mut parts: Vec<String> = vec![];
+    let mut rest = t;
+    let (mut side, mut any) = ("", false);
+    while rest.chars().count() > 1 {
+        match rest.as_bytes()[0] {
+            b'<' => side = "Left ",
+            b'>' => side = "Right ",
+            m @ (b'^' | b'!' | b'+' | b'#') => {
+                let name = ["Ctrl", "Alt", "Shift", "Win"][b"^!+#".iter().position(|x| *x == m).unwrap()];
+                parts.push(format!("{side}{name}"));
+                side = "";
+            }
+            b'*' => any = true,
+            b'~' | b'$' => {}
+            _ => break,
+        }
+        rest = &rest[1..];
+    }
+    parts.push(if rest.chars().count() == 1 { rest.to_uppercase() } else { rest.to_string() });
+    parts.join(" + ") + if any { " (with any keys)" } else { "" }
 }
 
 /// Virtual key of a key name.
@@ -221,89 +310,17 @@ fn key(name: &str) -> Option<Key> {
         None => (n.as_str(), false),
     };
     // keys that exist twice: the grey one is "extended", the numpad one is not
-    let twin = match n {
-        "home" => 0x24,
-        "end" => 0x23,
-        "pgup" => 0x21,
-        "pgdn" => 0x22,
-        "up" => 0x26,
-        "down" => 0x28,
-        "left" => 0x25,
-        "right" => 0x27,
-        "insert" | "ins" => 0x2D,
-        "delete" | "del" => 0x2E,
-        _ => 0,
-    };
+    let twin = TWINS.iter().find(|t| t.0 == n).map_or(0, |t| t.1);
     if twin != 0 {
         return Some(Key { vk: twin, sc: 0, ext: Some(!pad) });
     }
     if pad {
-        return match n {
-            "dot" => vk(0x6E),
-            "div" => vk(0x6F),
-            "mult" => vk(0x6A),
-            "add" => vk(0x6B),
-            "sub" => vk(0x6D),
-            "clear" => vk(0x0C),
-            "enter" => Some(Key { vk: 0x0D, sc: 0, ext: Some(true) }),
-            _ => None,
-        };
+        if n == "enter" {
+            return Some(Key { vk: 0x0D, sc: 0, ext: Some(true) });
+        }
+        return PAD.iter().find(|p| p.0 == n).and_then(|p| vk(p.1));
     }
-    vk(match n {
-        "lbutton" => 1,
-        "rbutton" => 2,
-        "ctrlbreak" => 3,
-        "mbutton" => 4,
-        "xbutton1" => 5,
-        "xbutton2" => 6,
-        "wheelup" => WHEEL_UP,
-        "wheeldown" => WHEEL_DOWN,
-        "wheelleft" => WHEEL_LEFT,
-        "wheelright" => WHEEL_RIGHT,
-        "backspace" | "bs" => 0x08,
-        "tab" => 0x09,
-        "enter" | "return" => 0x0D,
-        "shift" => 0x10,
-        "ctrl" | "control" => 0x11,
-        "alt" => 0x12,
-        "pause" => 0x13,
-        "capslock" => 0x14,
-        "escape" | "esc" => 0x1B,
-        "space" => 0x20,
-        "printscreen" => 0x2C,
-        "help" => 0x2F,
-        "lwin" => 0x5B,
-        "rwin" => 0x5C,
-        "appskey" => 0x5D,
-        "sleep" => 0x5F,
-        "numlock" => 0x90,
-        "scrolllock" => 0x91,
-        "lshift" => 0xA0,
-        "rshift" => 0xA1,
-        "lctrl" | "lcontrol" => 0xA2,
-        "rctrl" | "rcontrol" => 0xA3,
-        "lalt" => 0xA4,
-        "ralt" => 0xA5,
-        "browser_back" => 0xA6,
-        "browser_forward" => 0xA7,
-        "browser_refresh" => 0xA8,
-        "browser_stop" => 0xA9,
-        "browser_search" => 0xAA,
-        "browser_favorites" => 0xAB,
-        "browser_home" => 0xAC,
-        "volume_mute" => 0xAD,
-        "volume_down" => 0xAE,
-        "volume_up" => 0xAF,
-        "media_next" => 0xB0,
-        "media_prev" => 0xB1,
-        "media_stop" => 0xB2,
-        "media_play_pause" => 0xB3,
-        "launch_mail" => 0xB4,
-        "launch_media" => 0xB5,
-        "launch_app1" => 0xB6,
-        "launch_app2" => 0xB7,
-        _ => return None,
-    })
+    NAMES.iter().find(|k| k.0.eq_ignore_ascii_case(n)).and_then(|k| vk(k.1))
 }
 
 /// The next usable place in a list of `len`, after place `now`.
