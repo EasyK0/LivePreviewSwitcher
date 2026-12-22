@@ -349,6 +349,19 @@ def t_hidden_and_text(w):
     stays(lambda: not visible(w.thumbs()[NAMES[1]]) and not visible(w.owned('LpsText', NAMES[1])), 'hidden thumbnail'); w.tap('f14'); w.active(NAMES[1])
     w.stop(); ts(s)['ShowThumbnailTextOverlay'] = 0; w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.1); assert visible(w.thumbs()[NAMES[0]]) and not visible(w.owned('LpsText', NAMES[0]))
 
+def t_two_windows_of_one_character(w):
+    w.start(base()); old = w.clients[NAMES[0]]; new = w.client('EVE - ' + NAMES[0]); until(lambda: len(wins('LpsThumb', w.app.pid)) == 5, 'five thumbnails')
+    for h in (new, old, new):
+        w.focus(h); w.focus(w.clients[NAMES[1]]); w.tap('f13'); until(lambda: fg() == h, 'the window used last')
+        w.tap('f13'); stays(lambda: fg() == h, 'no jump to the other window')
+
+def t_warnings_of_the_shown_profile(w):
+    s = base(); s['_Profiles']['T']['Hotkeys'][0] = {NAMES[0]: 'nonsense'}; s['_Profiles']['Two'] = json.loads(json.dumps(s['_Profiles']['T'])); s['_Profiles']['Two']['Hotkeys'][0] = {NAMES[0]: 'rubbish'}
+    w.start(s, wait=False); assert 'nonsense' in w.answer(2); until(lambda: len(w.thumbs()) == 4, 'thumbnails')
+    for path, word, not_word in ((('Reload',), 'nonsense', 'rubbish'), (('Profiles', 'Two'), 'rubbish', 'nonsense')):
+        g_ = w.settings(); w.type(g_, 103, '#11223' + str(len(path))); until(lambda: w.saved()['global_Settings']['ThumbnailBackgroundColor'] == '11223' + str(len(path)), 'saved')
+        w.menu(*path); said = w.answer(2); assert word in said and said.count('Invalid hotkey') == 1 and not_word not in said, said
+
 def t_all_borders(w):
     s = base(); ts(s)['ShowAllColoredBorders'] = 1; w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.1); assert all(w.border(n) for n in NAMES)
     w.stop(); ts(s)['ShowAllColoredBorders'] = 0; ts(s)['ShowClientHighlightBorder'] = 0; w.start(s); w.focus(w.clients[NAMES[1]]); time.sleep(0.1); assert not any(w.border(n) for n in NAMES)
@@ -518,10 +531,10 @@ def t_random_actions(w):
         assert w.app.poll() is None, 'crashed'; act = fg()
         if set(w.thumbs()) != set(w.clients): return False
         if act not in w.clients.values(): return True
-        return all(map(visible, w.thumbs().values())) and [n for n in w.clients if w.border(n)] == [n for n, h in w.clients.items() if h == act] and all(rect(t) == rect(w.owned('LpsBorder', n)) == rect(w.owned('LpsText', n)) for n, t in w.thumbs().items())
+        with contextlib.suppress(StopIteration, KeyError): return all(map(visible, w.thumbs().values())) and [n for n in w.clients if w.border(n)] == [n for n, h in w.clients.items() if h == act] and all(rect(t) == rect(w.owned('LpsBorder', n)) == rect(w.owned('LpsText', n)) for n, t in w.thumbs().items())
     while time.time() < end:
         try: step(); until(lambda: agree(), lambda: f'agreement; thumbnails {sorted(w.thumbs())}, clients {sorted(w.clients)}, borders {[n for n in w.thumbs() if w.border(n)]}, front {title(fg() or 0)!r}', 2)
-        except Exception as e: raise AssertionError(f'{e} after {done[-6:]} (seed {seed})') from e
+        except Exception as e: raise AssertionError(f'{e!r} after {done[-6:]} (seed {seed})') from e
     assert len(done) > 20 and set(w.saved()['_Profiles']) == {'Default', 'T', 'Two'}
 
 def main():

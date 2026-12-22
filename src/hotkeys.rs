@@ -341,9 +341,9 @@ impl Engine {
                 return self.fired(h, i, e);
             }
         }
-        // the exact hotkey wins over one for any modifiers
-        let solo = |wild| list.iter().position(|h| h.wild == wild && h.prefix.is_none() && h.key.matches(&e) && h.mods_match(mods) && live(h));
-        let solo = solo(false).or_else(|| solo(true));
+        // "a" wins over "a up", which acts on release, and the exact hotkey over one for any modifiers
+        let solo = |up, wild| list.iter().position(|h| h.up == up && h.wild == wild && h.prefix.is_none() && h.key.matches(&e) && h.mods_match(mods) && live(h));
+        let solo = solo(false, false).or_else(|| solo(false, true)).or_else(|| solo(true, false)).or_else(|| solo(true, true));
         // first key of a combination: loses its own meaning until released
         let first = list.iter().find(|h| h.prefix.is_some_and(|p| p.mod_bits() == 0 && p.matches(&e)) && live(h));
         if let Some(h) = first {
@@ -437,6 +437,14 @@ mod tests {
         assert_eq!(e.on_event(&l, ev(0x32, true, 0), 0, |_| true).fire, Some(2));
         for (s, mask) in [("LWin & 1", true), ("Alt & 1", true), ("!1", true), ("Ctrl & 1", false), ("^+1", false)] {
             assert_eq!(hk(s).needs_menu_mask(), mask, "{s}");
+        }
+    }
+    #[test]
+    fn press_and_release_are_separate() {
+        for l in [[hk("F1 up"), hk("F1")], [hk("F1 up"), hk("*F1")]] {
+            let mut e = Engine::default();
+            assert_eq!(e.on_event(&l, ev(0x70, true, 0), 0, |_| true), out(true, Some(1)));
+            assert_eq!(e.on_event(&l, ev(0x70, false, 9), 0, |_| true), out(true, Some(0)));
         }
     }
     #[test]
