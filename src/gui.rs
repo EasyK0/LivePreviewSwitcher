@@ -12,7 +12,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::SystemServices::{SS_ETCHEDHORZ, SS_NOPREFIX};
 use windows_sys::Win32::UI::Controls::*;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus, VK_ESCAPE};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const TITLE: &str = "EVE-X-Preview - Settings";
@@ -196,7 +196,11 @@ pub fn close() {
 pub fn is_dialog_message(msg: &MSG) -> bool {
     let h = WINDOW.get();
     // SAFETY: valid message and window
-    !h.is_null() && unsafe { IsDialogMessageW(h, msg) } != 0
+    unsafe {
+        // Esc in a list with several lines would close the whole window
+        let list = || GetParent(msg.hwnd) == h && SendMessageW(msg.hwnd, WM_GETDLGCODE, 0, 0) & DLGC_WANTALLKEYS as isize != 0;
+        !h.is_null() && (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE as usize && list() || IsDialogMessageW(h, msg) != 0)
+    }
 }
 
 fn dpi() -> i32 {
