@@ -1,0 +1,7 @@
+# window sizes as on every Windows since Vista (the default here is XP)
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "link-arg=-Wl,--major-subsystem-version=6,--minor-subsystem-version=0"]
+
+# no Visual C++ runtime needed on the user's PC
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

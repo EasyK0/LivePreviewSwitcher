@@ -1,0 +1,126 @@
+//! Small helpers around the Windows API.
+use crate::settings::Rect4;
+use std::ptr::{null, null_mut};
+use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::System::Threading::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+pub fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+pub fn message(owner: HWND, text: &str, flags: u32) -> i32 {
+    // SAFETY: both strings live until the call returns
+    unsafe { MessageBoxW(owner, wide(text).as_ptr(), wide("EVE-X-Preview").as_ptr(), flags | MB_SETFOREGROUND) }
+}
+/// Lets the user pick a settings file. None = cancelled.
+pub fn pick_settings_file() -> Option<std::path::PathBuf> {
+    use windows_sys::Win32::UI::Controls::Dialogs::*;
+    let mut file = [0u16; 1024];
+    // SAFETY: the structure and all texts live until the call returns, the buffer is as long as stated
+    unsafe {
+        let mut o: OPENFILENAMEW = std::mem::zeroed();
+        o.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+        o.lpstrFilter = windows_sys::w!("EVE-X-Preview settings (*.json)\0*.json\0");
+        o.lpstrFile = file.as_mut_ptr();
+        o.nMaxFile = file.len() as u32;
+        o.lpstrTitle = windows_sys::w!("Choose EVE-X-Preview.json from the folder of the old version");
+        o.Flags = OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_EXPLORER;
+        if GetOpenFileNameW(&mut o) == 0 {
+            return None;
+        }
+    }
+    let len = file.iter().position(|c| *c == 0)?;
+    Some(String::from_utf16_lossy(&file[..len]).into())
+}
+pub fn window_text(h: HWND) -> String {
+    // SAFETY: the buffer is as long as stated
+    unsafe {
+        let mut buf = vec![0u16; GetWindowTextLengthW(h).max(0) as usize + 1];
+        let n = GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32);
+        String::from_utf16_lossy(&buf[..n.max(0) as usize])
+    }
+}
+pub fn window_rect(h: HWND) -> Rect4 {
+    let mut r = RECT::default();
+    // SAFETY: r is valid for writing
+    unsafe { GetWindowRect(h, &mut r) };
+    (r.left, r.top, r.right - r.left, r.bottom - r.top)
+}
+/// Moves a window without activating it or changing the stacking order.
+pub fn place(h: HWND, r: Rect4) {
+    // SAFETY: plain call, a bad handle only fails
+    unsafe { SetWindowPos(h, null_mut(), r.0, r.1, r.2, r.3, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER) };
+}
+pub fn show(h: HWND, visible: bool) {
+    // SAFETY: as above
+    unsafe { ShowWindow(h, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE }) };
+}
+pub fn cursor() -> (i32, i32) {
+    let mut p = POINT::default();
+    // SAFETY: p is valid for writing
+    unsafe { GetCursorPos(&mut p) };
+    (p.x, p.y)
+}
+/// Does the window belong to the game (exefile.exe)?
+pub fn is_game(h: HWND) -> bool {
+    // SAFETY: the process handle is closed, the buffer is as long as stated
+    unsafe {
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, &mut pid);
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if p.is_null() {
+            return false;
+        }
+        let mut buf = [0u16; 1024];
+        let mut n = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut n) != 0;
+        CloseHandle(p);
+        ok && String::from_utf16_lossy(&buf[..n as usize]).to_lowercase().ends_with("\\exefile.exe")
+    }
+}
+/// `sub` in the EVE logs folder, in Documents or, when that was moved, in the user folder.
+#[cfg(feature = "systems")]
+pub fn logs_dir(sub: &str) -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath};
+    // the end-to-end tests bring their own logs
+    if cfg!(debug_assertions)
+        && let Some(d) = std::env::var_os("LPS_TEST_LOGS")
+    {
+        return Some(PathBuf::from(d).join(sub));
+    }
+    // SAFETY: the returned text is copied and then freed
+    let documents = unsafe {
+        let mut p = null_mut();
+        let ok = SHGetKnownFolderPath(&FOLDERID_Documents, 0, null_mut(), &mut p) == 0;
+        let path = ok.then(|| {
+            let len = (0..).take_while(|i| *p.add(*i) != 0).count();
+            PathBuf::from(String::from_utf16_lossy(std::slice::from_raw_parts(p, len)))
+        });
+        CoTaskMemFree(p as _);
+        path
+    };
+    let home = std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Documents"));
+    documents.into_iter().chain(home).map(|d| d.join("EVE").join("logs").join(sub)).find(|d| d.is_dir())
+}
+pub type WndProc = unsafe extern "system" fn(HWND, u32, usize, isize) -> isize;
+pub fn register_class(name: &str, f: WndProc, background: windows_sys::Win32::Graphics::Gdi::HBRUSH) {
+    let name = wide(name);
+    // SAFETY: Windows copies the structure and the name
+    unsafe {
+        let instance = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(null());
+        RegisterClassW(&WNDCLASSW {
+            style: CS_HREDRAW | CS_VREDRAW,
+            lpfnWndProc: Some(f),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: instance,
+            hIcon: LoadIconW(instance, 1 as _),
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            hbrBackground: background,
+            lpszMenuName: null(),
+            lpszClassName: name.as_ptr(),
+        });
+    }
+}

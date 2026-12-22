@@ -1,4 +1,5 @@
 # built programs and logs
+target/
 *.exe
 *.log
 dist/
