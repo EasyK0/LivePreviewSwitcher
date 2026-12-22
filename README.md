@@ -21,6 +21,8 @@ Your profiles, hotkeys, colours and thumbnail positions are in the file `EVE-X-P
    - put the new exe into the folder of the old one, or
    - start the new exe anywhere, answer **Yes** when it asks about the settings of an older version, and choose the old `EVE-X-Preview.json`. The file is copied; the old one stays as it is.
 
+Files of the [EVE-X-Preview by khivus](https://github.com/khivus/EVE-X-Preview) (settings version 1 to 3) work too. Its profiles, character and group hotkeys, thumbnail and client positions, colours and text settings are converted. Settings that belong to a whole profile there but to the whole program here (thumbnail snapping, start position, delay before minimizing, "Suspend Hotkeys") are taken from the profile that was active. Functions this program does not have are left out: the login screen hotkey, mouse gestures, sounds, alerts and hotkeys for other programs. The file as it was is kept as `EVE-X-Preview.json.original`.
+
 To move to another PC, copy `EVE-X-Preview.json` next to the exe there.
 
 ## Screenshots
