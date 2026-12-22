@@ -464,7 +464,7 @@ def t_gui_profiles(w):
 
 def t_gui_copy_of_changed_default(w):
     s = base(); s['_Profiles']['Default']['Client Settings']['AlwaysMaximize'] = 1; s['global_Settings']['LastUsedProfile'] = 'Default'; w.start(s); g_ = w.settings()
-    w.push(g_, 203, wait=False); w.answer(1, 'Mine'); w.answer(6); until(lambda: int(w.saved()['_Profiles'].get('Mine', {}).get('Client Settings', {}).get('AlwaysMaximize', 0)) == 1, 'copied')
+    w.push(g_, 4); w.push(g_, 203, wait=False); w.answer(1, 'Mine'); w.answer(6); until(lambda: int(w.saved()['_Profiles'].get('Mine', {}).get('Client Settings', {}).get('AlwaysMaximize', 0)) == 1, 'copied')
 
 def t_gui_hotkeys_and_groups(w):
     w.start(base()); g_ = w.settings(); w.push(g_, 4); w.choose(g_, 204, 'Hotkeys'); assert ctext(u.GetDlgItem(g_, 601)) == '\n'.join(NAMES)
