@@ -1,8 +1,8 @@
-# Builds the three variants into dist\ (or only the named ones: .\build.ps1 High)
-param([ValidateSet('High', 'Systems', 'Ultimate')][string[]]$Variants = @('High', 'Systems', 'Ultimate'))
+# Builds the four variants into dist\ (or only the named ones: .\build.ps1 High)
+param([ValidateSet('High', 'Systems', 'Ultimate', 'New')][string[]]$Variants = @('High', 'Systems', 'Ultimate', 'New'))
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-$features = @{ High = @('--no-default-features'); Systems = @('--no-default-features', '--features', 'systems'); Ultimate = @() }
+$features = @{ High = @('--no-default-features'); Systems = @('--no-default-features', '--features', 'systems'); Ultimate = @(); New = @('--features', 'new') }
 New-Item -ItemType Directory -Force dist | Out-Null
 foreach ($v in $Variants) {
     $extra = $features[$v]

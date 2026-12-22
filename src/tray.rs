@@ -244,13 +244,18 @@ pub fn command(id: usize) {
             app::with(|a| a.toggle(s.1, s.2));
         }
         RELOAD => {
+            #[cfg(not(feature = "new"))]
             gui::close();
             app::with(|a| a.reload());
         }
+        // the settings window can have changes that are not applied yet
+        #[cfg(feature = "new")]
+        EXIT if !gui::close() => {}
         // SAFETY: our own window
         EXIT => _ = unsafe { DestroyWindow(main_window()) },
         id if id >= PROFILE => {
             if let Some(name) = profiles.get(id - PROFILE) {
+                #[cfg(not(feature = "new"))]
                 gui::close();
                 app::with(|a| {
                     if a.settings.profile() == *name && cfg!(feature = "new") {
@@ -264,4 +269,6 @@ pub fn command(id: usize) {
         }
         _ => {}
     }
+    #[cfg(feature = "new")]
+    gui::refresh();
 }

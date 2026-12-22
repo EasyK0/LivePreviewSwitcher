@@ -450,6 +450,7 @@ impl Settings {
         }
     }
     /// The profile "Default" has other settings than a new installation, so copying it makes sense.
+    #[cfg(any(test, not(feature = "new")))]
     pub fn default_changed(&self) -> bool {
         self.root["_Profiles"]["Default"] != self.default["_Profiles"]["Default"]
     }
@@ -464,6 +465,59 @@ impl Settings {
         };
         self.root["_Profiles"][name] = from;
         self.set(&["g", "LastUsedProfile"], name.into());
+    }
+    /// Settings from "Default" that a new profile of the variant New shares.
+    #[cfg(feature = "new")]
+    pub fn new_profile(&mut self, name: &str, copy_current: bool) {
+        let shared = self.get(&["g", "NewProfileShared"]).clone();
+        self.add_profile(name, copy_current);
+        let p = &mut self.root["_Profiles"][name];
+        p["ActivationHotkey"] = "".into(); // two profiles cannot have the same one
+        if !copy_current {
+            p["SharedSections"] = shared;
+        } else if p["SharedSections"].is_null() {
+            p["SharedSections"] = Value::Array(vec![]);
+        }
+    }
+    #[cfg(feature = "new")]
+    pub fn rename_profile(&mut self, from: &str, to: &str) {
+        if let Some(p) = self.root["_Profiles"].as_object_mut().and_then(|m| m.remove(from)) {
+            self.root["_Profiles"][to] = p;
+        }
+        if self.profile() == from {
+            self.set(&["g", "LastUsedProfile"], to.into());
+        }
+    }
+    #[cfg(feature = "new")]
+    pub fn is_shared(&self, section: &str) -> bool {
+        let name = self.profile();
+        owner(&self.root, &name, section) != name
+    }
+    #[cfg(feature = "new")]
+    pub fn same(&self, other: &Self) -> bool {
+        self.root == other.root
+    }
+    /// Takes over what changed from `base` to `now`, except where this copy has a change of its own.
+    #[cfg(feature = "new")]
+    pub fn take_changes(&mut self, base: &Self, now: &Self) {
+        fn merge(base: Option<&Value>, own: Option<&Value>, now: Option<&Value>) -> Option<Value> {
+            if own == base || own == now {
+                return now.cloned();
+            }
+            if let (Some(Value::Object(o)), Some(Value::Object(n))) = (own, now)
+                && base != now
+            {
+                let keys = o.keys().chain(n.keys().filter(|k| !o.contains_key(*k)));
+                return Some(Value::Object(keys.filter_map(|k| Some((k.clone(), merge(base.and_then(|b| b.get(k)), o.get(k), n.get(k))?))).collect()));
+            }
+            own.cloned()
+        }
+        if let Some(v) = merge(Some(&base.root), Some(&self.root), Some(&now.root)) {
+            self.root = v;
+        }
+        if !self.root["_Profiles"][self.profile()].is_object() {
+            self.set(&["g", "LastUsedProfile"], "Default".into());
+        }
     }
     pub fn delete_profile(&mut self, name: &str) {
         if name != "Default" {

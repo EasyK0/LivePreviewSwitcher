@@ -546,44 +546,25 @@ impl App {
         let name = clean_title(&title).to_string();
         let saved = self.settings.thumb_pos(&name).filter(|_| !name.is_empty()).or_else(|| self.settings.thumb_pos(program).filter(|_| !program.is_empty()));
         let rect = saved.unwrap_or(self.cfg.start);
-        let through = if self.cfg.extra.click_through { WS_EX_TRANSPARENT } else { 0 };
-        let top = if self.cfg.topmost { WS_EX_TOPMOST } else { 0 };
-        let new = |class, ex, owner, text: &str| unsafe {
-            CreateWindowExW(ex | WS_EX_NOACTIVATE, class, wide(text).as_ptr(), WS_POPUP, rect.0, rect.1, rect.2, rect.3, owner, null_mut(), null_mut(), null())
-        };
-        // SAFETY: windows of this thread; handles are checked by Windows
-        let client = unsafe {
-            let thumb = new(windows_sys::w!("LpsThumb"), WS_EX_LAYERED | WS_EX_TOOLWINDOW | top | through, self.main, &name);
-            SetWindowLongPtrW(thumb, GWLP_USERDATA, self.cfg.background as isize);
-            SetLayeredWindowAttributes(thumb, 0, self.cfg.opacity, LWA_ALPHA);
-            let overlay = new(windows_sys::w!("LpsText"), WS_EX_LAYERED | WS_EX_TRANSPARENT | top, thumb, "");
-            SetLayeredWindowAttributes(overlay, overlay::KEY, 0, LWA_COLORKEY);
-            let border = new(windows_sys::w!("LpsBorder"), WS_EX_TRANSPARENT | top, thumb, "");
-            SetWindowRgn(border, CreateRectRgn(0, 0, 0, 0), 0);
-            if self.cfg.extra.no_capture {
-                for w in [thumb, overlay, border] {
-                    SetWindowDisplayAffinity(w, WDA_EXCLUDEFROMCAPTURE);
-                }
-            }
-            Client {
-                eve,
-                title,
-                name: name.clone(),
-                thumb,
-                overlay,
-                border,
-                dwm: 0,
-                source: (0, 0),
-                frame: None,
-                missing: None,
-                program: program.to_string(),
-                was: name.clone(),
-                linked: false,
-                hidden: false,
-                excluded: false,
-                quick: None,
-                alert: None,
-            }
+        let [thumb, overlay, border] = new_windows(&self.cfg, self.main, &name, rect);
+        let client = Client {
+            eve,
+            title,
+            name: name.clone(),
+            thumb,
+            overlay,
+            border,
+            dwm: 0,
+            source: (0, 0),
+            frame: None,
+            missing: None,
+            program: program.to_string(),
+            was: name.clone(),
+            linked: false,
+            hidden: false,
+            excluded: false,
+            quick: None,
+            alert: None,
         };
         diag::log(&format!("new client, {} now", self.clients.len() + 1));
         self.clients.push(client);
@@ -767,34 +748,11 @@ impl App {
         };
         let (_, _, w, h) = window_rect(c.thumb);
         let flash = alert.filter(|_| x.flash.is_some() && c.alert.as_ref().is_some_and(|a| a.on)).map(|e| (x.alerts[e].color, cfg.highlight_width));
-        // outer and inner border
-        let frame = match (frame, flash) {
-            (Some(f), Some(a)) if x.alert_layout == 1 => Some([f, a]),
-            (Some(f), Some(a)) if x.alert_layout == 2 => Some([a, f]),
-            (_, Some(a)) => Some([a, (a.0, 0)]),
-            (f, None) => f.map(|f| [f, (f.0, 0)]),
-        };
-        let frame = frame.map(|f| (f, w, h));
-        if frame == c.frame {
-            return;
+        let frame = both_borders(frame, flash, x.alert_layout).map(|f| (f, w, h));
+        if frame != c.frame {
+            shape(c.border, frame.map(|f| f.0), w, h);
+            c.frame = frame;
         }
-        // SAFETY: our own window; Windows takes over the region
-        unsafe {
-            let shape = CreateRectRgn(0, 0, if frame.is_some() { w } else { 0 }, h);
-            if let Some(([outer, inner], ..)) = frame {
-                let t = outer.1 + inner.1;
-                let colors = pack(outer, inner.0);
-                let inner = CreateRectRgn(t, t, w - t, h - t);
-                if w > 2 * t && h > 2 * t {
-                    CombineRgn(shape, shape, inner, RGN_DIFF);
-                }
-                DeleteObject(inner);
-                SetWindowLongPtrW(c.border, GWLP_USERDATA, colors);
-            }
-            SetWindowRgn(c.border, shape, 1);
-            InvalidateRect(c.border, null(), 1);
-        }
-        c.frame = frame;
     }
 
     // --- switching ---
@@ -1525,6 +1483,22 @@ impl App {
 
     // switches in the tray menu
 
+    /// Settings from the settings window. Thumbnails stay where they are, unless their place was changed there.
+    #[cfg(feature = "new")]
+    pub fn apply(&mut self, s: Settings) {
+        let rects: Vec<_> = self.clients.iter().map(|c| (c.eve, window_rect(c.thumb))).collect();
+        let old = std::mem::replace(&mut self.settings, s);
+        self.changed();
+        self.rebuild();
+        if old.profile() != self.settings.profile() || old.get(&["g", "ThumbnailStartLocation"]) != self.settings.get(&["g", "ThumbnailStartLocation"]) {
+            return;
+        }
+        for (eve, r) in rects {
+            if let Some(i) = self.clients.iter().position(|c| c.eve == eve && old.thumb_pos(c.key()) == self.settings.thumb_pos(c.key())) {
+                self.place_thumb(i, r);
+            }
+        }
+    }
     pub fn extra(&self) -> &Extra {
         &self.cfg.extra
     }
@@ -1562,6 +1536,99 @@ impl App {
 fn close(h: HWND) {
     // SAFETY: a posted message, which fails when the window is gone
     unsafe { PostMessageW(h, WM_SYSCOMMAND, SC_CLOSE as usize, 0) };
+}
+/// Thumbnail, text and border window. Nothing is visible yet.
+fn new_windows(cfg: &Cfg, main: HWND, name: &str, rect: Rect4) -> [HWND; 3] {
+    let through = if cfg.extra.click_through { WS_EX_TRANSPARENT } else { 0 };
+    let top = if cfg.topmost { WS_EX_TOPMOST } else { 0 };
+    // SAFETY: windows of this thread; handles are checked by Windows
+    unsafe {
+        let new = |class, ex, owner, text: &str| CreateWindowExW(ex | WS_EX_NOACTIVATE, class, wide(text).as_ptr(), WS_POPUP, rect.0, rect.1, rect.2, rect.3, owner, null_mut(), null_mut(), null());
+        let thumb = new(windows_sys::w!("LpsThumb"), WS_EX_LAYERED | WS_EX_TOOLWINDOW | top | through, main, name);
+        SetWindowLongPtrW(thumb, GWLP_USERDATA, cfg.background as isize);
+        SetLayeredWindowAttributes(thumb, 0, cfg.opacity, LWA_ALPHA);
+        let overlay = new(windows_sys::w!("LpsText"), WS_EX_LAYERED | WS_EX_TRANSPARENT | top, thumb, "");
+        SetLayeredWindowAttributes(overlay, overlay::KEY, 0, LWA_COLORKEY);
+        let border = new(windows_sys::w!("LpsBorder"), WS_EX_TRANSPARENT | top, thumb, "");
+        SetWindowRgn(border, CreateRectRgn(0, 0, 0, 0), 0);
+        if cfg.extra.no_capture {
+            for w in [thumb, overlay, border] {
+                SetWindowDisplayAffinity(w, WDA_EXCLUDEFROMCAPTURE);
+            }
+        }
+        [thumb, overlay, border]
+    }
+}
+/// The outer and the inner border of a client that has a border and an alert.
+fn both_borders(frame: Option<(COLORREF, i32)>, alert: Option<(COLORREF, i32)>, layout: i32) -> Option<Border> {
+    match (frame, alert) {
+        (Some(f), Some(a)) if layout == 1 => Some([f, a]),
+        (Some(f), Some(a)) if layout == 2 => Some([a, f]),
+        (_, Some(a)) => Some([a, (a.0, 0)]),
+        (f, None) => f.map(|f| [f, (f.0, 0)]),
+    }
+}
+/// Cuts everything but the border out of the border window.
+fn shape(border: HWND, frame: Option<Border>, w: i32, h: i32) {
+    // SAFETY: our own window; Windows takes over the region
+    unsafe {
+        let shape = CreateRectRgn(0, 0, if frame.is_some() { w } else { 0 }, h);
+        if let Some([outer, inner]) = frame {
+            let t = outer.1 + inner.1;
+            let colors = pack(outer, inner.0);
+            let inner = CreateRectRgn(t, t, w - t, h - t);
+            if w > 2 * t && h > 2 * t {
+                CombineRgn(shape, shape, inner, RGN_DIFF);
+            }
+            DeleteObject(inner);
+            SetWindowLongPtrW(border, GWLP_USERDATA, colors);
+        }
+        SetWindowRgn(border, shape, 1);
+        InvalidateRect(border, null(), 1);
+    }
+}
+/// The test thumbnail of the settings window: the active client with these settings, next to that window.
+/// Returns the window to destroy.
+#[cfg(feature = "new")]
+pub fn sample(s: &Settings, beside: HWND) -> HWND {
+    let cfg = Cfg::new(s);
+    let x = &cfg.extra;
+    let (w, h) = (cfg.start.2, cfg.start.3);
+    let (l, t, width, _) = window_rect(beside);
+    let screen = place::monitor_at(l + width / 2, t);
+    let left = if l + width + 10 + w <= screen.2 { l + width + 10 } else if l - 10 - w >= screen.0 { l - 10 - w } else { screen.2 - w };
+    let [thumb, overlay, border] = new_windows(&cfg, beside, "Test thumbnail", (left, t.max(screen.1), w, h));
+    let alert = (0..EVENTS.len()).find(|i| x.logs.games && x.logs.on[*i]);
+    let on = |v: &[&str; 3]| crate::settings::on(s.get(v));
+    let mut colors = SystemColors::default();
+    colors.update(["Jita"].into_iter());
+    let dps = match (on(&["p", "DPS Monitoring", "incomingDPSEnabled"]), on(&["p", "DPS Monitoring", "outgoingDPSEnabled"])) {
+        _ if !x.logs.games => "",
+        (true, true) => "DPS: In: 120 | Out: 850",
+        (true, false) => "DPS: In: 120",
+        (false, true) => "DPS: Out: 850",
+        _ => "",
+    };
+    overlay::set(overlay, Text {
+        name: "Character Name".into(),
+        system: if x.logs.systems { "Jita".into() } else { String::new() },
+        dps: dps.into(),
+        event: alert.filter(|_| x.alert_text).map_or("", |e| EVENTS[e].1).into(),
+        system_color: if x.system_colors { colors.get("Jita") } else { None },
+        fit: x.fit_text,
+        font: cfg.text_font.clone(),
+        size: cfg.text_size,
+        color: cfg.text_color,
+        margin: cfg.text_margin,
+        ..Text::default()
+    });
+    let active = cfg.highlight.then_some((cfg.highlight_color, cfg.highlight_width));
+    let flash = alert.filter(|_| x.flash.is_some()).map(|e| (x.alerts[e].color, cfg.highlight_width));
+    shape(border, both_borders(active, flash, x.alert_layout), w, h);
+    show(thumb, true);
+    show(overlay, cfg.show_text);
+    show(border, true);
+    thumb
 }
 /// Colour and width of the outer border and the colour of the inner one, for `border_proc`.
 fn pack(outer: (COLORREF, i32), inner: COLORREF) -> isize {

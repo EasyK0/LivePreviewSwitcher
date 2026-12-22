@@ -549,12 +549,13 @@ def t_random_actions(w):
         except Exception as e: raise AssertionError(f'{e!r} after {done[-6:]} (seed {seed})') from e
     assert len(done) > 20 and set(w.saved()['_Profiles']) == {'Default', 'T', 'Two'}
 
-def main():
+def main(tests=None, build='debug'):
+    tests = tests or globals()
     args = sys.argv[1:]; opt = lambda o: args.pop(args.index(o) + 1) if o in args else ''; pick, skip, first = opt('-k'), opt('-not'), opt('-from'); args = [a for a in args if a not in ('-k', '-not', '-from')]
-    exe = args[0] if args else os.path.join(ROOT, 'target', 'debug', 'EVE-X-Preview.exe'); fake = os.path.join(ROOT, 'target', 'debug', 'examples', 'fake_client.exe')
+    exe = args[0] if args else os.path.join(ROOT, 'target', *build.split('/'), 'EVE-X-Preview.exe'); fake = os.path.join(ROOT, 'target', 'debug', 'examples', 'fake_client.exe')
     busy = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True).stdout.lower()
     if '"exefile.exe"' in busy or '"eve-x' in busy: sys.exit('Close the game and EVE-X-Preview first.')
-    tests = [(n, f) for n, f in globals().items() if n.startswith('t_') and pick in n and not (skip and skip in n)]; failed = []; tests = tests[[n for n, _ in tests].index(first) if first else 0:]
+    tests = [(n, f) for n, f in tests.items() if n.startswith('t_') and pick in n and not (skip and skip in n)]; failed = []; tests = tests[[n for n, _ in tests].index(first) if first else 0:]
     for n, f in tests:
         w = World(exe, fake); t0 = time.perf_counter()
         try:

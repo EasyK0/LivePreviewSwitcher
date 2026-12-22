@@ -23,7 +23,9 @@ jobs:
 
       - name: Unit tests
         shell: bash
-        run: cargo test --locked
+        run: |
+          cargo test --locked
+          cargo test --locked --features new
 
       - name: Lint all variants
         shell: bash
@@ -31,6 +33,7 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           cargo clippy --locked --all-targets --no-default-features --features systems -- -D warnings
           cargo clippy --locked --all-targets --no-default-features -- -D warnings
+          cargo clippy --locked --all-targets --features new -- -D warnings
 
       - name: Build the exes
         shell: pwsh
