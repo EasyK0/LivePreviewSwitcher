@@ -85,7 +85,7 @@ unsafe fn fit(dc: HDC, text: &str, name: &str, max_w: i32, max_h: i32) -> (i32, 
         (pt, m.cy)
     }
 }
-unsafe fn draw(dc: HDC, text: &str, font_name: &str, (pt, weight): (i32, i32), mut r: RECT, center: bool) {
+unsafe fn draw(dc: HDC, text: &str, font_name: &str, (pt, weight): (i32, i32), mut r: RECT, format: DRAW_TEXT_FORMAT) {
     if text.is_empty() {
         return; // DrawTextW reads the text pointer even for 0 characters
     }
@@ -93,8 +93,7 @@ unsafe fn draw(dc: HDC, text: &str, font_name: &str, (pt, weight): (i32, i32), m
         let f = font(dc, font_name, pt, weight);
         let old = SelectObject(dc, f);
         let text: Vec<u16> = text.encode_utf16().collect();
-        let align = if center { DT_CENTER } else { DT_LEFT };
-        DrawTextW(dc, text.as_ptr(), text.len() as i32, &mut r, align | DT_SINGLELINE | DT_NOPREFIX);
+        DrawTextW(dc, text.as_ptr(), text.len() as i32, &mut r, format | DT_NOPREFIX);
         SelectObject(dc, old);
         DeleteObject(f);
     }
@@ -126,23 +125,23 @@ pub unsafe fn paint(hwnd: HWND) {
             if cfg!(feature = "dps") {
                 let slot = (h as f64 * 0.28).round() as i32;
                 let (pt, nh) = fit(dc, &t.name, &t.font, avail, slot);
-                draw(dc, &t.name, &t.font, (pt, 700), line(y0, nh), true);
+                draw(dc, &t.name, &t.font, (pt, 700), line(y0, nh), DT_CENTER | DT_SINGLELINE);
                 let (pt, sh) = fit(dc, &t.system, &t.font, avail, slot);
-                draw(dc, &t.system, &t.font, (pt, 700), line(h - y0 - sh - 2, sh), true);
+                draw(dc, &t.system, &t.font, (pt, 700), line(h - y0 - sh - 2, sh), DT_CENTER | DT_SINGLELINE);
                 let (pt, dh) = fit(dc, "88888 DPS", &t.font, avail, (h - 2 * (y0 + slot + 2)).max(8));
-                draw(dc, &t.dps, &t.font, (pt, 700), line((h - dh) / 2, dh), true);
+                draw(dc, &t.dps, &t.font, (pt, 700), line((h - dh) / 2, dh), DT_CENTER | DT_SINGLELINE);
             } else {
                 let slot = (h as f64 * 0.30).round() as i32;
                 let (pt, nh) = fit(dc, &t.name, &t.font, avail, slot);
-                draw(dc, &t.name, &t.font, (pt, 700), line(y0, nh), true);
+                draw(dc, &t.name, &t.font, (pt, 700), line(y0, nh), DT_CENTER | DT_SINGLELINE);
                 let (pt, sh) = fit(dc, &t.system, &t.font, avail, (h - 2 * (y0 + slot + 2)).max(8));
-                draw(dc, &t.system, &t.font, (pt, 700), line((h - sh) / 2, sh), true);
+                draw(dc, &t.system, &t.font, (pt, 700), line((h - sh) / 2, sh), DT_CENTER | DT_SINGLELINE);
             }
         } else {
             SetTextColor(dc, t.color);
             let dpi = GetDeviceCaps(dc, LOGPIXELSX as i32);
             let r = RECT { left: t.margin.0 * dpi / 96, top: t.margin.1 * dpi / 96, right: w, bottom: h };
-            draw(dc, &t.name, &t.font, (t.size, 500), r, false);
+            draw(dc, &t.name, &t.font, (t.size, 500), r, DT_WORDBREAK);
         }
         BitBlt(screen, 0, 0, w, h, dc, 0, 0, SRCCOPY);
         SelectObject(dc, old);

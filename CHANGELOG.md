@@ -28,6 +28,7 @@ Fixed:
 - Suspending by hotkey and by the tray menu got out of step. Both now use one state, and the tray icon shows it. It stays on after "Reload" and profile changes.
 - A corrupted settings file is kept (`EVE-X-Preview.json.<date>.broken`) when a new one is created.
 - A save that fails because another program has the file open for a moment is repeated.
+- Characters whose name starts with the word "Eve" (like "Eve Smith") now work in groups, custom colours and "Dont Minimize Clients".
 - A held hotkey no longer types into the client it has just switched to.
 - Hotkeys no longer act while you type a name for a new profile or group.
 

@@ -33,6 +33,11 @@ pub fn text(v: &Value) -> String {
         _ => String::new(),
     }
 }
+fn stored_color(v: &Value) -> Option<u32> {
+    // the AutoHotkey version sometimes stored a colour as a plain number
+    let number = || v.as_u64().filter(|n| *n <= 0xFF_FFFF).and_then(|n| parse_color(&format!("{n:06x}")));
+    parse_color(&text(v)).or_else(number)
+}
 fn int(v: &Value) -> Option<i32> {
     let n: f64 = text(v).trim().parse().ok()?;
     n.is_finite().then(|| n.round().clamp(-100_000.0, 100_000.0) as i32)
@@ -94,7 +99,7 @@ pub fn clean_title(title: &str) -> &str {
     if let Some(name) = rest.trim_start().strip_prefix('-') {
         return name.trim_start();
     }
-    if rest.starts_with(|c: char| c.is_alphanumeric() || c == '_') { title } else { rest }
+    if rest.trim().is_empty() { "" } else { title } // a character can be called Eve Something
 }
 
 fn merge_missing(from: &Value, into: &mut Value) {
@@ -336,9 +341,7 @@ impl Cfg {
         let ts = |key: &'static str| ["p", "Thumbnail Settings", key];
         let mut color = |path: &[&str]| {
             let value = text(s.get(path));
-            // the AutoHotkey version sometimes stored a colour as a plain number
-            let number = || s.get(path).as_u64().filter(|n| *n <= 0xFF_FFFF).and_then(|n| parse_color(&format!("{n:06x}")));
-            parse_color(&value).or_else(number).unwrap_or_else(|| {
+            stored_color(s.get(path)).unwrap_or_else(|| {
                 warnings.push(format!("{}: \"{value}\" is not a colour, the default is used. Write #FFFFFF, 0xFFFFFF, FFFFFF or 255, 255, 255.", path[path.len() - 1]));
                 parse_color(&text(default.get(path))).unwrap_or(0)
             })
@@ -349,11 +352,16 @@ impl Cfg {
         let inactive_color = color(&ts("InactiveClientBorderColor"));
         let mut custom = HashMap::new();
         if on(s.get(&["p", "Custom Colors", "cColorActive"])) {
-            let col = |key: &str| s.list(&["p", "Custom Colors", "cColors", key]);
-            let (border, text, inactive) = (col("Bordercolor"), col("TextColor"), col("IABordercolor"));
-            let at = |l: &[String], i: usize| l.get(i).and_then(|c| parse_color(c));
-            for (i, name) in col("CharNames").iter().enumerate().filter(|(_, n)| !n.is_empty()) {
-                let c = CustomColor { border: at(&border, i), text: at(&text, i), inactive: at(&inactive, i) };
+            let mut at = |key: &str, i: usize, name: &str| {
+                let value = s.get(&["p", "Custom Colors", "cColors", key]).get(i).filter(|c| !text(c).trim().is_empty())?;
+                let color = stored_color(value);
+                if color.is_none() {
+                    warnings.push(format!("Custom Colors, {name}: \"{}\" is not a colour, the normal one is used. Write #FFFFFF, 0xFFFFFF, FFFFFF or 255, 255, 255.", text(value)));
+                }
+                color
+            };
+            for (i, name) in s.list(&["p", "Custom Colors", "cColors", "CharNames"]).iter().enumerate().filter(|(_, n)| !n.is_empty()) {
+                let c = CustomColor { border: at("Bordercolor", i, name), text: at("TextColor", i, name), inactive: at("IABordercolor", i, name) };
                 custom.entry(name.to_lowercase()).or_insert(c);
             }
         }
@@ -414,7 +422,7 @@ mod tests {
 
     #[test]
     fn titles() {
-        for (t, want) in [("EVE - Aria Voss", "Aria Voss"), ("EVE", ""), ("eve-Bob", "Bob"), ("Everest", "Everest"), ("", ""), ("EV", "EV"), ("Zażółć", "Zażółć"), ("ąęó", "ąęó")] {
+        for (t, want) in [("EVE - Aria Voss", "Aria Voss"), ("EVE", ""), ("eve-Bob", "Bob"), ("Everest", "Everest"), ("Eve Smith", "Eve Smith"), ("EVE - Eve Smith", "Eve Smith"), ("EVE ", ""), ("", ""), ("EV", "EV"), ("Zażółć", "Zażółć"), ("ąęó", "ąęó")] {
             assert_eq!(clean_title(t), want, "{t}");
         }
     }
@@ -548,5 +556,12 @@ mod tests {
         assert_eq!(c.custom("BOB").border, Some(0xFF));
         assert_eq!(c.custom("Eve Two").border, None);
         assert_eq!(c.custom("Nobody"), CustomColor::default());
+        assert!(c.warnings.is_empty());
+        s.set(&["p", "Custom Colors", "cColors", "TextColor"], serde_json::json!(["", "#FF00", "no character"]));
+        let c = Cfg::new(&s);
+        assert!(c.warnings.len() == 1 && c.warnings[0].contains("Eve Two") && c.warnings[0].contains("#FF00"));
+        s.set(&["p", "Custom Colors", "cColors", "TextColor"], serde_json::json!([0, 112233]));
+        let c = Cfg::new(&s);
+        assert!(c.warnings.is_empty() && c.custom("Bob").text == Some(0) && c.custom("Eve Two").text == Some(0x332211));
     }
 }

@@ -63,6 +63,7 @@ def key(name, down):
     vk = VK[name]; u.keybd_event(vk, u.MapVirtualKeyW(vk, 0), 0 if down else 2, 0)
 def mouse(flags, data=0): u.mouse_event(flags, 0, 0, data, 0); time.sleep(0.03)
 def move(x, y): u.SetCursorPos(int(x), int(y)); time.sleep(0.03)
+def cursor(): p = W.POINT(); u.GetCursorPos(C.byref(p)); return p.x, p.y
 
 
 class World:
@@ -147,21 +148,22 @@ class World:
         u.PostMessageW(self.main(), APP_TRAY, 0, 0x205)
         state = 0
         for depth, text in enumerate(path):
-            m = until(lambda: len(w := wins('#32768', self.app.pid)) > depth and w[0], 'menu')
+            m = until(lambda: len(w := wins('#32768', self.app.pid)) > depth and visible(w[0]) and w[0], 'menu')
             hm = u.SendMessageW(m, 0x01E1, 0, 0)
             items = []
             for i in range(u.GetMenuItemCount(hm)):
                 b = C.create_unicode_buffer(200); u.GetMenuStringW(hm, i, b, 200, 0x400); items.append(b.value)
             i = items.index(text); state = u.GetMenuState(hm, i, 0x400)
             r = W.RECT(); time.sleep(0.05); u.GetMenuItemRect(None, hm, i, r)
-            move((r.left + r.right) // 2, (r.top + r.bottom) // 2); mouse(2); mouse(4)
+            aim = ((r.left + r.right) // 2, (r.top + r.bottom) // 2); move(*aim); at = cursor(); mouse(2); mouse(4)
+        until(lambda: not any(map(visible, wins('#32768', self.app.pid))), lambda: f'menu closed after a click on {text}; aimed {aim}, mouse at {at}, now {cursor()}, menus {[rect(h) for h in wins("#32768", self.app.pid)]}', 1)
         time.sleep(0.15); return bool(state & 8)
     # --- the settings window ---
     def settings(self):
         u.PostMessageW(self.main(), APP_TRAY, 0, 0x203)
         return until(lambda: next((h for h in wins('LpsSettings', self.app.pid) if visible(h)), None), 'settings window')
     def push(self, w, id, wait=True):
-        h = u.GetDlgItem(w, id); assert h and u.IsWindowEnabled(h) and visible(h), f'button {id} cannot be used'
+        h = u.GetDlgItem(w, id); assert h and u.IsWindowEnabled(h) and visible(h), f'button {id} cannot be used: exists {bool(h)}, enabled {bool(h and u.IsWindowEnabled(h))}, visible {bool(h and visible(h))}, window visible {visible(w)}, exists {bool(u.IsWindow(w))}'
         (u.SendMessageW if wait else u.PostMessageW)(h, 0xF5, 0, 0)
     def type(self, w, id, text):
         h = u.GetDlgItem(w, id); assert u.IsWindowEnabled(h) and visible(h), f'field {id} cannot be used'
@@ -405,14 +407,15 @@ def focused(h):
 def t_gui_focus(w):
     w.start(base())
     for _ in range(2):
-        w.menu('Open'); g_ = until(lambda: next(iter(wins('LpsSettings', w.app.pid)), None), 'settings'); until(lambda: fg() == g_, 'settings active'); until(lambda: focused(g_) == u.GetDlgItem(g_, 3), 'first button has the focus')
+        w.menu('Open'); g_ = until(lambda: next(iter(wins('LpsSettings', w.app.pid)), None), 'settings'); until(lambda: fg() == g_, 'settings active'); until(lambda: focused(g_) == u.GetDlgItem(g_, 3), 'first button has the focus'); until(lambda: visible(g_), 'settings visible')
         w.push(g_, 4); w.push(g_, 203, wait=False); d = until(lambda: next(iter(wins('LpsPrompt', w.app.pid)), None), 'prompt'); until(lambda: focused(d) == u.GetDlgItem(d, 10), 'field has the focus')
         w.focus(w.clients[NAMES[0]]); u.keybd_event(0xE7, 0, 0, 0); u.keybd_event(0xE7, 0, 2, 0); u.SetForegroundWindow(d); until(lambda: fg() == d and focused(d) == u.GetDlgItem(d, 10), 'field has the focus again'); w.answer(2)
         u.PostMessageW(g_, 0x10, 0, 0); until(lambda: not u.IsWindow(g_), 'closed')
 
 def t_gui_tab_enter_and_esc(w):
     w.start(base()); g_ = w.settings(); u.SetForegroundWindow(g_); f = u.GetDlgItem(g_, 101); x, y, ww, h = rect(f); u.SetWindowPos(g_, -1, 0, 0, 0, 0, 0x13); move(x + ww // 2, y + h // 2); mouse(2); mouse(4); until(lambda: fg() == g_, 'settings active')
-    w.push(g_, 4); w.choose(g_, 204, 'Hotkeys'); x, y, ww, h = rect(u.GetDlgItem(g_, 601)); move(x + 40, y + 40); mouse(2); mouse(4); u.keybd_event(9, 0, 0, 0); u.keybd_event(9, 0, 2, 0); time.sleep(0.1)
+    w.push(g_, 4); w.choose(g_, 204, 'Hotkeys'); x, y, ww, h = rect(u.GetDlgItem(g_, 601)); move(x + 40, y + 40); mouse(2); mouse(4)
+    u.keybd_event(0x1B, 0, 0, 0); u.keybd_event(0x1B, 0, 2, 0); time.sleep(0.2); assert u.IsWindow(g_), 'Esc in a list must not close the settings'; u.keybd_event(9, 0, 0, 0); u.keybd_event(9, 0, 2, 0); time.sleep(0.1)
     assert focused(g_) == u.GetDlgItem(g_, 602), 'Tab goes to the next list'; w.push(g_, 3); u.PostMessageW(g_, 0x28, f, 1); time.sleep(0.1)
     for vk in (0x0D, 0x1B): u.keybd_event(vk, 0, 0, 0); u.keybd_event(vk, 0, 2, 0); time.sleep(0.1); assert visible(f) and not wins('#32770', w.app.pid)
 
