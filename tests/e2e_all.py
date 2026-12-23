@@ -265,6 +265,13 @@ def t_profiles(w):
     s.pick('PickProfile', 'T'); s.page('Profile management'); s.type('Edit(Path(["p", "ActivationHotkey"])', 'F22'); s.apply(); w.focus(w.clients[NAMES[0]]); w.tap('f21'); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'Mining', 'by shortcut'); assert s.has('List("Mining")')
     w.focus(w.clients[NAMES[0]]); w.tap('f22'); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'T', 'by shortcut'); w.focus(s.h); s.pick('PickProfile', 'Mining'); s.click('DeleteProfile'); assert s.has('List("Default")'); s.apply(); until(lambda: 'Mining' not in w.saved()['_Profiles'], 'deleted')
 
+def t_profile_behind_a_dialog(w):
+    """The profile changes by shortcut while a color is being chosen: the color is not for the other profile."""
+    s = new(); s['_Profiles']['Other'] = json.loads(json.dumps(s['_Profiles']['T'])); s['_Profiles']['Other']['ActivationHotkey'] = 'F21'; w.start(s); s = Gui(w); pick = 'Pick(Path(["p", "Thumbnail Settings", "ClientHighligtColor"])'
+    dialog = lambda: next((h for h in wins('#32770', w.app.pid) if visible(h)), None); ok = lambda: (time.sleep(0.4), u.PostMessageW(dialog(), 0x111, 1, 0), until(lambda: not dialog(), 'dialog closed'), time.sleep(0.2))
+    s.click(pick, False); until(dialog, 'dialog'); w.focus(w.clients[NAMES[0]]); w.tap('f21'); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'Other', 'other profile'); ok(); assert s.has('The profile has changed') and not s.find('Apply')
+    s.click(pick, False); until(dialog, 'dialog'); ok(); assert not s.has('The profile has changed') and s.find('Apply'), 'used'; s.click('Discard')
+
 def t_search_and_keyboard(w):
     w.start(new()); s = Gui(w); w.focus(s.h); s.type('Edit(Search', 'snap dist', 0); assert s.has('Heading("Thumbnails: Layout")') and s.find('Edit(Path(["g", "ThumbnailSnap_Distance"])') and not s.has('Heading("Switching')
     s.type('', 'zzz', 0); assert s.has('Nothing found'); s.type('', 'smartbomb', 0x1B); assert s.has('Title("Appearance")'), 'Esc ends the search'
@@ -389,6 +396,12 @@ def t_same_character_again(w):
     """A thumbnail moved by hand but not saved stays there when the character logs out and in again."""
     s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1)); s['_Profiles']['T']['Thumbnail Positions'] = {}; w.start(s); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 60, c[1] + 330)); h, r = w.clients[NAMES[1]], rect(w.thumbs()[NAMES[1]])
     rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); rename(h, 'EVE - ' + NAMES[1]); until(lambda: NAMES[1] in w.thumbs(), 'logged in'); time.sleep(0.2); assert rect(w.thumbs()[NAMES[1]]) == r, (rect(w.thumbs()[NAMES[1]]), r)
+
+def t_place_taken_meanwhile(w):
+    """Login screens have no thumbnail. Somebody else got the place of the character that logs in again."""
+    s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1), Thumbnail_Visibility={'': 1}); s['_Profiles']['T']['Thumbnail Positions'] = {}; w.start(s); w.focus(w.clients[NAMES[0]]); h = w.clients[NAMES[1]]; old = rect(w.thumbs()[NAMES[1]])
+    rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); w.client('EVE - Finn Tarrow'); until(lambda: 'Finn Tarrow' in w.thumbs() and rect(w.thumbs()['Finn Tarrow']) == old, 'the free place is taken'); rename(h, 'EVE - ' + NAMES[1]); until(lambda: NAMES[1] in w.thumbs(), 'logged in'); time.sleep(0.2)
+    all_ = [rect(t) for t in w.thumbs().values()]; assert len(set(all_)) == 5, all_
 
 def t_close_protection(w):
     a = w.client('EVE'); w.clients.pop('EVE'); w.start(new(Client_Settings=dict(DontCloseClients=[NAMES[2]], DontCloseOnLoginScreen=1, dontCloseActiveClient=1)), wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5); w.focus(w.clients[NAMES[0]])

@@ -682,8 +682,7 @@ impl App {
             return;
         }
         let x = &self.cfg.extra;
-        // the same character again, whose thumbnail stayed where it was
-        let stays = x.keep_place && c.was == name;
+        let again = x.keep_place && c.was == name;
         if !name.is_empty() {
             if !c.was.is_empty() && c.was != name {
                 // another character, not the one that was chosen
@@ -699,6 +698,8 @@ impl App {
         if let Some(r) = rect {
             self.settle(i, r);
         }
+        // the thumbnail of the same character stays where it was, unless another one stands there now
+        let stays = again && !self.other_rects(i).iter().any(|o| place::overlap(&window_rect(self.clients[i].thumb), o));
         if (rect.is_none() != name.is_empty() || rect.is_none() && hidden) && !stays {
             self.auto_place(i);
         } else if rect.is_some() {

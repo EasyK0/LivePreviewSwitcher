@@ -1457,6 +1457,19 @@ fn popup(r: Box4, entries: &[String], checked: Option<usize>) -> Option<usize> {
     };
     (id as usize).checked_sub(1)
 }
+/// The answer of a dialog. It counts only while the window still shows the profile it was asked for.
+fn ask<T>(dialog: impl FnOnce() -> Option<T>) -> Option<T> {
+    let before = ui(|u| u.draft.profile())?;
+    let answer = dialog()?;
+    ui(|u| {
+        let same = u.draft.profile() == before;
+        if !same {
+            u.note = "The profile has changed meanwhile, so the choice was not used.".into();
+        }
+        same
+    })?
+    .then_some(answer)
+}
 fn choose_color(now: &str) -> Option<String> {
     thread_local!(static OWN: RefCell<[COLORREF; 16]> = const { RefCell::new([0xFFFFFF; 16]) });
     let mut own = OWN.with_borrow(|o| *o);
@@ -1603,7 +1616,7 @@ fn event_sound(e: usize, r: Box4) {
         Some(0) => String::new(),
         Some(i) if i <= library.len() => library[i - 1].clone(),
         Some(_) => {
-            let Some(f) = choose_sound() else { return };
+            let Some(f) = ask(choose_sound) else { return };
             ui(|u| Table::Library.add(&mut u.draft, &f, ""));
             f
         }
@@ -1703,18 +1716,18 @@ fn run(act: Act, r: Box4) {
         }
         Act::Pick(slot) => {
             let now = ui(|u| slot.read(&u.draft)).unwrap_or_default();
-            if let Some(c) = choose_color(&now) {
+            if let Some(c) = ask(|| choose_color(&now)) {
                 write(&slot, Kind::Color, &c);
             }
         }
         Act::Font(slot) => {
             let now = ui(|u| slot.read(&u.draft)).unwrap_or_default();
-            if let Some(f) = choose_font(&now) {
+            if let Some(f) = ask(|| choose_font(&now)) {
                 write(&slot, Kind::Font, &f);
             }
         }
         Act::Folder(slot) => {
-            if let Some(f) = pick_folder(WINDOW.get()) {
+            if let Some(f) = ask(|| pick_folder(WINDOW.get())) {
                 write(&slot, Kind::Folder, &f);
             }
         }
@@ -1754,7 +1767,7 @@ fn run(act: Act, r: Box4) {
         Act::Back => _ = ui(|u| (u.details, u.scroll) = (false, 0)),
         Act::EventColor => {
             let Some((slot, now)) = ui(|u| (event_slot(u.event, "color"), event(&u.draft, u.event, "color"))) else { return };
-            if let Some(c) = choose_color(&now) {
+            if let Some(c) = ask(|| choose_color(&now)) {
                 write(&slot, Kind::Color, &c);
             }
         }
