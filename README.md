@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/EasyK0/LivePreviewSwitcher)](https://github.com/EasyK0/LivePreviewSwitcher/releases)
 
-A small Windows program for playing EVE Online with several clients. It shows a live thumbnail of every game client (through Windows DWM), switches clients with a click or a hotkey, minimizes inactive clients and keeps a layout per profile. On the thumbnails you can also see each character's **solar system**, **live DPS** and **alerts** from the game logs.
+A small Windows program for playing EVE Online with several clients. It shows a live thumbnail of every game client (through Windows DWM), switches clients with a click or a hotkey, minimizes inactive clients and keeps a layout per profile. On the thumbnails you can also see each character's **solar system**, **live DPS** and **alerts** from the game logs. It also has a **fleet manager**: kick, invite and arrange your characters with a click or a shortcut.
 
 It is written in Rust: one small exe, nothing to install. It is based on **[EVE-X-Preview](https://github.com/g0nzo83/EVE-X-Preview)** v1.0.4 by **g0nzo83** (AutoHotkey, MIT). All credit for the original program and its design goes to its author.
 
@@ -25,7 +25,7 @@ Files of the [EVE-X-Preview by khivus](https://github.com/khivus/EVE-X-Preview) 
 
 All settings are taken over except the ones for things this program does not have: colour themes, update check, switch counter, debug tooltips and the number of attempts to activate a window.
 
-To move to another PC, copy `EVE-X-Preview.json` next to the exe there.
+To move to another PC, copy `EVE-X-Preview.json` next to the exe there. `EVE-X-Preview-Fleet.json` (groups, layouts and history of the fleet) can be copied too, but the characters have to log in again on the new PC.
 
 ## Screenshots
 
@@ -36,6 +36,10 @@ Screenshots use made-up demo windows, not real game clients.
 | Thumbnails | Switching | Settings |
 | --- | --- | --- |
 | ![Thumbnails over the desktop](docs/thumbnails.png) | ![Active-client border moved to another client](docs/switching.png) | ![Settings window](docs/settings.png) |
+
+| Fleet | Layout designer |
+| --- | --- |
+| ![Members of the fleet and running clients](docs/fleet.png) | ![Wings and squads with pilots](docs/layout.png) |
 
 ## What it does
 
@@ -48,9 +52,24 @@ Screenshots use made-up demo windows, not real game clients.
 - **Mouse actions** you choose yourself, automatic placement of new thumbnails, a color for each solar system, own or random names on the thumbnails.
 - **Other programs** (Discord, a browser) with a thumbnail, hotkeys and groups.
 - **Profiles** that can share parts of their settings and have their own hotkey.
+- A **fleet manager**, see below.
 - A **settings window** with search, light and dark, where changes count after "Apply".
 
 Started with `--diag`, it writes a diagnostic log (`EVE-X-diag.log`, next to the exe).
+
+### Fleet
+
+For players who lead a fleet of their own characters. It does what [PochvenFleetMaker](https://github.com/EasyK0/PochvenFleetMaker) does, inside the settings window and in the same program as the thumbnails:
+
+- **Members**: who is in the fleet, with ship and system, and which running clients are not. Kick or invite one, several or everybody.
+- **Groups**: saved sets of pilots, for example the ones who leave before a payout. Shortcuts kick the group and invite it back.
+- **Layouts**: who sits in which wing and squad. Drag the pilots into their seats, or save a fleet as it is. Pilots are invited straight into their seat, and the ones who are there already are moved.
+- **History** of everybody who was in your fleets.
+- **Shortcuts**, as soon as a character is logged in: Ctrl+Alt+F8 kick the group, F9 invite back, F10 invite all, F11 arrange the fleet. You can change them.
+
+To start, open the settings, choose "Members" and log in the character that leads the fleet. The login opens the EVE website in your browser; it shows the application name PochvenFleetMaker, because both programs use the same registration. The other characters need no login. If you use PochvenFleetMaker on this PC, one button takes over its logins, groups and layouts. Use only one of the two programs at a time.
+
+The game sets some limits: only the fleet boss can invite and kick, every invited pilot has to press "Accept" in the game, and a character that charges for contact (CSPA charge) cannot be invited this way.
 
 ### High, Systems and Ultimate
 
@@ -68,7 +87,11 @@ Like the original, this tool **does not play for you**. There is no key or mouse
 
 Windows only lets a program change the active window right after input. For that the program presses a key that exists on no keyboard (code E8) and catches it itself. Windows may pass the release of this key to the active window; it has no meaning there. Nothing else is ever sent as a key or mouse click.
 
-The program reads only the game's own log files and its settings file (on the first start also an older one, if you choose one). It also reads the sound files you choose, the window titles of the other programs you list, and whether Windows is set to light or dark. It does not use the network, write to the registry or start other programs. The program only writes its settings file `EVE-X-Preview.json` with its backups (plus the diagnostic log, if you ask for one).
+The fleet manager uses only the official interface CCP offers for such programs (ESI). It does nothing by itself: every invite, kick and move follows a click or a shortcut of yours, and accepting an invite stays a click in the game.
+
+The program reads only the game's own log files and its settings file (on the first start also an older one, if you choose one). It also reads the sound files you choose, the window titles of the other programs you list, and whether Windows is set to light or dark. It does not write to the registry or start other programs. The program only writes its settings file `EVE-X-Preview.json` with its backups, the file of the fleet manager `EVE-X-Preview-Fleet.json` and, if you ask for it, the diagnostic log.
+
+The program uses the internet only for the fleet manager and only after you have logged in a character for it. Then it talks to the two official servers of EVE Online (`login.eveonline.com` and `esi.evetech.net`) and to nobody else. It asks for two rights: to read your fleet and to change it. Your password never reaches the program, and the saved login is encrypted by Windows for your account on this PC. Without a login there is no network traffic at all, also no update check.
 
 ## Repository layout
 
@@ -77,7 +100,7 @@ The program reads only the game's own log files and its settings file (on the fi
 | `src/` | The program |
 | `assets/` | Icons and the Windows manifest |
 | `examples/fake_client.rs` | A made-up game window for the tests |
-| `tests/e2e.py`, `tests/e2e_all.py` | End-to-end tests: use the program like a player, with made-up game windows |
+| `tests/` | End-to-end tests: use the program like a player, with made-up game windows and a made-up game server for the fleet |
 | `tools/` | Switching speed test, load generator for combat logs, process monitor |
 | `legacy/` | The AutoHotkey version (up to 1.5.2) with its build script and tests, and the [original script](legacy/upstream) |
 
@@ -93,7 +116,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 GitHub Actions runs the unit tests and the linter and builds the exe for each push to main and each pull request (`.github/workflows/tests.yml`).
 
-- **Unit tests:** `cargo test`. Settings files, hotkey syntax and behaviour, log reading, DPS and alerts.
+- **Unit tests:** `cargo test`. Settings files, hotkey syntax and behaviour, log reading, DPS, alerts and the fleet.
 - **End-to-end test:** `cargo build`, `cargo build --example fake_client`, `python tests\e2e_all.py`. Starts the program with made-up game windows and clicks, drags, types and opens every settings page. Takes over the screen for a few minutes.
 - **Load test** (in PowerShell): `.\tools\loadgen.ps1 -Chars 14 -Names <client names>` writes combat logs for a running preview and removes them afterwards. Meanwhile, `.\tools\monitor.ps1 -ProcId <pid>` logs CPU, memory, handles and hung or error windows.
 - **Switching test** (in PowerShell, needs AutoHotkey v2): with the EVE clients of a profile running, `.\tools\rapid.ps1 -Exes <exe>,<exe> -Labels <name>,<name> -Config <path to EVE-X-Preview.json> -PreviewProfile <profile>` clicks 60 random thumbnails at 166 ms and 100 ms intervals and measures how long until the client is in front and its border is visible.

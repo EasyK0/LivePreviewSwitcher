@@ -76,7 +76,7 @@ class World:
         self.logs = os.path.join(self.dir, 'logs')
         for d in ('Chatlogs', 'Gamelogs'): os.makedirs(os.path.join(self.logs, d))
         self.json = os.path.join(self.dir, 'EVE-X-Preview.json')
-        self.clients, self.app, self.procs = {}, None, []
+        self.clients, self.app, self.procs, self.env = {}, None, [], {}
     def client(self, title, exe=None):
         log = os.path.join(self.dir, f'keys-{len(self.procs)}.txt')
         p = subprocess.Popen([exe or self.fake, title, str(len(self.procs) % 12), log]); self.procs.append(p)
@@ -89,7 +89,7 @@ class World:
             if settings is not None:
                 with open(self.json, 'w', encoding='utf-8') as f: json.dump(settings, f)
         first = not os.path.exists(self.json)
-        self.app = subprocess.Popen([self.exe, '--diag'], env=dict(os.environ, LPS_TEST_LOGS=self.logs))
+        self.app = subprocess.Popen([self.exe, '--diag'], env=dict(os.environ, LPS_TEST_LOGS=self.logs, APPDATA=self.dir, **self.env))
         if first and wait: self.answer(7)
         if wait:
             until(lambda: self.main() and len(self.thumbs()) == len(self.clients), lambda: f'thumbnails, have {self.thumbs()}', 5); time.sleep(0.15)

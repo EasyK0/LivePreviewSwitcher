@@ -6,7 +6,15 @@
         "MaxSimultaneousSounds": 1,
         "SoundRepeatTimeout": 2000,
         "SoundVolumes": {},
-        "NewProfileShared": []
+        "NewProfileShared": [],
+        "Fleet": {
+            "KickGroupHotkey": "^!F8",
+            "InviteBackHotkey": "^!F9",
+            "InviteAllHotkey": "^!F10",
+            "ArrangeHotkey": "^!F11",
+            "BossPosition": "wing",
+            "ClientID": ""
+        }
     },
     "_Profiles": {
         "Default": {

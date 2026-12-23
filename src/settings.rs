@@ -326,6 +326,18 @@ fn find<'a>(root: &'a Value, profile: &str, path: &[&str]) -> Option<&'a Value> 
     path[1..].iter().try_fold(start, |v, k| v.get(k))
 }
 
+/// Writes a .tmp file first and moves it over the real one, so a crash never leaves half a file.
+pub fn replace_file(path: &Path, content: &[u8], backup: bool) -> io::Result<()> {
+    let tmp = path.with_extension("json.tmp");
+    let mut f = fs::File::create(&tmp)?;
+    f.write_all(content)?;
+    f.sync_all()?;
+    drop(f);
+    if backup && path.exists() {
+        fs::copy(path, path.with_extension("json.bak"))?;
+    }
+    fs::rename(&tmp, path)
+}
 /// Content of a settings file. None = damaged, or some other file.
 pub fn parse(bytes: &[u8]) -> Option<Value> {
     let json = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
@@ -384,17 +396,8 @@ impl Settings {
     pub fn save(&self) -> io::Result<()> {
         self.write(true)
     }
-    /// Writes a .tmp file first and moves it over the real one, so a crash never leaves half a file.
     fn write(&self, backup: bool) -> io::Result<()> {
-        let tmp = self.path.with_extension("json.tmp");
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(serde_json::to_string_pretty(&self.root)?.as_bytes())?;
-        f.sync_all()?;
-        drop(f);
-        if backup && self.path.exists() {
-            fs::copy(&self.path, self.path.with_extension("json.bak"))?;
-        }
-        fs::rename(&tmp, &self.path)
+        replace_file(&self.path, serde_json::to_string_pretty(&self.root)?.as_bytes(), backup)
     }
 
     pub fn profile(&self) -> String {

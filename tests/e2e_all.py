@@ -2,8 +2,10 @@
 
   cargo build && cargo build --example fake_client && python tests/e2e_all.py [exe] [-k ...] [-not ...] [-from ...]
 """
+import base64
 import e2e
 from e2e import *
+from fleet_server import *
 
 LAYOUT = 0x8000 + 77
 g.GetPixel.argtypes = [W.HDC, C.c_int, C.c_int]; u.ReleaseDC.argtypes = [W.HWND, W.HDC]
@@ -43,8 +45,8 @@ class Gui:
         for _ in range(60):
             i = self.find(act); assert i, f'{act} is not on the page'
             _, _, _, height = rect(self.h); y = int(i[1])
-            if i[4] != 'Page' or 60 < y and y + int(i[3]) < height - 90: return i
-            u.SendMessageW(self.h, 0x20A, ((120 if y <= 60 else -120) & 0xFFFF) << 16, self.at(400, 300, True))
+            if i[4] != 'Page' or 56 <= y and y + int(i[3]) < height - 90: return i
+            u.SendMessageW(self.h, 0x20A, ((120 if y < 56 else -120) & 0xFFFF) << 16, self.at(400, 300, True))
         raise AssertionError(f'{act} cannot be reached')
     def at(self, x, y, screen=False):
         if screen: a = rect(self.h); x += a[0]; y += a[1]
@@ -166,12 +168,17 @@ def t_search_and_keyboard(w):
         for _ in range(n): u.PostMessageW(s.field() or s.h, 0x100, k, 1); time.sleep(0.01)
     time.sleep(0.2); assert w.app.poll() is None and not s.find('Apply'), 'Tab changes nothing'
 
+def filled(s, more):
+    for k, v in more.items():
+        if isinstance(v, dict): filled(s.setdefault(k, {}), v)
+        else: s.setdefault(k, v)
+    return s
 def t_every_page(w):
-    w.start(new()); s = Gui(w); pages = [i[6][5:-1] for i in s.items() if i[5].startswith('MenuPage')]; assert len(pages) == 26, len(pages)
+    s = new(); more = json.load(open(os.path.join(ROOT, 'src', 'new.json'), encoding='utf-8')); filled(s, more); filled(s['_Profiles']['T'], more['_Profiles']['Default']); w.start(s); s = Gui(w); pages = [i[6][5:-1] for i in s.items() if i[5].startswith('MenuPage')]; assert len(pages) == 31, len(pages)
     for p in pages:
         s.click(p); acts = {i[6] for i in s.items() if 'Toggle(' in i[6]}
         for a in sorted(acts): s.click(a[5:-1]); s.click(a[5:-1])
-        if any('Share(' in a for a in acts): s.click('Discard') # these can end in another order
+        if s.find('Discard') and any('Share(' in a for a in acts): s.click('Discard') # these can end in another order
         assert not s.find('Apply'), f'{p}: on and off again is no change'
     s.click('Test'); t = until(lambda: next(iter(h for h in wins('LpsThumb', w.app.pid) if title(h) == 'Test thumbnail'), None), 'test thumbnail'); assert visible(t)
     s.page('Appearance'); s.click('Slide('); s.click('Test'); until(lambda: 'Test thumbnail' not in w.thumbs(), 'closed'); s.click('Discard'); u.SetWindowPos(s.h, None, 0, 0, 500, 300, 6); time.sleep(0.1); assert rect(s.h)[2] >= 780
@@ -261,6 +268,80 @@ def t_alerts(w):
 def t_alert_and_active_border(w):
     s = new(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), flashBorderInterval=60000, eventDisplayDuration=3000, monitoringInterval=100, supressForFocused=0)); log = Log(w, NAMES[0]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5)
     log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[0], 5) == '2196F3', 'inside'); assert edge(w, NAMES[0]) == 'E36A0D'
+
+# ---------------------------------------------------------------- the fleet
+
+def protect(text):
+    """Encrypted by Windows for this account, as in the file of the fleet."""
+    class Blob(C.Structure): _fields_ = [('n', W.DWORD), ('p', C.c_void_p)]
+    b = C.create_string_buffer(text.encode(), len(text)); o = Blob(); assert C.windll.crypt32.CryptProtectData(C.byref(Blob(len(text), C.addressof(b))), None, None, None, None, 1, C.byref(o)); return base64.b64encode(C.string_at(o.p, o.n)).decode()
+def fleet(w, inside=PILOTS[:3] + PILOTS[4:10], saved=None, settings=None):
+    """Starts with a made-up game server; `saved` = more for the file of the fleet, with a login of the boss."""
+    w.game = FleetServer(inside); w.env['LPS_TEST_SERVER'] = w.game.url; w.fleet = os.path.join(w.dir, 'EVE-X-Preview-Fleet.json')
+    if saved is not None:
+        with open(w.fleet, 'w', encoding='utf-8') as f: json.dump(dict(chars={str(FIRST): dict(name=PILOTS[0], refresh=protect(f'token {FIRST}'))}, **saved), f)
+    w.start(settings or new()); s = Gui(w)
+    if saved is not None: until(lambda: s.has('"In the fleet"'), 'fleet', 5)
+    return s, w.game
+def names_of(s): return [i[5][9:-2] for i in s.items() if i[5].startswith('Heading("')]
+def drag_to(s, act, place, dx=30, dy=10):
+    """Carries something with the real mouse."""
+    def point(a, x, y): i = s.scroll_to(a); p = W.POINT(int(i[0]) + x, int(i[1]) + y); u.ClientToScreen(W.HWND(s.h), C.byref(p)); return p.x, p.y
+    (x, y), (a, b) = point(act, 20, 10), point(place, dx, dy); move(x, y); mouse(2)
+    for i in range(1, 7): move(x + (a - x) * i // 6, y + (b - y) * i // 6)
+    mouse(4); time.sleep(0.05)
+
+def t_fleet_login(w):
+    s, game = fleet(w); s.page('Members'); assert s.has('Log in a character'); time.sleep(0.4); assert not game.calls, 'nothing is sent before a login'
+    w.focus(w.clients[NAMES[0]]); w.tap('ctrl', 'alt', 'f10'); assert 'down 79' in w.keys(w.clients[NAMES[0]]) or 'alt-down 79' in w.keys(w.clients[NAMES[0]]), 'no shortcuts before a login'
+    s.click('Fleet(Login)'); until(lambda: s.has('"In the fleet"') and not s.has('Working'), 'fleet', 8); until(lambda: 'is logged in' in game.said, 'text in the browser'); assert set(PILOTS[:10]) <= set(names_of(s)), names_of(s)
+    assert s.has('Boss: Aria Voss') and s.has('9 in the fleet') and s.has('1 outside') and s.has('4 clients running'); text = open(w.fleet, encoding='utf-8').read(); assert 'token' not in text and 'x.' not in text, 'the login is saved encrypted'
+    s.page('Characters and shortcuts'); s.click(f'Fleet(Forget({FIRST}))', False); assert PILOTS[0] in w.answer(1); until(lambda: s.has('Log in a character'), 'no login'); assert json.load(open(w.fleet, encoding='utf-8'))['chars'] == {}
+
+def t_fleet_kick_and_invite(w):
+    s, game = fleet(w, saved={}); s.click(f'Fleet(Mark({pid("Elin Marsh")}))'); s.click(f'Fleet(Mark({pid("Finn Tarrow")}))'); assert s.has('2 selected'); s.click('Fleet(NewGroup)'); s.type('', 'Out'); until(lambda: s.has('Input("Out")'), 'group')
+    s.type('Edit(Fleet(GroupName("Out"))', 'Payout', 0); s.click('Fleet(KickGroup('); until(lambda: 'Elin Marsh' not in game.inside() and 'Finn Tarrow' not in game.inside() and len(game.inside()) == 7, 'kicked by a click right after the new name'); until(lambda: json.load(open(w.fleet, encoding='utf-8'))['groups'] == {'Payout': [1004, 1005]}, 'saved')
+    s.page('Members'); until(lambda: s.has('2 pilots'), 'invite back'); s.click('Fleet(Command(InviteBack))'); until(lambda: set(game.invites) == {1004, 1005}, 'invited'); until(lambda: 'Elin Marsh' in names_of(s) and s.has('Waiting for Accept'), 'waiting'); time.sleep(1.1); game.accept('Elin Marsh'); until(lambda: s.has('Elin Marsh is in the fleet'), 'accepted', 9)
+    s.click(f'Fleet(Kick({pid("Gwen Holt")}))'); until(lambda: 'Gwen Holt' not in game.inside(), 'kicked'); s.type('Edit(Fleet(Invite)', 'pike danner'); until(lambda: pid('Pike Danner') in game.invites and 'Pike Danner' in names_of(s), 'invited by name'); s.type('Edit(Fleet(Invite)', 'Nobody Here'); until(lambda: s.has('no character named Nobody Here'), 'unknown name')
+    s.page('Groups'); s.click('Fleet(DeleteGroup("Payout"))', False); w.answer(2); assert s.has('Input("Payout")'); s.click('Fleet(DeleteGroup("Payout"))', False); w.answer(1); until(lambda: s.has('No groups yet'), 'deleted')
+    s.page('History'); assert 'Gwen Holt' in names_of(s); s.type('Edit(Fleet(History)', 'gwen', 0); assert names_of(s)[-1:] == ['Gwen Holt'] and 'Aria Voss' not in names_of(s)
+
+def t_fleet_shortcuts(w):
+    s, game = fleet(w, saved=dict(groups={'Out': [1004, 1005]}, settings=dict(hotkey_group='Out', layout=''))); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); w.focus(w.clients[NAMES[0]])
+    w.tap('ctrl', 'alt', 'f8'); until(lambda: len(game.inside()) == 7, 'group kicked', 5); w.tap('ctrl', 'alt', 'f9'); until(lambda: set(game.invites) == {1004, 1005}, 'invited back', 5); w.tap('ctrl', 'alt', 'f10'); until(lambda: pid(NAMES[3]) in game.invites, 'running clients invited', 5)
+    assert game.seat(NAMES[0])[0] == 'wing_commander', 'the boss makes room'; assert not [k for k in w.keys(w.clients[NAMES[0]]) if k.split()[1] in ('77', '78', '79')], 'the game does not see the shortcuts'
+
+def t_fleet_layout(w):
+    s, game = fleet(w, saved={}); s.page('Layouts'); s.click('Fleet(Design(""))'); s.type('Edit(Fleet(Design)', 'Site'); s.click('Fleet(AddWing)'); s.click('Fleet(AddSquad(1))'); assert s.has('Wing 2') and s.has('Squad 2')
+    P = lambda n, free=True: f'Fleet(Carry(Pilot({pid(n)}, {str(free).lower()})'
+    drag_to(s, P(PILOTS[0]), 'Fleet(Spot(Fleet))'); drag_to(s, P(PILOTS[1]), 'Fleet(Spot(Wing(1)))'); drag_to(s, P(PILOTS[2]), 'Fleet(Spot(Squad(1, 1)))'); drag_to(s, P(PILOTS[4]), 'Fleet(Spot(Members(1, 1)))', 40, 75); assert all(s.find(P(PILOTS[i], False)) for i in (0, 1, 2, 4)), 'seats'
+    s.click('Fleet(Spot(Members(0, 0)))'); s.click(P(PILOTS[5])); drag_to(s, P(PILOTS[4], False), 'Fleet(Spot(List))', 60, 300); assert s.find(P(PILOTS[4])), 'back in the list'
+    s.type('Edit(Fleet(Folder)', 'Pack'); until(lambda: s.has('Heading("Pack")'), 'folder'); drag_to(s, P(PILOTS[6]), 'Fleet(Spot(Folder("Pack")))', 20, 12); drag_to(s, P(PILOTS[7]), 'Fleet(Spot(Folder("Pack")))', 20, 12); until(lambda: json.load(open(w.fleet, encoding='utf-8'))['folders'] == {'Pack': [1006, 1007]}, 'folder saved')
+    drag_to(s, 'Fleet(Carry(Folder("Pack")', 'Fleet(Spot(Members(1, 0)))', 40, 60); assert s.has('Pack: 2 pilots added') and s.has('6 of 256 pilots')
+    s.pick('Fleet(EditFolder("Pack"))', 'Rename'); s.type('', 'Pack 2'); until(lambda: s.has('Heading("Pack 2")'), 'renamed'); s.click('Fleet(Carry(Folder("Pack 2")'); until(lambda: s.has('Caret(false)') or not s.has('Caret(true)'), 'shut')
+    i = next(i for i in s.items() if i[5].startswith('MenuPage("Groups"')); s.click(i[6][5:-1], False); assert 'without saving' in w.answer(2); assert s.has('Title("Layout")'), 'stays'
+    s.click('Fleet(Save)'); until(lambda: s.has('Heading("Site")'), 'saved'); l = json.load(open(w.fleet, encoding='utf-8'))['layouts']['Site']; assert l['squads'] == [1, 2] and len(l['pilots']) == 6, l
+    s.click('Fleet(Arrange("Site"))'); until(lambda: 'Working' not in str(s.items()) and s.has('Used for invites') or game.seat(PILOTS[2]) == ('squad_commander', 1, 1), 'arranged', 8); until(lambda: (game.seat(PILOTS[0])[0], game.seat(PILOTS[1]), game.seat(PILOTS[2]), game.seat(PILOTS[6]), game.seat(PILOTS[5])) == ('fleet_commander', ('wing_commander', 1, -1), ('squad_commander', 1, 1), ('squad_member', 1, 0), ('squad_member', 0, 0)), lambda: f'{[game.seat(p) for p in game.inside()]}', 8)
+    s.click('Fleet(Design("Site"))'); s.click('Fleet(RemoveWing(1))'); s.click('Fleet(Cancel)', False); w.answer(1); until(lambda: s.has('Heading("Site")'), 'left'); assert len(json.load(open(w.fleet, encoding='utf-8'))['layouts']['Site']['pilots']) == 6, 'not saved'
+
+def t_fleet_take_over(w):
+    """Logins, groups and settings of PochvenFleetMaker; its own file stays as it is."""
+    old = os.path.join(w.dir, 'PochvenFleetMaker', 'data.json'); os.makedirs(os.path.dirname(old))
+    with open(old, 'w', encoding='utf-8') as f: json.dump(dict(chars={str(FIRST): dict(name=PILOTS[0], refresh=protect(f'token {FIRST}'))}, groups={'Out': [1004]}, settings=dict(boss_position='squad', hotkeys=dict(kick_group='Ctrl+Alt+K', invite_back='Ctrl+Shift+F9'))), f)
+    before = open(old, 'rb').read(); s, game = fleet(w); s.page('Members'); s.click('Fleet(TakeOver)'); until(lambda: s.has('"In the fleet"'), 'fleet', 8); f = until(lambda: (f := w.saved()['global_Settings'].get('Fleet')) and f.get('BossPosition') == 'squad' and f, 'settings saved'); assert (f['InviteBackHotkey'], f.get('KickGroupHotkey', '^!F8')) == ('^+F9', '^!F8'), f
+    s.page('Groups'); assert s.has('Input("Out")') and open(old, 'rb').read() == before; s.page('Characters and shortcuts'); assert s.has('Input("Ctrl + Shift + F9")') and not s.find('Apply')
+
+def t_fleet_no_answer(w):
+    s, game = fleet(w, saved={}); game.broken = 503; until(lambda: s.has('do not answer'), 'message', 9); assert {*PILOTS[:3], *PILOTS[4:10]} <= set(names_of(s)), 'the list stays'; s.click('Fleet(Kick(1004))'); until(lambda: s.has('Warn("That did not work') or s.has('Elin Marsh could not') or s.has('not kicked'), lambda: str([i[5] for i in s.items() if 'Warn' in i[5]]), 3)
+    game.broken = 0; game.rows.pop(1005); s.click('Fleet(Refresh)'); until(lambda: 'Finn Tarrow' not in names_of(s), 'up to date again', 5)
+
+def t_fleet_full(w):
+    """256 pilots, also in the smallest window."""
+    s, game = fleet(w, PILOTS, saved=dict(groups={'All': [FIRST + i for i in range(1, 256)]})); assert s.has('256 in the fleet'); u.SetWindowPos(s.h, None, 0, 0, 500, 300, 6); s.click('Fleet(MarkAll)'); assert s.has('255 selected')
+    for p in ('Groups', 'Layouts', 'History', 'Characters and shortcuts', 'Members'): s.page(p); u.SendMessageW(s.h, 0x100, 0x23, 0); u.SendMessageW(s.h, 0xF, 0, 0)
+    s.page('Layouts'); s.type('Edit(Fleet(Layout)', 'Full'); until(lambda: s.has('Heading("Full")'), 'saved', 5); s.click('Fleet(Design("Full"))'); assert s.has('256 of 256 pilots'); t = time.perf_counter()
+    for _ in range(10): u.SendMessageW(s.h, 0x20A, (-120 & 0xFFFF) << 16, s.at(400, 300, True)); u.UpdateWindow(s.h)
+    assert time.perf_counter() - t < 1.5, f'slow: {time.perf_counter() - t:.2f} s'; s.click('Fleet(AddSquad(0))'); s.click('Fleet(Cancel)', False); w.answer(1)
 
 def main():
     here = {n: f for n, f in globals().items() if getattr(f, '__module__', '') == __name__}

@@ -9,10 +9,12 @@ Only the latest release gets fixes. Older releases are not patched; update to th
 LivePreviewSwitcher is a local Windows tool. It:
 
 - reads the EVE Online log files in `Documents\EVE\logs` (Local chat and combat logs), the window titles of running EVE clients and, if you choose one on the first start, the settings file of an older version;
-- writes only its own `EVE-X-Preview.json` settings file with its backups (names that start with `EVE-X-Preview.json`), plus `EVE-X-diag.log` when started with `--diag`;
-- does not use the network or the registry, does not start other programs and sends no keys or clicks to the game. The one key it presses (code E8, on no keyboard) is caught by the program itself, see "Fair play" in the [README](README.md).
+- writes only its own `EVE-X-Preview.json` settings file with its backups (names that start with `EVE-X-Preview.json`), `EVE-X-Preview-Fleet.json` with the data of the fleet manager, plus `EVE-X-diag.log` when started with `--diag`;
+- uses the network only for the fleet manager and only after a character was logged in for it: HTTPS to `login.eveonline.com` and `esi.evetech.net`, with the rights `esi-fleets.read_fleet.v1` and `esi-fleets.write_fleet.v1`. The login happens in your browser (OAuth with PKCE, there is no secret in the program). For up to ten minutes after you click "Log in" the program waits on `127.0.0.1:8766`, which only this PC can reach, for the answer of the browser. The saved login is encrypted by Windows (DPAPI) for your Windows account;
+- reads the data of PochvenFleetMaker (`%APPDATA%\PochvenFleetMaker\data.json`), if that program is on the PC, to offer to take it over;
+- does not write to the registry, does not start other programs except the browser for the login, and sends no keys or clicks to the game. The one key it presses (code E8, on no keyboard) is caught by the program itself, see "Fair play" in the [README](README.md).
 
-A report is a security issue if a build does anything outside this list, for example a network connection, writing other files, or reading files other than the EVE logs and the sound files you choose.
+A report is a security issue if a build does anything outside this list, for example a connection to another server or before a login, writing other files, or reading files other than the ones above and the sound files you choose.
 
 ## Reporting a problem
 
@@ -20,4 +22,4 @@ Please don't post exploit details, log files or settings files in a public issue
 
 ## What is never committed
 
-The repository never contains built programs (`*.exe`, `dist/`), the live `EVE-X-Preview.json` settings, logs (`*.log`, `tests/results/`) or real character names. Test fixtures use made-up names. These paths are in `.gitignore`.
+The repository never contains built programs (`*.exe`, `dist/`), the live `EVE-X-Preview.json` settings, the data of the fleet (`EVE-X-Preview-Fleet.json`), logs (`*.log`, `tests/results/`) or real character names. Test fixtures use made-up names. These paths are in `.gitignore`.

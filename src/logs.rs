@@ -152,6 +152,10 @@ impl Systems {
 pub fn log_time(line: &str) -> Option<i64> {
     let at = line.find(" ] (")?;
     let time = line.get(at.checked_sub(21)?..at)?.strip_prefix("[ ")?;
+    iso_time(time)
+}
+/// Unix time of "2026-12-23T21:14:05Z", whatever is between the numbers.
+pub fn iso_time(time: &str) -> Option<i64> {
     let n = |r: std::ops::Range<usize>| time.get(r)?.parse::<i64>().ok();
     Some(days(n(0..4)?, n(5..7)?, n(8..10)?) * 86_400 + n(11..13)? * 3600 + n(14..16)? * 60 + n(17..19)?)
 }

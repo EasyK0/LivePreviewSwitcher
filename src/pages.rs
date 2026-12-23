@@ -62,6 +62,16 @@ pub enum More {
     Profile,
     Sharing,
     Tray,
+    Fleet(Tab),
+}
+/// The pages of the fleet. Its buttons act at once, only the fields wait for "Apply".
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tab {
+    Members,
+    Groups,
+    Layouts,
+    History,
+    Logins,
 }
 pub struct Page {
     pub group: &'static str,
@@ -107,6 +117,7 @@ pub const GESTURE_CHOICES: Choices = &[
     ("Ctrl + Shift + right click / drag", "14"),
     ("Ctrl + Shift + left + right drag", "15"),
 ];
+const BOSS: Choices = &[("Becomes wing commander", "wing"), ("Becomes squad commander", "squad"), ("Stays where it is", "none")];
 const PX: i32 = 16_384;
 const FAR: i32 = 100_000;
 const TEXT_ON: &str = "p/Thumbnail Settings/ShowThumbnailTextOverlay";
@@ -114,6 +125,58 @@ const FIT_OFF: &str = "!p/Thumbnail Settings/FitText";
 const GAME_LOGS: &str = "p/Game Logs Monitoring/gameLogsMonitoringEnabled";
 
 pub static PAGES: &[Page] = &[
+    Page {
+        group: "Fleet",
+        name: "Members",
+        help: "",
+        words: "invite kick boss accept watch list pilots",
+        fields: &[],
+        more: More::Fleet(Tab::Members),
+        parts: &[],
+    },
+    Page {
+        group: "Fleet",
+        name: "Groups",
+        help: "A group is a saved set of pilots, for example the ones who leave before the payout.",
+        words: "invite kick pilots",
+        fields: &[],
+        more: More::Fleet(Tab::Groups),
+        parts: &[],
+    },
+    Page {
+        group: "Fleet",
+        name: "Layouts",
+        help: "A layout knows who sits in which wing and squad. Pilots are invited straight into their seat, and pilots who are in the fleet already are moved.",
+        words: "wing squad commander seat arrange designer folder",
+        fields: &[],
+        more: More::Fleet(Tab::Layouts),
+        parts: &[],
+    },
+    Page {
+        group: "Fleet",
+        name: "History",
+        help: "Every pilot who has been in a fleet you led.",
+        words: "pilots last seen",
+        fields: &[],
+        more: More::Fleet(Tab::History),
+        parts: &[],
+    },
+    Page {
+        group: "Fleet",
+        name: "Characters and shortcuts",
+        help: "Log in every character that can be the fleet boss, one for each pack is enough. The login opens the EVE website in your browser, the program never sees your password.",
+        words: "login boss hotkey pochvenfleetmaker",
+        fields: &[
+            f("g/Fleet/KickGroupHotkey", "Kick the group", Key, "The group that is marked for the shortcuts on the page Groups."),
+            f("g/Fleet/InviteBackHotkey", "Invite back", Key, "The pilots kicked last, or else the group for the shortcuts."),
+            f("g/Fleet/InviteAllHotkey", "Invite all", Key, "Every running client that is not in the fleet."),
+            f("g/Fleet/ArrangeHotkey", "Arrange the fleet", Key, "Invites and moves everybody into the layout for the invites (page Layouts)."),
+            f("g/Fleet/BossPosition", "The boss, when pilots are invited", Choice(BOSS), "Pilots without a seat in the layout land next to the boss, so one right click in the game adds them all to the watch list."),
+            f("g/Fleet/ClientID", "Application ID", Text, "Only for an application of your own at developers.eveonline.com. Empty = the built-in one."),
+        ],
+        more: More::Fleet(Tab::Logins),
+        parts: &[],
+    },
     Page {
         group: "Thumbnails",
         name: "Appearance",
@@ -646,6 +709,22 @@ pub enum Slot {
     Group(String),
     AppGroup(String),
     Search,
+    Fleet(Entry),
+}
+/// A text on the pages of the fleet. It is no setting.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Entry {
+    Invite,
+    Group,
+    Layout,
+    History,
+    GroupName(String),
+    // of the designer
+    Design,
+    Pilots,
+    Find,
+    Folder,
+    FolderName(String),
 }
 impl Slot {
     pub fn path(path: &[&str]) -> Self {
@@ -663,7 +742,7 @@ impl Slot {
             Slot::Share(new, part) => (s.list(&Self::shared(*new)).iter().any(|p| p == part) as i32).to_string(),
             Slot::Profile => s.profile(),
             Slot::Group(g) | Slot::AppGroup(g) => g.clone(),
-            Slot::Search => String::new(),
+            Slot::Search | Slot::Fleet(_) => String::new(),
         }
     }
     fn shared(new: bool) -> [&'static str; 2] {
@@ -711,7 +790,7 @@ impl Slot {
             }
             Slot::Group(g) => Self::rename(s, &["p", "Hotkey Groups"], g, value),
             Slot::AppGroup(g) => Self::rename(s, &["p", "Non-EVE Applications", "NonEVEGroups"], g, value),
-            Slot::Search => {}
+            Slot::Search | Slot::Fleet(_) => {}
         }
     }
     fn rename(s: &mut Settings, path: &[&str], from: &str, to: &str) {
@@ -886,7 +965,7 @@ mod tests {
             }
         }
         assert!(crate::settings::Cfg::new(&s).warnings.is_empty());
-        assert_eq!(shortcuts(&s).iter().filter(|h| h.2.same_keys(&Hotkey::parse("^F5", Scope::Always, Action::Quick).unwrap())).count(), 13);
+        assert_eq!(shortcuts(&s).iter().filter(|h| h.2.same_keys(&Hotkey::parse("^F5", Scope::Always, Action::Quick).unwrap())).count(), 17);
     }
     #[test]
     fn rows() {
