@@ -108,6 +108,7 @@ def t_rows_that_move(w):
     s.pick('Add(Hidden)', 'Other name, spelled as in EVE\u2026'); assert names('Hidden') == ['', 'Bob Hill', 'Cid Lane']; s.click('Remove(Hidden, 0)'); assert names('Hidden') == ['Bob Hill', 'Cid Lane']
     s.pick('Add(Hidden)', 'Other name, spelled as in EVE\u2026'); s.click('Remove(Hidden, 1)'); assert names('Hidden') == ['Cid Lane'], names('Hidden')
     s.pick('Add(Hidden)', 'Other name, spelled as in EVE\u2026'); s.type('', NAMES[2].lower()); assert NAMES[2] in names('Hidden'), 'spelled as in EVE'
+    s.type(f'Edit(Cell(Hidden, {names("Hidden").index("Cid Lane")}, 0)', 'cid LANE'); assert 'cid LANE' in names('Hidden'), 'an unknown name stays as it was typed'
     s.page('Character groups'); s.type('Edit(Cell(Group("Main"), 0', '', 0); s.click('Remove(Group("Main"), 0)'); assert names('Group("Main")') == ['Bob', 'Cid']
     s.click('NewGroup(false)'); s.type('', 'Third', 0); s.pick('Add(Group("New group"))', NAMES[1]); assert names('Group("Third")') == [NAMES[1]], 'the click after a new name counts'
     s.type('Edit(Path(["p", "Hotkey Groups", "Third", "ForwardsHotkey"])', 'nokey', 0); s.click('Apply'); assert s.has('is not a shortcut') and s.find('Apply'), 'the message stays'
@@ -261,6 +262,7 @@ def t_apply_keeps_places(w):
     w.start(new()); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 50, c[1] + 200)); r = rect(w.thumbs()[NAMES[1]]); s = Gui(w); s.click('Toggle(Path(["p", "Thumbnail Settings", "ShowAllColoredBorders"]))'); s.apply(); assert rect(w.thumbs()[NAMES[1]]) == r
     s.page('Layout'); s.click('Toggle(Path(["p", "Thumbnails Behavior", "AutoSaveThumbnailPositions"]))'); s.apply(); until(lambda: tuple(w.profile()['Thumbnail Positions'][NAMES[1]][k] for k in ('x', 'y', 'width', 'height')) == r, 'saved when it is turned on')
     s.click('Do(ResetSizes)'); s.apply(); until(lambda: {rect(h)[2:] for h in w.thumbs().values()} == {(250, 140)}, 'start size')
+    w.stop(); s = new(); s['_Profiles']['T']['Thumbnail Positions'] = {}; w.start(s); s = Gui(w); s.page('Layout'); s.type('Edit(Path(["g", "ThumbnailStartLocation", "x"])', '45'); s.click('Toggle(Path(["p", "Thumbnails Behavior", "AutoSaveThumbnailPositions"]))'); s.apply(); until(lambda: set(NAMES) <= set(w.profile()['Thumbnail Positions']), 'saved together with a new start position')
 
 def t_logout(w):
     w.start(new(Thumbnails_Behavior=dict(PreserveCharNameOnLogout=1), Hotkeys_Settings=dict(PreserveHotkeysOnLogout=1))); h = w.clients[NAMES[1]]; r = rect(w.thumbs()[NAMES[1]]); w.focus(w.clients[NAMES[0]]); rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); assert rect(w.thumbs()['']) == r, 'the place stays'

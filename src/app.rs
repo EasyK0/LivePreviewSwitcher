@@ -1530,19 +1530,21 @@ impl App {
         }
         let other = |path: &[&str]| old.get(path) != self.settings.get(path);
         let moved = old.profile() != self.settings.profile() || other(&["g", "ThumbnailStartLocation"]);
-        let auto_save = other(&["p", "Thumbnails Behavior", "AutoSaveThumbnailPositions"]);
+        let same = old.profile() == self.settings.profile();
         if other(&["p", "Thumbnails Visuals", "AnonymousNames"]) {
             self.aliases.clear();
         }
         self.changed();
-        self.restart(true, old.profile() == self.settings.profile());
-        if moved {
-            return;
+        self.restart(true, same);
+        if !moved {
+            rects.retain(|r| self.clients.iter().any(|c| c.eve == r.0 && old.thumb_pos(c.key()) == self.settings.thumb_pos(c.key())));
+            self.put_back(&rects, next);
         }
-        rects.retain(|r| self.clients.iter().any(|c| c.eve == r.0 && old.thumb_pos(c.key()) == self.settings.thumb_pos(c.key())));
-        self.put_back(&rects, next);
-        if auto_save && self.cfg.extra.auto_save {
-            self.save_thumb_positions(); // turned on, as in the tray menu
+        // turned on for this profile: saves the places at once, as in the tray menu
+        old.set(&["g", "LastUsedProfile"], self.settings.profile().into());
+        let path = ["p", "Thumbnails Behavior", "AutoSaveThumbnailPositions"];
+        if self.cfg.extra.auto_save && old.get(&path) != self.settings.get(&path) {
+            self.save_thumb_positions();
         }
     }
     /// Thumbnails go back to where they were before a restart. After that the new ones get places that are free.
