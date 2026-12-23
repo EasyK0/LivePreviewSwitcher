@@ -198,7 +198,7 @@ def t_quick_group(w):
     for n in (2, 0, 2): w.tap('f17'); w.active(NAMES[n])
     w.focus(w.clients[NAMES[3]]); w.tap('ctrl', 'f13'); w.active(NAMES[1]); w.tap('ctrl', 'f13'); stays(lambda: fg() == w.clients[NAMES[1]], 'members are skipped in other groups')
     shift_click(w, NAMES[2], True); shift_click(w, NAMES[0], True); shift_click(w, NAMES[2]); until(lambda: edge(w, NAMES[2]) == 'FF00FF', 'excluded'); w.tap('ctrl', 'f13'); w.active(NAMES[0]); w.tap('ctrl', 'f13'); w.active(NAMES[1])
-    w.tap('f15'); w.active(NAMES[2])
+    w.tap('f15'); w.active(NAMES[2]); time.sleep(0.5); h = w.clients.pop(NAMES[2]); w.focus(w.clients[NAMES[0]]); rename(h, 'EVE'); rename(h, 'EVE - ' + NAMES[2]); w.clients[NAMES[2]] = h; until(lambda: edge(w, NAMES[2]) == 'FF00FF', 'still excluded after a logout'); rename(h, 'EVE - Finn Tarrow'); w.clients['Finn Tarrow'] = w.clients.pop(NAMES[2]); until(lambda: 'Finn Tarrow' in w.thumbs() and edge(w, 'Finn Tarrow') != 'FF00FF', 'another character is not')
 
 def t_more_switching(w):
     s = new(Hotkeys_Settings=dict(SwitchToPreviousWindow_Hotkey='F17', CycleEveryLoggedIn_Hotkey='F18', Login_Screen_Cycle_Hotkey='F19', Close_Active_EVE_Win_Hotkey='F21')); s['_Profiles']['T']['Hotkey Groups']['Main']['FirstCharHotkey'] = 'F22'
@@ -240,7 +240,18 @@ def t_lock_and_auto_save(w):
 def t_automatic_placement(w):
     s = new(); s['_Profiles']['T']['Thumbnail Positions'] = {}; s['global_Settings']['ThumbnailStartLocation'] = dict(x=30, y=40, width=200, height=100); w.start(s)
     assert sorted(rect(h) for h in w.thumbs().values()) == [(30 + 200 * i, 40, 200, 100) for i in range(4)]; w.stop()
-    s['_Profiles']['T']['Thumbnails Behavior'] = dict(ShiftThumbsDirection=5, ShiftThumbVerticalStep=130); w.start(s); assert sorted(rect(h) for h in w.thumbs().values()) == [(30, 40 + 130 * i, 200, 100) for i in range(4)]
+    s['_Profiles']['T']['Thumbnails Behavior'] = dict(ShiftThumbsDirection=5, ShiftThumbVerticalStep=130); s['_Profiles']['T']['Thumbnail Visibility'] = {NAMES[1]: 1}; w.start(s); assert sorted(rect(h)[1] for n, h in w.thumbs().items() if n != NAMES[1]) == [40, 170, 300], 'a character without a thumbnail takes no place'
+
+def t_remembered_places(w):
+    s = new(Hotkeys_Settings=dict(KeepGroupsPositions=1, QuickGroupHotkey='F17', Login_Screen_Cycle_Hotkey='F19')); s['_Profiles']['T']['Hotkey Groups']['Main'].update(Characters=NAMES, FirstCharHotkey='F22'); w.start(s); w.focus(w.clients[NAMES[3]]); go = lambda key_, n: (w.tap(*key_.split()), w.active(NAMES[n]), time.sleep(0.3))
+    go('ctrl f13', 0); go('ctrl f13', 1); go('f16', 3); go('ctrl f13', 2); go('f22', 0); go('ctrl f13', 1); shift_click(w, NAMES[3], True); go('f17', 3); go('ctrl f13', 0)
+    a, b, c = (w.client('EVE') for _ in range(3)); w.clients.pop('EVE'); until(lambda: len(wins('LpsThumb', w.app.pid)) == 7, 'login screens'); w.focus(w.clients[NAMES[0]]); seen = []
+    for n in ('Gwen Holt', 'Finn Tarrow', 'Elin Marsh'): w.tap('f19'); until(lambda: fg() in (a, b, c) and fg() not in seen, 'next login screen'); h = fg(); seen.append(h); w.clients[n] = h; rename(h, 'EVE - ' + n); until(lambda: n in w.thumbs(), 'logged in'); time.sleep(0.3)
+
+def t_move_all(w):
+    s = new(); p = s['_Profiles']['T']['Thumbnail Positions']
+    for i, n in enumerate(NAMES): p[n]['x'] = 20 + 270 * i
+    w.start(s); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 40, c[1] + 200), ctrl=True); x = [rect(w.thumbs()[n])[0] for n in NAMES]; assert [b - a for a, b in zip(x, x[1:])] == [270] * 3 and x[0] == 60, f'the distances stay: {x}'
 
 def t_apply_keeps_places(w):
     w.start(new()); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 50, c[1] + 200)); r = rect(w.thumbs()[NAMES[1]]); s = Gui(w); s.click('Toggle(Path(["p", "Thumbnail Settings", "ShowAllColoredBorders"]))'); s.apply(); assert rect(w.thumbs()[NAMES[1]]) == r
