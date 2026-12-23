@@ -9,7 +9,8 @@ use crate::pages::*;
 use crate::settings::{Settings, convert_to_hex, int, on, parse_color, text};
 use crate::shared::{RECORDING, SETTINGS_WINDOW};
 use crate::win::*;
-use crate::{sound, tray};
+use crate::{fleet, net, sound, tray};
+use fleet_pages::{Do, Load, View};
 use serde_json::json;
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
@@ -23,6 +24,8 @@ use windows_sys::Win32::UI::Controls::Dialogs::*;
 use windows_sys::Win32::UI::Controls::{EM_SETSEL, WM_MOUSELEAVE};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+mod fleet_pages;
 
 const SIDE: i32 = 226;
 const LINE: i32 = 27; // height of an input field
@@ -43,9 +46,11 @@ struct Palette {
     selected: u32,
     card: u32,
     warn: u32,
+    danger: u32,
+    face: u32,
 }
-static LIGHT: Palette = Palette { back: 0xF7F7F7, side: 0xEEEEEE, text: 0x1A1A1A, muted: 0x666666, line: 0xDCDCDC, input: 0xFFFFFF, edge: 0xB9B9B9, button: 0xFDFDFD, accent: 0x0067C0, on_accent: 0xFFFFFF, selected: 0xD6E6F5, card: 0xFFFFFF, warn: 0xA34A00 };
-static DARK: Palette = Palette { back: 0x202020, side: 0x191919, text: 0xEEEEEE, muted: 0xA0A0A0, line: 0x353535, input: 0x2B2B2B, edge: 0x555555, button: 0x333333, accent: 0x4CC2FF, on_accent: 0x000000, selected: 0x2D3D4A, card: 0x2A2A2A, warn: 0xFFB454 };
+static LIGHT: Palette = Palette { back: 0xF7F7F7, side: 0xEEEEEE, text: 0x1A1A1A, muted: 0x666666, line: 0xDCDCDC, input: 0xFFFFFF, edge: 0xB9B9B9, button: 0xFDFDFD, accent: 0x0067C0, on_accent: 0xFFFFFF, selected: 0xD6E6F5, card: 0xFFFFFF, warn: 0xA34A00, danger: 0xC42B1C, face: 0x5C7894 };
+static DARK: Palette = Palette { back: 0x202020, side: 0x191919, text: 0xEEEEEE, muted: 0xA0A0A0, line: 0x353535, input: 0x2B2B2B, edge: 0x555555, button: 0x333333, accent: 0x4CC2FF, on_accent: 0x000000, selected: 0x2D3D4A, card: 0x2A2A2A, warn: 0xFFB454, danger: 0xC8443A, face: 0x3C4A5C };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Order {
@@ -86,7 +91,8 @@ enum Act {
     Play(usize),
     Do(Order),
     ClearSearch,
-    Scroll,
+    Scroll(Zone),
+    Fleet(Do),
     Test,
     Discard,
     Apply,
@@ -133,6 +139,11 @@ enum Look {
     Title(String),
     Heading(String),
     Text(String),
+    /// Text in one line.
+    Line(String),
+    Small(String),
+    Side(String), // at the right end
+    Note(String),
     Muted(String),
     Warn(String),
     MenuGroup(&'static str),
@@ -144,7 +155,19 @@ enum Look {
     Hint(&'static str),
     List(String),
     Button(String),
-    Main(&'static str),
+    Main(String),
+    Danger(String),
+    Sign(&'static str),
+    Check(bool),
+    Pick(bool),
+    Face(String),
+    Chip,
+    Pill(String, bool),
+    Tile,
+    Frame(bool),
+    Caret(bool), // true = open
+    /// Nothing to see, but it can be clicked or something can be dropped on it.
+    Spot,
     Color(Option<u32>),
     Slider(f32),
     Arrow(bool), // true = up
@@ -155,6 +178,7 @@ enum Zone {
     Fixed,
     Menu,
     Page,
+    Pool, // the pilots next to a layout
 }
 #[derive(Debug)]
 struct Item {
@@ -173,7 +197,9 @@ struct Editor {
 }
 enum Drag {
     Slider(Slot, Kind, Box4),
-    Bar(i32, i32), // mouse and scroll position at the start
+    Bar(Zone, i32, i32), // mouse and scroll position at the start
+    /// Where it began and where the mouse is now; true = it has been moved.
+    Carry(Load, (i32, i32), (i32, i32), bool),
 }
 struct Ui {
     h: HWND,
@@ -206,18 +232,21 @@ struct Ui {
     note: String,
     sample: HWND,
     clicked: (usize, u32),
+    fleet: View,
 }
 
 thread_local! {
     static UI: RefCell<Option<Ui>> = const { RefCell::new(None) };
     static WINDOW: Cell<HWND> = const { Cell::new(null_mut()) };
-    static FONTS: [HFONT; 5] = [font(14, 400, "Segoe UI"), font(12, 400, "Segoe UI"), font(14, 600, "Segoe UI"), font(20, 600, "Segoe UI Semibold"), font(8, 400, "Segoe UI Symbol")];
+    static FONTS: [HFONT; 7] = [font(14, 400, "Segoe UI"), font(12, 400, "Segoe UI"), font(14, 600, "Segoe UI"), font(20, 600, "Segoe UI Semibold"), font(8, 400, "Segoe UI Symbol"), font(9, 600, "Segoe UI"), font(11, 400, "Segoe UI Symbol")];
 }
 const NORMAL: usize = 0;
 const SMALL: usize = 1;
 const BOLD: usize = 2;
 const LARGE: usize = 3;
 const TINY: usize = 4;
+const FACE: usize = 5;
+const SIGN: usize = 6;
 
 /// Short access to the state. Never across a call that can send messages to this window.
 fn ui<R>(f: impl FnOnce(&mut Ui) -> R) -> Option<R> {
@@ -240,8 +269,10 @@ fn d(v: i32) -> i32 {
     (v * dpi() + 48).div_euclid(96)
 }
 fn font(px: i32, weight: i32, name: &str) -> HFONT {
+    // the thin lines of small signs would get colored edges
+    let quality = if name.ends_with("Symbol") { ANTIALIASED_QUALITY } else { CLEARTYPE_QUALITY };
     // SAFETY: plain call; the few fonts live as long as the program
-    unsafe { CreateFontW(-d(px), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, CLEARTYPE_QUALITY as u32, 0, wide(name).as_ptr()) }
+    unsafe { CreateFontW(-d(px), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, quality as u32, 0, wide(name).as_ptr()) }
 }
 fn fonts(i: usize) -> HFONT {
     FONTS.with(|f| f[i])
@@ -278,10 +309,13 @@ struct Page_<'a> {
     x: i32,
     y: i32,
     w: i32,
+    zone: Zone,
+    /// Height of the pilot list.
+    pool: i32,
 }
 impl Page_<'_> {
     fn put(&mut self, r: Box4, look: Look, act: Option<Act>, off: bool) {
-        self.items.push(Item { r, look, act: act.filter(|_| !off), zone: Zone::Page, off });
+        self.items.push(Item { r, look, act: act.filter(|_| !off), zone: self.zone, off });
     }
     fn note(&mut self, text: &str, look: fn(String) -> Look) {
         if !text.is_empty() {
@@ -409,7 +443,7 @@ impl Page_<'_> {
     }
     fn record_button(&mut self, r: Box4, slot: &Slot, off: bool) {
         let busy = self.ui.record.as_ref() == Some(slot);
-        self.put(r, if busy { Look::Main("Press\u{2026}") } else { Look::Button("Record".into()) }, Some(Act::Record(slot.clone())), off);
+        self.put(r, if busy { Look::Main("Press\u{2026}".into()) } else { Look::Button("Record".into()) }, Some(Act::Record(slot.clone())), off);
     }
     fn fields(&mut self, page: &Page) {
         for f in page.fields {
@@ -587,6 +621,7 @@ impl Page_<'_> {
     fn more(&mut self, more: More) {
         match more {
             More::Nothing => {}
+            More::Fleet(tab) => self.fleet(tab),
             More::Rows(table, heading) => {
                 self.heading(heading);
                 self.table(&table());
@@ -673,7 +708,7 @@ impl Page_<'_> {
     }
 }
 fn with_scope(f: &Field) -> String {
-    if f.path.starts_with("g/") && f.path != "g/SettingsTheme" { format!("{} For all profiles.", f.help).trim().into() } else { f.help.into() }
+    if f.path.starts_with("g/") && f.path != "g/SettingsTheme" && !f.path.starts_with("g/Fleet/") { format!("{} For all profiles.", f.help).trim().into() } else { f.help.into() }
 }
 fn group_path(other: bool) -> &'static [&'static str] {
     if other { &["p", "Non-EVE Applications", "NonEVEGroups"] } else { &["p", "Hotkey Groups"] }
@@ -709,6 +744,7 @@ impl Ui {
             Zone::Fixed => (0, 0, w, h),
             Zone::Menu => (0, d(104), d(SIDE), h - d(104 + 52)),
             Zone::Page => (d(SIDE), d(56), w - d(SIDE), h - d(56 + 54)),
+            Zone::Pool => (w - d(22 + fleet_pages::POOL), d(56), d(fleet_pages::POOL), h - d(56 + 54)),
         }
     }
     fn layout(&mut self) {
@@ -747,50 +783,72 @@ impl Ui {
         let page = &PAGES[self.page];
         let area = self.area(Zone::Page);
         let (x, width) = (area.0 + d(22), area.2 - d(44));
-        let title = if self.search.is_empty() { page.name.to_string() } else { "Search".into() };
+        let designing = matches!(page.more, More::Fleet(Tab::Layouts)) && self.fleet.design.is_some();
+        let title = if !self.search.is_empty() { "Search" } else if designing { "Layout" } else { page.name }.to_string();
         put((x, d(14), width, d(34)), Look::Title(title), None, Zone::Fixed);
-        let mut p = Page_ { ui: self, items, keys: shortcuts(&self.draft), x, y: area.1 - self.scroll, w: width };
+        let mut p = Page_ { ui: self, items, keys: shortcuts(&self.draft), x, y: area.1 - self.scroll, w: width, zone: Zone::Page, pool: 0 };
         if p.ui.search.is_empty() {
             if page.parts.iter().any(|part| p.ui.draft.is_shared(part)) {
                 p.note("Settings of this page are shared with the profile Default: a change counts for both.", Look::Warn);
             }
-            p.note(page.help, Look::Muted);
-            p.fields(page);
+            p.note(if designing { "" } else { page.help }, Look::Muted);
+            if !matches!(page.more, More::Fleet(_)) {
+                p.fields(page);
+            }
             p.more(page.more);
         } else {
             p.found();
         }
         let height = p.y + self.scroll - area.1;
-        let mut items = p.items;
-        if height > area.3 {
-            let bar = (area.3 * area.3 / height).max(d(30));
-            let top = area.1 + (area.3 - bar) * self.scroll.clamp(0, height - area.3) / (height - area.3);
-            items.push(Item { r: (w - d(12), top, d(8), bar), look: Look::Bar, act: Some(Act::Scroll), zone: Zone::Page, off: false });
+        let (mut items, pool) = (p.items, p.pool);
+        for (zone, x, pos, height) in [(Zone::Page, w - d(12), self.scroll, height), (Zone::Pool, w - d(22 + 10), self.fleet.pool.0, pool)] {
+            let area = self.area(zone);
+            if height > area.3 {
+                let bar = (area.3 * area.3 / height).max(d(30));
+                let top = area.1 + (area.3 - bar) * pos.clamp(0, height - area.3) / (height - area.3);
+                items.push(Item { r: (x, top, d(8), bar), look: Look::Bar, act: Some(Act::Scroll(zone)), zone, off: false });
+            }
         }
         let dirty = self.dirty();
+        let fleet = matches!(page.more, More::Fleet(_)) && self.search.is_empty();
+        // the page Members has a list of its own
+        let news = self.fleet.state.log.first().filter(|_| fleet && page.name != "Members");
         let status = if !self.note.is_empty() {
             Look::Warn(self.note.clone())
+        } else if let (false, Some(e)) = (dirty, news) {
+            if e.bad { Look::Warn(e.text.clone()) } else { Look::Muted(e.text.clone()) }
         } else {
             Look::Muted(if dirty { "Changes not applied yet".into() } else { String::new() })
         };
         let mut put = |r: Box4, look: Look, act: Option<Act>| items.push(Item { r, look, act: act.filter(|_| dirty), zone: Zone::Fixed, off: !dirty });
         put((x, h - d(46), width - d(190), d(36)), status, None);
-        put((x + width - d(176), h - d(43), d(78), d(LINE + 3)), Look::Button("Discard".into()), Some(Act::Discard));
-        put((x + width - d(90), h - d(43), d(90), d(LINE + 3)), Look::Main("Apply"), Some(Act::Apply));
+        if dirty || !fleet {
+            put((x + width - d(176), h - d(43), d(78), d(LINE + 3)), Look::Button("Discard".into()), Some(Act::Discard));
+            put((x + width - d(90), h - d(43), d(90), d(LINE + 3)), Look::Main("Apply".into()), Some(Act::Apply));
+        }
         self.items = items;
-        self.height = height;
+        (self.height, self.fleet.pool.1) = (height, pool);
         // after the page or the window has become shorter
-        let (scroll, menu) = (self.scroll, self.menu.0);
-        self.scroll_by(Zone::Page, 0);
-        self.scroll_by(Zone::Menu, 0);
-        if (scroll, menu) != (self.scroll, self.menu.0) {
+        let before = (self.scroll, self.menu.0, self.fleet.pool.0);
+        for zone in [Zone::Page, Zone::Menu, Zone::Pool] {
+            self.scroll_by(zone, 0);
+        }
+        if before != (self.scroll, self.menu.0, self.fleet.pool.0) {
             self.layout();
         }
     }
     fn scroll_by(&mut self, zone: Zone, by: i32) {
         let room = self.area(zone).3;
-        let (pos, height) = if zone == Zone::Menu { (&mut self.menu.0, self.menu.1) } else { (&mut self.scroll, self.height) };
+        let (pos, height) = self.scrolled(zone);
         *pos = (*pos + by).clamp(0, (height - room).max(0));
+    }
+    /// Scroll position and height of what is in a zone.
+    fn scrolled(&mut self, zone: Zone) -> (&mut i32, i32) {
+        match zone {
+            Zone::Menu => (&mut self.menu.0, self.menu.1),
+            Zone::Pool => (&mut self.fleet.pool.0, self.fleet.pool.1),
+            _ => (&mut self.scroll, self.height),
+        }
     }
     fn hit(&self, p: (i32, i32)) -> Option<(Act, Box4)> {
         let i = self.items.iter().rev().find(|i| i.act.is_some() && inside(i.r, p) && inside(self.area(i.zone), p))?;
@@ -818,9 +876,15 @@ impl Ui {
         c.fill((0, 0, d(SIDE), h), p.side);
         let line = d(1) as f32;
         let single = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
-        for zone in [Zone::Menu, Zone::Page, Zone::Fixed] {
-            c.clip(self.area(zone));
-            for i in self.items.iter().filter(|i| i.zone == zone) {
+        let carried = match &self.drag {
+            Some(Drag::Carry(load, _, at, true)) => Some((load, *at)),
+            _ => None,
+        };
+        let target = carried.and_then(|(load, at)| fleet_pages::spot(self, load, at)).map(|s| Act::Fleet(Do::Spot(s)));
+        for zone in [Zone::Menu, Zone::Page, Zone::Pool, Zone::Fixed] {
+            let area = self.area(zone);
+            c.clip(area);
+            for i in self.items.iter().filter(|i| i.zone == zone && i.r.1 < area.1 + area.3 && i.r.1 + i.r.3 > area.1) {
                 let r = i.r;
                 let hot = i.act.is_some() && self.hover == i.act;
                 let fg = if i.off { blend_half(p.muted, p.card) } else { p.text };
@@ -831,6 +895,10 @@ impl Ui {
                     Look::Title(t) => c.text(t, r, fonts(LARGE), fg, single),
                     Look::Heading(t) => c.text(t, r, fonts(BOLD), fg, single),
                     Look::Text(t) => c.text(t, r, fonts(NORMAL), fg, DT_WORDBREAK | DT_END_ELLIPSIS),
+                    Look::Line(t) => c.text(t, r, fonts(NORMAL), fg, single),
+                    Look::Small(t) => c.text(t, r, fonts(SMALL), muted, single),
+                    Look::Side(t) => c.text(t, r, fonts(SMALL), muted, single | DT_RIGHT),
+                    Look::Note(t) => c.text(t, r, fonts(SMALL), fg, DT_WORDBREAK),
                     Look::Muted(t) => c.text(t, r, fonts(SMALL), muted, if zone == Zone::Fixed { single } else { DT_WORDBREAK }),
                     Look::Warn(t) => c.text(t, r, fonts(SMALL), p.warn, DT_WORDBREAK),
                     Look::MenuGroup(t) => c.text(t, r, fonts(BOLD), fg, single),
@@ -881,6 +949,31 @@ impl Ui {
                         c.rounded(r, round, Some(if i.off { p.line } else { p.accent }), None);
                         c.text(t, r, fonts(NORMAL), if i.off { p.muted } else { p.on_accent }, single | DT_CENTER);
                     }
+                    Look::Danger(t) => {
+                        c.rounded(r, round, Some(if i.off { p.line } else { p.danger }), hot.then_some((p.text, line)));
+                        c.text(t, r, fonts(NORMAL), if i.off { p.muted } else { 0xFFFFFF }, single | DT_CENTER);
+                    }
+                    Look::Sign(t) => c.text(t, r, fonts(SIGN), if hot { p.text } else { muted }, single | DT_CENTER),
+                    Look::Check(on) => {
+                        c.rounded(r, d(3) as f32, Some(if *on { p.accent } else { p.input }), Some((if *on { p.accent } else { p.muted }, line)));
+                        if *on {
+                            c.text("\u{2713}", r, fonts(SMALL), p.on_accent, single | DT_CENTER);
+                        }
+                    }
+                    Look::Pick(marked) => c.fill(r, if *marked { p.selected } else if hot { p.line } else { p.card }),
+                    Look::Face(t) => {
+                        c.rounded(r, r.3 as f32 / 2.0, Some(p.face), None);
+                        c.text(t, r, fonts(FACE), 0xFFFFFF, single | DT_CENTER);
+                    }
+                    Look::Chip => c.rounded(r, r.3 as f32 / 2.0, Some(if hot { p.selected } else { p.button }), Some((p.line, line))),
+                    Look::Pill(t, strong) => {
+                        c.rounded(r, r.3 as f32 / 2.0, strong.then_some(p.accent), (!strong).then_some((p.line, line)));
+                        c.text(t, r, fonts(SMALL), if *strong { p.on_accent } else { muted }, single | DT_CENTER);
+                    }
+                    Look::Tile => c.rounded(r, d(6) as f32, Some(if hot { p.selected } else { p.card }), Some((p.line, line))),
+                    Look::Frame(on) => c.rounded(r, d(6) as f32, Some(p.back), Some((if *on { p.accent } else { p.line }, line))),
+                    Look::Caret(open) => c.text(if *open { "\u{25BC}" } else { "\u{25B6}" }, r, fonts(TINY), muted, single),
+                    Look::Spot => {}
                     Look::Color(color) => {
                         c.rounded(r, d(4) as f32, color.or(Some(p.input)), Some((p.edge, line)));
                         if color.is_none() {
@@ -898,12 +991,21 @@ impl Ui {
                     Look::Arrow(up) => c.text(if *up { "\u{25B2}" } else { "\u{25BC}" }, r, fonts(TINY), if hot { p.text } else { muted }, single | DT_CENTER),
                     Look::Bar => c.rounded(r, d(4) as f32, Some(if hot { p.muted } else { p.edge }), None),
                 }
+                if target.is_some() && i.act == target {
+                    c.rounded(r, d(6) as f32, None, Some((p.accent, d(2) as f32)));
+                }
                 if self.keys && i.act.is_some() && self.focus == i.act {
                     c.rounded((r.0 - d(3), r.1 - d(3), r.2 + d(6), r.3 + d(6)), d(7) as f32, None, Some((p.accent, d(2) as f32)));
                 }
             }
         }
         c.clip((0, 0, w, h));
+        if let Some((load, at)) = carried {
+            let name = fleet_pages::load_name(self, load);
+            let r = (at.0 + d(10), at.1 + d(6), measure(&name, fonts(NORMAL), w).0 + d(24), d(25));
+            c.rounded(r, r.3 as f32 / 2.0, Some(p.selected), Some((p.accent, line)));
+            c.text(&name, r, fonts(NORMAL), p.text, single | DT_CENTER);
+        }
         c.show(to);
     }
 }
@@ -929,11 +1031,15 @@ pub fn open() {
     }
     let Some(s) = app::with(|a| a.settings.clone()) else { return };
     register_class("LpsSettings", window_proc, null_mut());
+    let fleet = View::new();
+    // the fleet needs more room; without a login the settings come first
+    let ready = !fleet.state.data.logins.is_empty();
+    let page = if ready { 0 } else { PAGES.iter().position(|p| !matches!(p.more, More::Fleet(_))).unwrap_or(0) };
     // SAFETY: a new window of this thread
     unsafe {
         let mut area = RECT::default();
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut area as *mut _ as _, 0);
-        let mut r = RECT { left: 0, top: 0, right: d(880), bottom: d(826) };
+        let mut r = RECT { left: 0, top: 0, right: d(if ready { 1180 } else { 880 }), bottom: d(930) };
         AdjustWindowRectEx(&mut r, WS_OVERLAPPEDWINDOW, 0, 0);
         let (w, h) = ((r.right - r.left).min(area.right - area.left), (r.bottom - r.top).min(area.bottom - area.top));
         let (x, y) = ((area.left + area.right - w) / 2, (area.top + area.bottom - h) / 2);
@@ -946,7 +1052,7 @@ pub fn open() {
             draft: s,
             renamed: vec![],
             items: vec![],
-            page: 0,
+            page,
             groups: Default::default(),
             event: 0,
             details: false,
@@ -965,6 +1071,7 @@ pub fn open() {
             note: String::new(),
             sample: null_mut(),
             clicked: (0, 0),
+            fleet,
         };
         UI.with(|u| *u.borrow_mut() = Some(new));
         update();
@@ -994,6 +1101,9 @@ pub fn close() -> bool {
             _ => return false,
         }
     }
+    if !fleet_pages::leave() {
+        return false;
+    }
     // SAFETY: our own window
     unsafe { DestroyWindow(h) };
     true
@@ -1002,6 +1112,16 @@ pub fn close() -> bool {
 pub fn refresh() {
     if !WINDOW.get().is_null() {
         sync();
+        update();
+    }
+}
+/// There is something new about the fleet.
+pub fn fleet_changed() {
+    if ui(|u| {
+        u.fleet.state = fleet::state();
+        matches!(PAGES[u.page].more, More::Fleet(_)) && u.search.is_empty()
+    }) == Some(true)
+    {
         update();
     }
 }
@@ -1023,14 +1143,24 @@ fn sync() {
 }
 /// Shows the state again.
 fn update() {
-    let Some((h, dark)) = ui(|u| {
+    let Some((h, dark, fleet, edit)) = ui(|u| {
         u.layout();
-        (u.h, is_dark(&u.draft) as i32)
+        // the input field goes with its place on the page
+        let edit = u.edit.as_ref().map(|e| (e.h, e.kind, Act::Edit(e.slot.clone(), e.kind)));
+        let edit = edit.map(|(h, kind, act)| (h, u.reveal(&act).map(|r| input_place(r, kind))));
+        (u.h, is_dark(&u.draft) as i32, matches!(PAGES[u.page].more, More::Fleet(_)) && u.search.is_empty(), edit)
     }) else {
         return;
     };
+    match edit {
+        // SAFETY: our own window
+        Some((e, Some(r))) => _ = unsafe { SetWindowPos(e, null_mut(), r.0, r.1, r.2, r.3, SWP_NOZORDER | SWP_NOACTIVATE) },
+        Some((_, None)) => _ = end_edit(false),
+        None => {}
+    }
     // SAFETY: our own window; older Windows versions only refuse the attribute
     unsafe {
+        fleet::watch(fleet && IsIconic(h) == 0);
         DwmSetWindowAttribute(h, 20, &dark as *const i32 as _, 4); // dark title bar
         InvalidateRect(h, null(), 0);
     }
@@ -1089,24 +1219,33 @@ fn apply() {
 
 // --- text input ---
 
+/// Where the text of an input field goes.
+fn input_place(r: Box4, kind: Kind) -> Box4 {
+    let end = if matches!(kind, Kind::Int(..) | Kind::Search) { d(24) } else { d(9) };
+    let height = if kind == Kind::Lines { r.3 - d(10) } else { measure("Mg", fonts(NORMAL), 1000).1 };
+    (r.0 + d(9), r.1 + (r.3 - height) / 2, r.2 - d(9) - end, height)
+}
 fn start_edit(slot: Slot, kind: Kind) {
     end_edit(true);
     let act = Act::Edit(slot.clone(), kind);
     let Some((parent, Some(r), value)) = ui(|u| {
         u.note.clear();
         u.focus = Some(act.clone());
-        let value = if slot == Slot::Search { u.search.clone() } else { slot.read(&u.draft) };
+        let value = match &slot {
+            Slot::Search => u.search.clone(),
+            Slot::Fleet(e) => u.fleet.text(e),
+            s => s.read(&u.draft),
+        };
         (u.h, u.reveal(&act), if kind == Kind::Color { shown_color(&value) } else { value })
     }) else {
         return;
     };
     let lines = kind == Kind::Lines;
     let style = if lines { WS_VSCROLL | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32 } else { ES_AUTOHSCROLL as u32 };
-    let end = if matches!(kind, Kind::Int(..) | Kind::Search) { d(24) } else { d(9) };
-    let height = if lines { r.3 - d(10) } else { measure("Mg", fonts(NORMAL), 1000).1 };
+    let r = input_place(r, kind);
     // SAFETY: a new child window; the text lives until the call returns
     let h = unsafe {
-        let h = CreateWindowExW(0, windows_sys::w!("EDIT"), wide(&value.replace('\n', "\r\n")).as_ptr(), WS_CHILD | style, r.0 + d(9), r.1 + (r.3 - height) / 2, r.2 - d(9) - end, height, parent, 1 as _, GetModuleHandleW(null()), null());
+        let h = CreateWindowExW(0, windows_sys::w!("EDIT"), wide(&value.replace('\n', "\r\n")).as_ptr(), WS_CHILD | style, r.0, r.1, r.2, r.3, parent, 1 as _, GetModuleHandleW(null()), null());
         SendMessageW(h, WM_SETFONT, fonts(NORMAL) as usize, 0);
         SendMessageW(h, EM_SETSEL, if lines { usize::MAX } else { 0 }, -1);
         h
@@ -1128,6 +1267,11 @@ fn end_edit(keep: bool) -> bool {
     if e.slot == Slot::Search {
         update();
         return true;
+    }
+    if let Slot::Fleet(entry) = &e.slot {
+        let fine = fleet_pages::typed(entry, if keep { &value } else { &e.before });
+        update();
+        return fine;
     }
     let mut fine = true;
     let table = if let Slot::Cell(t, row, _) = &e.slot { ui(|u| (t.clone(), *row, t.rows(&u.draft))) } else { None };
@@ -1450,6 +1594,9 @@ fn run(act: Act, r: Box4) {
     ui(|u| u.note.clear());
     match act {
         Act::Page(i) => {
+            if !fleet_pages::leave() {
+                return;
+            }
             ui(|u| {
                 u.search.clear();
                 (u.page, u.scroll, u.details) = (i, 0, false);
@@ -1506,7 +1653,8 @@ fn run(act: Act, r: Box4) {
         }
         Act::Edit(slot, kind) => return start_edit(slot, kind),
         Act::Step(slot, kind, by) => step(&slot, kind, by),
-        Act::Slide(..) | Act::Scroll => {}
+        Act::Fleet(act) => return fleet_pages::run_fleet(act, r),
+        Act::Slide(..) | Act::Scroll(_) => {}
         Act::Choose(slot, kind) => {
             let Kind::Choice(list) = kind else { return };
             let now = ui(|u| slot.read(&u.draft)).unwrap_or_default();
@@ -1623,7 +1771,7 @@ fn run(act: Act, r: Box4) {
 /// Moves the keyboard to the next or the previous item.
 fn next_item(back: bool) {
     let act = ui(|u| {
-        let all: Vec<&Act> = u.items.iter().filter_map(|i| i.act.as_ref()).filter(|a| !matches!(a, Act::Step(..) | Act::Scroll | Act::ClearSearch)).collect();
+        let all: Vec<&Act> = u.items.iter().filter_map(|i| i.act.as_ref()).filter(|a| !matches!(a, Act::Step(..) | Act::Scroll(_) | Act::ClearSearch) && !fleet_pages::only_for_drops(a)).collect();
         let now = u.focus.as_ref().and_then(|f| all.iter().position(|a| *a == f));
         let next = match (now, back) {
             (Some(i), false) => (i + 1) % all.len(),
@@ -1659,6 +1807,8 @@ fn key(vk: u16) {
         (VK_NEXT, _) => scroll(page),
         (VK_HOME, _) => scroll(i32::MIN / 2),
         (VK_END, _) => scroll(i32::MAX / 2),
+        // lets go of what is carried
+        (VK_ESCAPE, _) => _ = unsafe { ReleaseCapture() },
         (VK_F, _) if ctrl => start_edit(Slot::Search, Kind::Search),
         _ => {}
     }
@@ -1672,8 +1822,11 @@ pub fn is_dialog_message(msg: &MSG) -> bool {
     let focus = || _ = unsafe { SetFocus(WINDOW.get()) };
     match msg.wParam as u16 {
         VK_RETURN if kind != Kind::Lines => {
-            end_edit(true);
+            let fine = end_edit(true);
             focus();
+            if let (true, Slot::Fleet(e)) = (fine, &slot) {
+                fleet_pages::entered(e);
+            }
         }
         VK_ESCAPE => {
             end_edit(false);
@@ -1725,11 +1878,33 @@ fn mouse_down(p: (i32, i32)) {
             unsafe { SetCapture(WINDOW.get()) };
             slide(slot, *kind, r, p.0);
         }
-        Act::Scroll => {
-            ui(|u| u.drag = Some(Drag::Bar(p.1, u.scroll)));
+        Act::Scroll(zone) => {
+            ui(|u| u.drag = Some(Drag::Bar(*zone, p.1, *u.scrolled(*zone).0)));
+            unsafe { SetCapture(WINDOW.get()) };
+        }
+        Act::Fleet(Do::Carry(load)) => {
+            ui(|u| u.drag = Some(Drag::Carry(load.clone(), p, p, false)));
             unsafe { SetCapture(WINDOW.get()) };
         }
         _ => run(act, r),
+    }
+}
+fn mouse_up(p: (i32, i32)) {
+    let Some(Some(drag)) = ui(|u| u.drag.take()) else { return };
+    unsafe { ReleaseCapture() };
+    match drag {
+        Drag::Carry(load, _, _, true) => {
+            if let Some(Some(place)) = ui(|u| {
+                u.note.clear();
+                fleet_pages::spot(u, &load, p)
+            }) {
+                fleet_pages::drop_at(load, place);
+            }
+            update();
+        }
+        // not moved: only a click
+        Drag::Carry(load, ..) => run(Act::Fleet(Do::Carry(load)), (0, 0, 0, 0)),
+        _ => {}
     }
 }
 fn mouse_move(p: (i32, i32)) {
@@ -1739,14 +1914,21 @@ fn mouse_move(p: (i32, i32)) {
         Slide(Slot, Kind, Box4),
         Scroll,
     }
-    let next = ui(|u| match &u.drag {
+    let next = ui(|u| match &mut u.drag {
         Some(Drag::Slider(slot, kind, r)) => Next::Slide(slot.clone(), *kind, *r),
-        Some(Drag::Bar(from, start)) => {
-            let (from, start, room) = (*from, *start, u.area(Zone::Page).3);
-            let bar = (room * room / u.height.max(1)).max(d(30));
-            u.scroll = start + (p.1 - from) * (u.height - room) / (room - bar).max(1);
-            u.scroll_by(Zone::Page, 0);
+        Some(Drag::Bar(zone, from, start)) => {
+            let (zone, from, start) = (*zone, *from, *start);
+            let room = u.area(zone).3;
+            let (pos, height) = u.scrolled(zone);
+            let bar = (room * room / height.max(1)).max(d(30));
+            *pos = start + (p.1 - from) * (height - room) / (room - bar).max(1);
+            u.scroll_by(zone, 0);
             Next::Scroll
+        }
+        Some(Drag::Carry(_, from, at, moved)) => {
+            *moved |= (p.0 - from.0).abs().max((p.1 - from.1).abs()) > d(4);
+            *at = p;
+            if *moved { Next::Paint } else { Next::Nothing }
         }
         None => {
             let hover = u.hit(p).map(|h| h.0);
@@ -1772,7 +1954,8 @@ fn mouse_move(p: (i32, i32)) {
 fn wheel(p: (i32, i32), by: i32) {
     end_edit(true);
     ui(|u| {
-        let zone = if p.0 < d(SIDE) { Zone::Menu } else { Zone::Page };
+        let pool = u.fleet.pool.1 > 0 && inside(u.area(Zone::Pool), p);
+        let zone = if p.0 < d(SIDE) { Zone::Menu } else if pool { Zone::Pool } else { Zone::Page };
         u.scroll_by(zone, by);
         u.hover = None;
     });
@@ -1815,6 +1998,11 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, w: usize, l: isize) -> is
                 ui(|u| (u.search, u.scroll) = (text.trim_start().to_string(), 0));
                 update();
             }
+            // the lists of pilots are searched while typing too
+            if let Some(Some(e @ (Entry::History | Entry::Pilots))) = ui(|u| u.edit.as_ref().filter(|e| e.h == l as HWND).and_then(|e| if let Slot::Fleet(e) = &e.slot { Some(e.clone()) } else { None })) {
+                fleet_pages::typed(&e, &window_text(l as HWND));
+                update();
+            }
         }
         WM_CTLCOLOREDIT => {
             let p = ui(|u| palette(&u.draft)).unwrap_or(&LIGHT);
@@ -1839,8 +2027,11 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, w: usize, l: isize) -> is
         WM_KEYDOWN => key(w as u16),
         WM_LBUTTONDOWN => mouse_down(point(l)),
         WM_MOUSEMOVE => mouse_move(point(l)),
-        WM_LBUTTONUP if ui(|u| u.drag.take().is_some()) == Some(true) => _ = unsafe { ReleaseCapture() },
-        WM_CAPTURECHANGED => _ = ui(|u| u.drag = None),
+        WM_LBUTTONUP => mouse_up(point(l)),
+        WM_CAPTURECHANGED => {
+            ui(|u| u.drag = None);
+            unsafe { InvalidateRect(h, null(), 0) };
+        }
         WM_MOUSELEAVE => {
             ui(|u| u.hover = None);
             unsafe { InvalidateRect(h, null(), 0) };
@@ -1858,6 +2049,7 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, w: usize, l: isize) -> is
             WINDOW.set(null_mut());
             SETTINGS_WINDOW.store(0, Relaxed);
             RECORDING.store(false, Relaxed);
+            fleet::watch(false);
             sound::stop();
             UI.with(|u| u.try_borrow_mut().ok().and_then(|mut u| u.take()));
         }

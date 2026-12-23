@@ -8,7 +8,7 @@ use crate::overlay::{self, Text};
 use crate::settings::{Cfg, Rect4, Settings, clean_title};
 use crate::shared::*;
 use crate::win::*;
-use crate::{diag, place, sound, tray};
+use crate::{diag, fleet, place, sound, tray};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ptr::{null, null_mut};
@@ -140,6 +140,8 @@ pub struct App {
     next_spot: Option<(i32, i32)>,
     /// Windows of other programs and when they were last looked for.
     programs: (Vec<(HWND, String)>, Option<Instant>),
+    /// A character is logged in for the fleet, so its shortcuts count.
+    fleet: bool,
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -184,6 +186,7 @@ pub fn init(main: HWND, settings: Settings) {
         colors: SystemColors::default(),
         next_spot: None,
         programs: (vec![], None),
+        fleet: false,
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
     with(App::rebuild);
@@ -261,6 +264,9 @@ impl App {
         GLOBAL_HOTKEYS.store(self.cfg.global_hotkeys, Relaxed);
         OTHER_LAYOUTS.store(self.cfg.extra.other_layouts, Relaxed);
         lock(&LOG_CFG).clone_from(&self.cfg.extra.logs);
+        let of_fleet = |k| crate::settings::text(self.settings.get(&["g", "Fleet", k]));
+        let options = fleet::Options::new(&of_fleet("BossPosition"), of_fleet("ClientID"));
+        fleet::run(false, move |d| d.options = options);
     }
     pub fn changed(&mut self) {
         self.reload_cfg();
@@ -309,7 +315,7 @@ impl App {
             }
         }
     }
-    fn update_hotkeys(&mut self) {
+    pub fn update_hotkeys(&mut self) {
         let mut list = vec![];
         let mut errors = vec![];
         let mut add = |text: &str, place: &str, scope: Scope, action: Action| {
@@ -341,6 +347,12 @@ impl App {
             ("Close_Active_EVE_Win_Hotkey", "Close the active client", Scope::Clients, Action::CloseActive),
         ] {
             add(&key(k), place, scope, action);
+        }
+        // not before a character is logged in, so they cannot be in the way of another program
+        if self.fleet {
+            for (command, k) in fleet::SHORTCUTS {
+                add(&crate::settings::text(s.get(&["g", "Fleet", k])), "Fleet", Scope::Always, Action::Fleet(command));
+            }
         }
         for p in s.profiles() {
             add(&s.profile_hotkey(&p), &format!("profile {p}"), Scope::Always, Action::Profile(p.clone()));
@@ -419,6 +431,10 @@ impl App {
     /// Runs every 50 ms and whenever another window comes to the front.
     pub fn tick(&mut self) {
         let start = Instant::now();
+        let logins = !fleet::state().data.logins.is_empty();
+        if std::mem::replace(&mut self.fleet, logins) != logins {
+            self.update_hotkeys();
+        }
         let mut found = self.find_clients();
         let programs = self.find_programs();
         let mut changed = false;
@@ -875,7 +891,7 @@ impl App {
         let at = |list: &[HWND]| list.iter().position(|h| *h == now);
         let to = match &h.action {
             // a held key does these only once
-            Action::Suspend | Action::CloseActive | Action::Command(_) | Action::Profile(_) if self.held => return None,
+            Action::Suspend | Action::CloseActive | Action::Command(_) | Action::Profile(_) | Action::Fleet(_) if self.held => return None,
             Action::Suspend => {
                 toggle_suspend();
                 None
@@ -943,6 +959,10 @@ impl App {
             }
             Action::Command(c) => {
                 command = Some(*c);
+                None
+            }
+            Action::Fleet(c) => {
+                fleet::shortcut(*c);
                 None
             }
             Action::Profile(name) => {

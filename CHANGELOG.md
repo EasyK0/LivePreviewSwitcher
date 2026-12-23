@@ -14,7 +14,8 @@ New:
 
 - One small exe that no longer contains AutoHotkey. Less than half the memory, and the border of the active client appears a little sooner. Switching itself takes the same time as before.
 - On the first start in a folder without settings the program offers to take over the settings of an older version.
-- Everything Ultimate had, plus the functions of the EVE-X-Preview by khivus: alerts with text, flashing border and sound; incoming DPS with damage types; hotkeys for the previous client, login screens, all logged-in characters and more; Quick Group; mouse actions of your choice; automatic placement; own or random names; other programs; profiles that share settings. No update check and no network.
+- Everything Ultimate had, plus the functions of the EVE-X-Preview by khivus: alerts with text, flashing border and sound; incoming DPS with damage types; hotkeys for the previous client, login screens, all logged-in characters and more; Quick Group; mouse actions of your choice; automatic placement; own or random names; other programs; profiles that share settings. No update check.
+- A fleet manager with everything PochvenFleetMaker does: members, kick, invite and invite back, saved groups, layouts with wings and squads to drag pilots into, history and shortcuts. One button takes over the logins, groups and layouts of PochvenFleetMaker, which stays as it is. The program uses the internet only for this, and only after you have logged in a character.
 - A new settings window with search, light and dark. Changes count after "Apply".
 - Settings files of the EVE-X-Preview by khivus are converted, except for the things this program does not have. Before, their profile names were kept but positions, looks and character hotkeys were lost. The README lists what is not taken over.
 - `--diag` writes a diagnostic log; it replaces the Test variant.

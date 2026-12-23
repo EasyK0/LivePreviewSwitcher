@@ -6,10 +6,12 @@ mod app;
 mod canvas;
 mod diag;
 mod extra;
+mod fleet;
 mod gui;
 mod hook;
 mod hotkeys;
 mod logs;
+mod net;
 mod overlay;
 mod pages;
 mod place;
@@ -55,6 +57,15 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: usize, l: isize) -> isiz
         APP_ALERT => _ = app::with(|a| a.new_alerts()),
         APP_TEXT => _ = app::with(|a| a.texts_changed()),
         APP_WARN => show_warnings(),
+        APP_FLEET => {
+            // after a shortcut
+            if w == 1
+                && let Some(e) = fleet::state().log.first()
+            {
+                tray::tip(&e.text);
+            }
+            gui::fleet_changed();
+        }
         APP_TRAY => match l as u32 {
             WM_RBUTTONUP => tray::menu(),
             WM_LBUTTONDBLCLK => gui::open(),
@@ -214,6 +225,7 @@ fn main() {
         }
         tray::add();
         hook::start();
+        fleet::start(&dir);
         app::init(main, settings);
         std::thread::spawn(read_logs);
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);

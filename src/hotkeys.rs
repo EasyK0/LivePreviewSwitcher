@@ -99,6 +99,7 @@ pub enum Action {
     /// Command of the tray menu.
     Command(usize),
     Profile(String),
+    Fleet(crate::fleet::Command),
 }
 #[derive(Debug)]
 pub struct Hotkey {
