@@ -160,17 +160,17 @@ pub fn iso_time(time: &str) -> Option<i64> {
     Some(days(n(0..4)?, n(5..7)?, n(8..10)?) * 86_400 + n(11..13)? * 3600 + n(14..16)? * 60 + n(17..19)?)
 }
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::io::Write;
 
-    fn dir(name: &str) -> PathBuf {
+    pub fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("lps-logs-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
     }
-    const NOW: i64 = 1_791_633_600; // 2026-10-10 12:00:00 UTC
+    pub const NOW: i64 = 1_791_633_600; // 2026-10-10 12:00:00 UTC
     fn stamp(t: i64) -> String {
         let (d, s) = (date(t.div_euclid(86_400)), t.rem_euclid(86_400));
         format!("{}.{}.{} {:02}:{:02}:{:02}", &d[..4], &d[4..6], &d[6..], s / 3600, s / 60 % 60, s % 60)

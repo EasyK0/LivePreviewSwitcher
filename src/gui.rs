@@ -211,6 +211,8 @@ struct Ui {
     draft: Settings,
     /// Profiles with a new name in the draft: old, new.
     renamed: Vec<(String, String)>,
+    /// "Reset sizes" was clicked for this profile: thumbnails can have another size than the saved one.
+    sizes: Option<String>,
     items: Vec<Item>,
     page: usize,
     groups: [String; 2], // shown group of characters and of programs
@@ -679,7 +681,7 @@ impl Page_<'_> {
                         self.note("Default itself is shown now. Choose another profile at the top left to share its sections.", Look::Muted);
                         continue;
                     }
-                    self.heading(&if new { "New profiles share".to_string() } else { format!("{} uses from Default", self.ui.draft.profile()) });
+                    self.heading(&if new { "New profiles with default settings share".to_string() } else { format!("{} uses from Default", self.ui.draft.profile()) });
                     for (part, name) in PARTS {
                         self.field(&Slot::Share(new, part), name, "", Kind::Switch, false);
                     }
@@ -738,7 +740,7 @@ fn color_of(v: &str) -> Option<u32> {
 
 impl Ui {
     fn dirty(&self) -> bool {
-        !self.draft.same(&self.base)
+        self.sizes.as_ref() == Some(&self.draft.profile()) || !self.draft.same(&self.base)
     }
     fn size(&self) -> (i32, i32) {
         let mut r = RECT::default();
@@ -1061,6 +1063,7 @@ pub fn open() {
             base: s.clone(),
             draft: s,
             renamed: vec![],
+            sizes: None,
             items: vec![],
             page,
             groups: Default::default(),
@@ -1207,7 +1210,7 @@ fn show_sample(toggle: bool) {
 }
 fn apply() {
     sync();
-    let Some((draft, renamed)) = ui(|u| {
+    let Some((draft, renamed, sizes)) = ui(|u| {
         // rows that were never filled in
         for t in tables(&u.draft) {
             let mut rows = t.rows(&u.draft);
@@ -1218,12 +1221,12 @@ fn apply() {
             }
         }
         u.note.clear();
-        (u.draft.clone(), std::mem::take(&mut u.renamed))
+        (u.draft.clone(), std::mem::take(&mut u.renamed), u.sizes.take() == Some(u.draft.profile()))
     }) else {
         return;
     };
     if let Some(now) = app::with(|a| {
-        a.apply(draft, &renamed);
+        a.apply(draft, &renamed, sizes);
         a.settings.clone()
     }) {
         ui(|u| {
@@ -1310,7 +1313,10 @@ fn end_edit(keep: bool) -> bool {
                             act.group_renamed(matches!(e.slot, Slot::AppGroup(_)), old, &v);
                         }
                     }
-                    Slot::Profile => u.renamed.push((u.draft.profile(), v.clone())),
+                    Slot::Profile => {
+                        u.renamed.push((u.draft.profile(), v.clone()));
+                        u.sizes = u.sizes.take().map(|p| if p == u.draft.profile() { v.clone() } else { p });
+                    }
                     _ => {}
                 });
                 write(&e.slot, e.kind, &v);
@@ -1701,6 +1707,10 @@ fn run(act: Act, r: Box4) {
         Act::Toggle(slot) => {
             let now = ui(|u| on(&slot.read(&u.draft).as_str().into())) == Some(true);
             write(&slot, Kind::Switch, if now { "0" } else { "1" });
+            // the buttons above the list of alerts are for this one now
+            if let Some(e) = (0..EVENTS.len()).find(|e| event_slot(*e, "enabled") == slot) {
+                ui(|u| u.event = e);
+            }
         }
         Act::Edit(slot, kind) => return start_edit(slot, kind),
         Act::Step(slot, kind, by) => step(&slot, kind, by),
@@ -1788,11 +1798,12 @@ fn run(act: Act, r: Box4) {
             let other = ui(|u| u.draft.profile() != u.base.profile()) == Some(true);
             let done = match order {
                 Order::SaveThumbs | Order::SaveClients | Order::Recover if other => Some("Click Apply first: this profile is not in use yet.".into()),
-                Order::SaveThumbs => app::with(|a| a.save_thumb_positions()).map(|_| "The thumbnail positions are saved.".to_string()),
+                Order::SaveThumbs => app::with(|a| a.save_thumb_positions(None)).map(|_| "The thumbnail positions are saved.".to_string()),
                 Order::SaveClients => app::with(|a| a.save_client_positions()).map(|_| "The client positions are saved.".to_string()),
                 Order::Recover => app::with(|a| a.recover()).map(|n| if n == 0 { "All thumbnails are on the screen.".into() } else { format!("Thumbnails brought back: {n}.") }),
                 Order::ResetSizes => {
                     change(|u| {
+                        u.sizes = Some(u.draft.profile());
                         let size = ["width", "height"].map(|k| u.draft.get(&["g", "ThumbnailStartLocation", k]).clone());
                         for name in u.draft.keys(&["p", "Thumbnail Positions"]) {
                             for (k, v) in ["width", "height"].into_iter().zip(&size) {
@@ -1811,6 +1822,7 @@ fn run(act: Act, r: Box4) {
         Act::Discard => change(|u| {
             u.draft = u.base.clone();
             u.renamed.clear();
+            u.sizes = None;
         }),
         Act::Apply => {
             apply();

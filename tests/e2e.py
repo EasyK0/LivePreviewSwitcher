@@ -380,7 +380,10 @@ def has(now, old):
     return all(k in now and has(now[k], v) for k, v in old.items()) if isinstance(old, dict) and isinstance(now, dict) else now == old
 
 def t_first_start(w):
+    u.keybd_event(0xE7, 0, 0, 0); u.keybd_event(0xE7, 0, 2, 0); u.AllowSetForegroundWindow(-1) # as after a double click in the Explorer
     w.start(None); assert has(w.saved(), json.load(open(os.path.join(ROOT, 'src', 'default.json'), encoding='utf-8')))
+    h = until(lambda: next((h for h in wins('LpsSettings', w.app.pid) if visible(h)), None), 'the settings open by themselves'); until(lambda: fg() == h, 'in front')
+    w.stop(); w.start(keep=True); time.sleep(0.5); assert not wins('LpsSettings', w.app.pid), 'only the first time'
 
 def t_import_old_settings(w):
     old = os.path.join(w.dir, 'old version'); os.makedirs(old); f = os.path.join(old, 'EVE-X-Preview.json'); s = base(); s['global_Settings']['Unknown setting'] = 'kept'
@@ -390,7 +393,7 @@ def t_import_old_settings(w):
         d = until(lambda: next((h for h in wins('#32770', w.app.pid) if visible(h) and u.GetDlgItem(h, 0x47C)), None), 'file dialog', 8); time.sleep(0.5)
         b = C.create_unicode_buffer(f); u.SendMessageW(u.GetDlgItem(d, 0x47C), 0xC, 0, C.addressof(b)); time.sleep(0.2); u.PostMessageW(u.GetDlgItem(d, 1), 0xF5, 0, 0); until(lambda: not u.IsWindow(d), 'dialog closed')
     wrong = os.path.join(old, 'other.json'); open(wrong, 'w').write('{"a": 1}'); pick(wrong); assert 'not an EVE-X-Preview settings file' in w.answer(2); assert not os.path.exists(w.json); w.answer(6); pick(f)
-    until(lambda: w.main() and len(w.thumbs()) == 4, 'started', 5); assert has(w.saved(), s) and open(f, 'rb').read() == before; w.focus(w.clients[NAMES[0]]); w.tap('f14'); w.active(NAMES[1])
+    until(lambda: w.main() and len(w.thumbs()) == 4, 'started', 5); until(lambda: any(map(visible, wins('LpsSettings', w.app.pid))), 'the settings open by themselves'); time.sleep(0.3); assert has(w.saved(), s) and open(f, 'rb').read() == before; w.focus(w.clients[NAMES[0]]); w.tap('f14'); w.active(NAMES[1])
 
 def t_broken_file(w):
     open(w.json, 'w').write('{"_Profiles": {'); w.start(keep=True, wait=False); w.answer(2); assert w.app.wait(2) == 0 and open(w.json).read() == '{"_Profiles": {', 'Cancel must keep the file'

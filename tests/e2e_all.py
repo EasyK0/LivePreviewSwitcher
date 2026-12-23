@@ -433,7 +433,66 @@ def t_hung_client(w):
     s = base(); ts(s)['HideThumbnailsOnLostFocus'] = 1; w.start(s); h = w.clients[NAMES[1]]; w.focus(h); u.PostMessageW(h, 0x8001, 12000, 0); time.sleep(0.2); x, y, a, b = rect(h); move(x + a // 2, y + b // 2)
     def ghost(): mouse(2); mouse(4); time.sleep(0.2); c = C.create_unicode_buffer(20); u.GetClassNameW(fg(), c, 20); return c.value == 'Ghost'
     until(ghost, 'the window of Windows', 10); time.sleep(1.5); assert w.border(NAMES[1]) and all(map(visible, w.thumbs().values())), 'nothing changes'
-    until(lambda: fg() == h, 'it answers again', 12); assert w.border(NAMES[1]) and len(w.thumbs()) == 4; w.tap('ctrl', 'f13'); w.active(NAMES[2])
+    until(lambda: fg() == h, 'it answers again', 12); time.sleep(0.3); mouse(4)  # Windows can think that the button is still down
+    assert w.border(NAMES[1]) and len(w.thumbs()) == 4; w.tap('ctrl', 'f13'); w.active(NAMES[2])
+
+def t_neighbours_stay(w):
+    """A character that comes back to its own place moves nobody, and its login screen goes only when it is covered."""
+    s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1)); s['global_Settings']['ThumbnailSnap'] = 0; s['_Profiles']['T']['Thumbnail Positions'] = {n: dict(x=x, y=600, width=250, height=140) for n, x in ((NAMES[0], 20), (NAMES[1], 320), ('Finn Tarrow', 720), ('Elin Marsh', 560))}; w.start(s); w.focus(w.clients[NAMES[0]])
+    c = w.center(NAMES[2]); e2e.drag(w, c, (600 + 125, 500 + 70)); c = w.center(NAMES[2]); e2e.drag(w, c, (c[0] - 60, c[1])); at = {n: rect(w.thumbs()[n]) for n in NAMES}; assert at[NAMES[2]][:2] == (540, 500), at; h = w.clients[NAMES[1]]
+    rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); rename(h, 'EVE - ' + NAMES[1]); until(lambda: NAMES[1] in w.thumbs(), 'logged in'); time.sleep(0.2); assert {n: rect(w.thumbs()[n]) for n in NAMES} == at
+    h = w.clients[NAMES[2]]; rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); w.client('EVE - Finn Tarrow'); until(lambda: 'Finn Tarrow' in w.thumbs(), 'covers a bit'); time.sleep(0.2); assert rect(w.thumbs()['']) == at[NAMES[2]]
+
+def t_order_after_apply(w):
+    """A new start size keeps the order of the thumbnails without a saved place, whatever client was used last."""
+    s = new(); s['_Profiles']['T']['Thumbnail Positions'] = {}; w.start(s); g = Gui(w)
+    for n in (NAMES[2], NAMES[0], NAMES[3]): w.focus(w.clients[n])
+    row = lambda: sorted(w.thumbs(), key=lambda n: rect(w.thumbs()[n])[0]); old = row(); w.focus(g.h); g.page('Layout'); g.type('Edit(Path(["g", "ThumbnailStartLocation", "width"])', '180'); g.apply(); assert [rect(w.thumbs()[n]) for n in old] == [(20 + 180 * i, 20, 180, 140) for i in range(4)], (old, row())
+    u.PostMessageW(w.clients.pop(old[0]), 0x10, 0, 0); until(lambda: len(w.thumbs()) == 3, 'closed'); w.client('EVE - Finn Tarrow'); until(lambda: 'Finn Tarrow' in w.thumbs(), 'a new one in the free place'); time.sleep(0.2); old = row(); assert old[0] == 'Finn Tarrow'
+    w.focus(g.h); g.page('Layout'); g.type('Edit(Path(["g", "ThumbnailStartLocation", "width"])', '200'); g.apply(); assert [rect(w.thumbs()[n]) for n in old] == [(20 + 200 * i, 20, 200, 140) for i in range(4)], (old, row())
+
+def t_reset_sizes_unsaved(w):
+    """"Reset sizes" also for a size that was changed with the mouse and never saved."""
+    w.start(new()); w.focus(w.clients[NAMES[0]]); s = Gui(w); s.page('Layout'); s.click('Do(ResetSizes)'); s.apply(); until(lambda: {rect(h)[2:] for h in w.thumbs().values()} == {(250, 140)}, 'start size'); w.focus(w.clients[NAMES[0]])
+    c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 60, c[1] + 40), both=True); at = {n: rect(h) for n, h in w.thumbs().items()}; assert at[NAMES[1]][2] > 280, at
+    w.focus(s.h); s.click('Do(ResetSizes)'); s.click('Discard'); time.sleep(0.2); assert rect(w.thumbs()[NAMES[1]]) == at[NAMES[1]]; s.click('Do(ResetSizes)'); s.apply(); until(lambda: {n: rect(h) for n, h in w.thumbs().items()} == {n: r[:2] + (250, 140) for n, r in at.items()}, 'start size again')
+    s.click('Do(ResetSizes)'); s.type('Edit(Path(["g", "ThumbnailStartLocation", "width"])', '200'); s.apply(); saved = w.profile()['Thumbnail Positions']; assert all(rect(h)[2:] == (saved[n]['width'], saved[n]['height']) for n, h in w.thumbs().items())
+    w.stop(); s = new(); s['_Profiles']['Two'] = json.loads(json.dumps(s['_Profiles']['T'])); w.start(s); at = {n: rect(h) for n, h in w.thumbs().items()}; s = Gui(w); s.page('Layout'); s.pick('PickProfile', 'Two'); s.click('Do(ResetSizes)'); s.pick('PickProfile', 'T'); s.apply()
+    assert {n: rect(h) for n, h in w.thumbs().items()} == at and {p['width'] for p in w.saved()['_Profiles']['Two']['Thumbnail Positions'].values()} == {250}, 'only the other profile'
+
+def t_row_without_free_places(w):
+    """Without the search for free places the next one goes one further, but a login screen in the row stays when somebody logs in there."""
+    s = new(Thumbnails_Behavior=dict(ShiftThumbsCollisionCheck=0, ShiftThumbHorizontalStep=100, ShiftThumbsForLoginScreen=1)); s['_Profiles']['T']['Thumbnail Positions'] = {}; w.start(s); h = w.client('EVE'); w.clients['Finn Tarrow'] = w.clients.pop('EVE'); until(lambda: '' in w.thumbs(), 'login screen'); time.sleep(0.2); r = rect(w.thumbs()['']); assert r[0] == 420, r
+    rename(h, 'EVE - Finn Tarrow'); until(lambda: 'Finn Tarrow' in w.thumbs(), 'logged in'); time.sleep(0.2); assert rect(w.thumbs()['Finn Tarrow']) == r
+    rename(h, 'EVE - Elin Marsh'); until(lambda: 'Elin Marsh' in w.thumbs(), 'another one'); time.sleep(0.2); assert rect(w.thumbs()['Elin Marsh']) == r
+
+def t_start_position_and_login_screens(w):
+    """A new start position does not move a login screen that keeps the saved place of its character."""
+    s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1)); w.start(s); r = rect(w.thumbs()[NAMES[1]]); rename(w.clients[NAMES[1]], 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); assert rect(w.thumbs()['']) == r
+    s = Gui(w); s.page('Layout'); s.type('Edit(Path(["g", "ThumbnailStartLocation", "x"])', '400'); s.apply(); assert rect(w.thumbs()['']) == r
+
+def t_login_screens_shown_again(w):
+    """The login screen of a character with a saved place goes there, and nobody makes room for it somewhere else."""
+    s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1), Thumbnail_Visibility={'': 1}); s['_Profiles']['T']['Thumbnail Positions'] = {NAMES[3]: dict(x=800, y=300, width=250, height=140)}; w.start(s); rename(w.clients[NAMES[3]], 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); at = {n: rect(w.thumbs()[n]) for n in NAMES[:3]}
+    s = Gui(w); s.page('Visibility'); s.click('Remove(Hidden, 0)'); s.apply(); until(lambda: visible(w.thumbs()['']), 'shown'); assert rect(w.thumbs()['']) == (800, 300, 250, 140) and {n: rect(w.thumbs()[n]) for n in NAMES[:3]} == at
+
+def t_pile_of_login_screens(w):
+    """Without the search for free places: login screens in a pile go to places of their own when somebody logs in there."""
+    s = new(Thumbnails_Behavior=dict(ShiftThumbsCollisionCheck=0, ShiftThumbsForLoginScreen=0)); s['_Profiles']['T']['Thumbnail Positions'] = {}; hs = [w.client('EVE') for _ in range(3)]; w.clients.pop('EVE'); more = ('Finn Tarrow', 'Elin Marsh', 'Gwen Holt'); w.start(s, wait=False); until(lambda: w.app and w.main() and len(wins('LpsThumb', w.app.pid)) == 7, 'thumbnails', 5); w.clients.update(zip(more, hs))
+    g = Gui(w); g.page('Automatic placement'); g.click('Toggle(Path(["p", "Thumbnails Behavior", "ShiftThumbsForLoginScreen"]))'); g.apply()
+    for h, n in zip(hs, more): rename(h, 'EVE - ' + n); until(lambda: n in w.thumbs(), 'logged in')
+    time.sleep(0.2); all_ = [rect(w.thumbs()[n])[:2] for n in more]; assert len(set(all_)) == 3, all_
+
+def t_recover_login_screen(w):
+    """"Bring back" for a login screen counts for its character too. Only the thumbnail that was moved is saved after a drag."""
+    s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1, AutoSaveThumbnailPositions=1)); s['_Profiles']['T']['Thumbnail Positions'][NAMES[1]]['x'] = 9000; w.start(s); h = w.clients[NAMES[1]]; rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen')
+    w.menu('Recover Off-Screen Thumbnails'); r = until(lambda: (r := rect(w.thumbs()['']))[0] < 9000 and r, 'back'); rename(h, 'EVE - ' + NAMES[1]); until(lambda: NAMES[1] in w.thumbs(), 'logged in'); time.sleep(0.2); assert rect(w.thumbs()[NAMES[1]]) == r
+    old = w.profile()['Thumbnail Positions'][NAMES[2]]; u.SetWindowPos(w.thumbs()[NAMES[2]], None, 700, 500, 0, 0, 0x15); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[3]); e2e.drag(w, c, (c[0] + 20, c[1] + 300)); x, y, *_ = rect(w.thumbs()[NAMES[3]])
+    until(lambda: (p := w.profile()['Thumbnail Positions'])[NAMES[3]]['x'] == x and p[NAMES[3]]['y'] == y, 'saved'); assert w.profile()['Thumbnail Positions'][NAMES[2]] == old, 'Windows moved it, not the player'
+
+def t_test_thumbnail_minimized(w):
+    """A setting changed in the tray menu while the settings window with the test thumbnail is minimized."""
+    w.start(new()); s = Gui(w); s.click('Test'); assert 'Test thumbnail' in w.thumbs(); u.ShowWindow(s.h, 6); time.sleep(0.3); w.menu('Hide Thumbnails'); w.settings(); u.ShowWindow(s.h, 9); time.sleep(0.4); x, y, *_ = rect(w.thumbs()['Test thumbnail']); assert x > -300 and y > -200, (x, y)
 
 def t_hidden_login_screens(w):
     """An empty name in the list of hidden characters stands for the login screens."""
@@ -468,6 +527,10 @@ def t_late_log_folder(w):
     os.rmdir(os.path.join(w.logs, 'Chatlogs')); w.start(new()); w.focus(w.clients[NAMES[0]]); time.sleep(0.5); os.mkdir(os.path.join(w.logs, 'Chatlogs')); l = Log(w, NAMES[1])
     with open(l.chat, 'a', encoding='utf-16-le', newline='') as f: f.write(f'\ufeff[ {l.now()} ] EVE System > Channel changed to Local : Kino\r\n')
     until(lambda: white(w, NAMES[1], 2) > 5, 'system name', 7)
+
+def t_switched_on_alert(w):
+    """The buttons above the list are for the alert that was just switched on."""
+    w.start(new()); s = Gui(w); s.page('Event alerts'); assert s.find('EventSound(0)'); s.click('Toggle(Path(["p", "Game Logs Monitoring", "monitoredEvents", "warpDisrupted", "enabled"])'); assert s.find('EventSound(') and not s.find('EventSound(0)'); s.click('Discard')
 
 def t_log_folder(w):
     """The folder above the logs works too, and one that is not there is told on the page."""

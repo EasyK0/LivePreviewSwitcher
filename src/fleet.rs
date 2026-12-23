@@ -874,6 +874,8 @@ impl Desk {
         if self.loaded.max(self.looked) > now {
             // the clock of the PC was wrong until now
             (self.loaded, self.looked, self.next_poll, self.quiet, self.names_quiet) = (now, now, now, now, now);
+            self.pending.values_mut().chain(self.kicked.values_mut()).for_each(|t| *t = now);
+            self.wings = None;
         }
         self.look_at_clients();
         if self.boss.is_some() && now >= self.next_poll {
@@ -1224,7 +1226,7 @@ impl Desk {
     fn hotkey_group(&self) -> &[u64] {
         self.data.groups.get(&self.data.group).map_or(&[], Vec::as_slice)
     }
-    /// The pilots kicked last who are still outside, or else the group of the shortcuts.
+    /// The pilots of the last kick who are still outside, or else the group of the shortcuts.
     fn back(&self) -> Vec<u64> {
         let out = |ids: &[u64]| ids.iter().copied().filter(|id| !self.is_inside(*id)).collect::<Vec<_>>();
         Some(out(&self.last_kicked)).filter(|l| !l.is_empty()).unwrap_or_else(|| out(self.hotkey_group()))
@@ -1895,6 +1897,14 @@ mod tests {
         t.poll();
         assert_eq!((t.d.pending.len(), t.d.members.len(), t.d.data.history[&1012].times), (1, 13, 1));
         // invites that are not answered end
+        t.later(PENDING + 1);
+        t.poll();
+        assert!(t.d.pending.is_empty());
+        // also when the clock of the PC is set back
+        t.d.invite(&[1014]);
+        t.later(-3600);
+        t.poll();
+        assert_eq!(t.d.pending.len(), 1);
         t.later(PENDING + 1);
         t.poll();
         assert!(t.d.pending.is_empty());

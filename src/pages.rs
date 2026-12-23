@@ -168,7 +168,7 @@ pub static PAGES: &[Page] = &[
         words: "login boss hotkey pochvenfleetmaker",
         fields: &[
             f("g/Fleet/KickGroupHotkey", "Kick the group", Key, "The group that is marked for the shortcuts on the page Groups."),
-            f("g/Fleet/InviteBackHotkey", "Invite back", Key, "The pilots kicked last, or else the group for the shortcuts."),
+            f("g/Fleet/InviteBackHotkey", "Invite back", Key, "The pilots of the last kick, or else the group for the shortcuts."),
             f("g/Fleet/InviteAllHotkey", "Invite all", Key, "Every running client that is not in the fleet."),
             f("g/Fleet/ArrangeHotkey", "Arrange the fleet", Key, "Invites and moves everybody into the layout for the invites (page Layouts)."),
             f("g/Fleet/BossPosition", "The boss, when pilots are invited", Choice(BOSS), "When the boss becomes a commander, pilots without a seat in the layout land next to the boss, so one right click in the game adds them all to the watch list."),
