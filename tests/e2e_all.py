@@ -408,7 +408,7 @@ def t_not_in_screenshots(w):
     """Thumbnails that are left out of screenshots show what is behind them there."""
     s = new(Thumbnails_Behavior=dict(ExcludeThumbnailsFromCapture=1), Hotkeys_Settings=dict(HideThumbnailsHotkey='F18')); s['_Profiles']['T']['Thumbnail Settings'].update(ThumbnailOpacity=100, ClientHighligtBorderthickness=20); a = w.clients[NAMES[0]]; x, y, *_ = rect(a)
     s['_Profiles']['T']['Thumbnail Positions'][NAMES[1]].update(x=x + 60, y=y + 60); w.start(s); w.focus(a); points = [(x + 65, y + 135), (x + 190, y + 135), (x + 190, y + 75)]; look = lambda: {color_at(*p) for p in points}
-    assert at_point(*points[1]) == w.thumbs()[NAMES[1]]; gone = lambda what: stays(lambda: look() == {'1B2A41'}, what, 0.3); gone('start'); w.tap('f18'); time.sleep(0.2); w.tap('f18'); gone('hidden and shown'); w.tap('f14'); w.active(NAMES[1]); w.focus(a); time.sleep(0.4); gone('after a switch'); w.menu('Reload'); time.sleep(0.4); w.focus(a); gone('after Reload'); assert at_point(*points[1]) == w.thumbs()[NAMES[1]]
+    assert at_point(*points[1]) == w.thumbs()[NAMES[1]]; gone = lambda what: stays(lambda: look() == {'1B2A41'}, what, 0.3); gone('start'); w.tap('f18'); time.sleep(0.2); w.tap('f18'); gone('hidden and shown'); w.tap('f14'); w.active(NAMES[1]); time.sleep(0.3); w.focus(a); gone('after a switch'); w.menu('Reload'); time.sleep(0.4); w.focus(a); gone('after Reload'); assert at_point(*points[1]) == w.thumbs()[NAMES[1]]
 
 def t_warning_in_front(w):
     """The message that the settings cannot be saved is not hidden behind the game."""
