@@ -16,6 +16,7 @@ pub const APP_WARN: u32 = WM_APP + 4;
 pub const APP_TICK: u32 = WM_APP + 5;
 pub const APP_ALERT: u32 = WM_APP + 6;
 pub const APP_FLEET: u32 = WM_APP + 7;
+pub const APP_MINIMIZE: u32 = WM_APP + 8;
 
 /// Handles are kept as numbers here because raw pointers cannot be shared between threads.
 pub static MAIN: AtomicIsize = AtomicIsize::new(0);
@@ -26,6 +27,8 @@ pub static ALL_SUSPENDED: AtomicBool = AtomicBool::new(false);
 /// The settings window waits for a new shortcut, which must not do anything else.
 pub static RECORDING: AtomicBool = AtomicBool::new(false);
 pub static GLOBAL_HOTKEYS: AtomicBool = AtomicBool::new(true);
+/// The client of the switch that is on its way. No window is in front until a client that is loading takes it.
+pub static COMING: AtomicIsize = AtomicIsize::new(0);
 /// Running clients: window, character name, is the character logged in. At the login screen it can be the name from before.
 pub static CLIENTS: Mutex<Vec<(isize, String, bool)>> = Mutex::new(vec![]);
 /// The Quick Group has members.
@@ -73,7 +76,7 @@ pub fn live(h: &Hotkey) -> bool {
     if !possible || game && !closes && SUSPENDED.load(Relaxed) {
         return false;
     }
-    let active = win::front() as isize;
+    let active = Some(win::front() as isize).filter(|h| *h != 0).unwrap_or(COMING.load(Relaxed));
     if !game || GLOBAL_HOTKEYS.load(Relaxed) {
         // not while typing in the settings window or in a box that belongs to it
         let own = SETTINGS_WINDOW.load(Relaxed);

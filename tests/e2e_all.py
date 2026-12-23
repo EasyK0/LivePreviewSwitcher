@@ -188,11 +188,33 @@ def t_loading_client(w):
     for k in ('ctrl', 'f13'): key(k, True); time.sleep(0.015)
     w.release('ctrl', 'f13'); w.active(NAMES[3]); time.sleep(3); assert fg() == w.clients[NAMES[3]], title(fg())
 
+def press(w, *keys):
+    """Like `World.tap`, also while no window is in front."""
+    for k in keys: key(k, True); time.sleep(0.015)
+    w.release(*keys)
+def busy(h, ms): u.PostMessageW(h, 0x8001, ms, 0); time.sleep(0.05)
+
+def t_loading_and_minimized(w):
+    """Commands wait in a client that is loading. The one chosen last stays open, and nothing takes the focus back."""
+    w.start(base(MinimizeInactiveClients=1)); a, b, c = (w.clients[n] for n in NAMES[:3]); w.focus(a); busy(a, 2500); press(w, 'f14'); time.sleep(0.5); press(w, 'f13'); time.sleep(3)
+    assert not u.IsIconic(a) and fg() == a, (bool(u.IsIconic(a)), title(fg() or 0)); until(lambda: u.IsIconic(b), 'the other one is minimized')
+    busy(b, 2500); press(w, 'f14'); time.sleep(0.6); press(w, 'f15'); time.sleep(3.2); assert fg() == c, title(fg() or 0)
+
+def t_loading_only_in_game(w):
+    """Shortcuts that work only in the game do so also on the way to a client that is loading."""
+    s = base(); s['_Profiles']['T']['Hotkey Groups']['Main']['Characters'] = NAMES; s['global_Settings']['Global_Hotkeys'] = 0; w.start(s); w.focus(w.clients[NAMES[1]]); busy(w.clients[NAMES[2]], 2500); press(w, 'ctrl', 'f13'); time.sleep(0.8)
+    press(w, 'ctrl', 'f13'); w.active(NAMES[3]); time.sleep(2.5); assert 'down 7C' not in w.keys(w.clients[NAMES[2]]), 'the key does not go to the game'
+
+def t_close_all_while_loading(w):
+    s = new(Hotkeys_Settings=dict(Close_All_EVE_Win_Hotkey='F18'), Client_Settings=dict(dontCloseActiveClient=1)); w.start(s); a, b = (w.clients[n] for n in NAMES[:2]); w.focus(a); busy(b, 2000); press(w, 'f14'); time.sleep(0.5); press(w, 'f18'); time.sleep(3); assert u.IsWindow(b) and not u.IsWindow(a), (u.IsWindow(a), u.IsWindow(b))
+
 def t_snapped_client(w):
     """A client at the edge of the screen (Win + arrow) that is minimized keeps its place."""
     w.start(base(MinimizeInactiveClients=1)); a, b = w.clients[NAMES[0]], w.clients[NAMES[1]]
+    def to_edge(h):
+        w.focus(h); u.keybd_event(0x5B, 0, 0, 0); u.keybd_event(0x25, 0, 0, 0); u.keybd_event(0x25, 0, 2, 0); u.keybd_event(0x5B, 0, 2, 0); time.sleep(0.6); return u.IsWindowArranged(h)
     for h in (a, b):
-        w.focus(h); u.keybd_event(0x5B, 0, 0, 0); u.keybd_event(0x25, 0, 0, 0); u.keybd_event(0x25, 0, 2, 0); u.keybd_event(0x5B, 0, 2, 0); until(lambda: u.IsWindowArranged(h), 'at the edge', 3); time.sleep(0.6); key('esc', True); key('esc', False); time.sleep(0.6)
+        until(lambda: to_edge(h), 'at the edge', 4); time.sleep(0.4); key('esc', True); key('esc', False); time.sleep(0.6)
     place = rect(b); assert rect(a) == place; w.click(NAMES[0]); w.active(NAMES[0]); until(lambda: u.IsIconic(b), 'minimized', 3)
     u.PostMessageW(b, 0x8001, 400, 0); time.sleep(0.05); w.click(NAMES[1]); time.sleep(0.15); w.click(NAMES[1]); until(lambda: not u.IsIconic(b), 'back', 3); w.active(NAMES[1]); time.sleep(0.5); assert rect(b) == place, (rect(b), place)
     until(lambda: u.IsIconic(a), 'minimized', 3); w.menu('Reload'); time.sleep(1); w.menu('Save Client Positions'); time.sleep(0.3); at = w.profile()['Client Possitions']; assert at[NAMES[0]] == at[NAMES[1]], at
@@ -333,6 +355,17 @@ def t_move_all(w):
     s = new(); p = s['_Profiles']['T']['Thumbnail Positions']
     for i, n in enumerate(NAMES): p[n]['x'] = 20 + 270 * i
     w.start(s); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 40, c[1] + 200), ctrl=True); x = [rect(w.thumbs()[n])[0] for n in NAMES]; assert [b - a for a, b in zip(x, x[1:])] == [270] * 3 and x[0] == 60, f'the distances stay: {x}'
+
+def t_places_when_a_row_is_full(w):
+    """The start position near the corner has two places. The other thumbnails go to the rest of the screen, not on top of each other."""
+    s = new(); s['_Profiles']['T']['Thumbnail Positions'] = {}; W_, H = u.GetSystemMetrics(0), u.GetSystemMetrics(1); s['global_Settings']['ThumbnailStartLocation'] = dict(x=W_ - 450, y=H - 180, width=200, height=100); w.start(s)
+    assert sorted(rect(h) for h in w.thumbs().values()) == [(0, 0, 200, 100), (200, 0, 200, 100), (W_ - 450, H - 180, 200, 100), (W_ - 250, H - 180, 200, 100)], sorted(rect(h) for h in w.thumbs().values())
+
+def t_login_while_moving_all(w):
+    """A character that logs in while all thumbnails are being moved gets its saved place and keeps it."""
+    s = new(Thumbnails_Behavior=dict(AutoSaveThumbnailPositions=1)); s['_Profiles']['T']['Thumbnail Positions']['Elin Marsh'] = dict(x=900, y=600, width=260, height=150); h = w.client('EVE'); w.clients.pop('EVE'); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5)
+    w.focus(w.clients[NAMES[0]]); r = rect(w.thumbs()[NAMES[1]]); x, y = w.center(NAMES[1]); move(x, y); key('lctrl', True); mouse(8); move(x + 20, y + 100); w.clients['Elin Marsh'] = h; rename(h, 'EVE - Elin Marsh'); until(lambda: 'Elin Marsh' in w.thumbs(), 'logged in'); move(x + 30, y + 250); mouse(0x10); key('lctrl', False)
+    until(lambda: rect(w.thumbs()[NAMES[1]])[:2] == (r[0] + 30, r[1] + 250), 'moved'); assert rect(w.thumbs()['Elin Marsh']) == (900, 600, 260, 150), rect(w.thumbs()['Elin Marsh']); time.sleep(0.4); at = w.profile()['Thumbnail Positions']['Elin Marsh']; assert (at['x'], at['y']) == (900, 600), at
 
 def t_apply_keeps_places(w):
     w.start(new()); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 50, c[1] + 200)); r = rect(w.thumbs()[NAMES[1]]); s = Gui(w); s.click('Toggle(Path(["p", "Thumbnail Settings", "ShowAllColoredBorders"]))'); s.apply(); assert rect(w.thumbs()[NAMES[1]]) == r

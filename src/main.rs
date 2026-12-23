@@ -48,6 +48,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: usize, l: isize) -> isiz
             _ => {}
         },
         APP_TICK => _ = app::with(|a| a.tick()),
+        APP_MINIMIZE => _ = app::with(|a| a.minimize(w as HWND)),
         WM_HOTKEY => _ = app::with(|a| a.own_key()),
         APP_HOTKEY => {
             if let Some(command) = app::with(|a| a.hotkey(w, l)).flatten() {
