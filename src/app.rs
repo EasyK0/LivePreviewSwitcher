@@ -29,6 +29,9 @@ pub const TIMER_SAVE: usize = 5;
 pub const TIMER_ALERT: usize = 6;
 
 const OWN_KEY: u8 = 0xE8;
+/// Lists of clients in `App::positions`.
+const LOGIN: &str = "\0login";
+const LOGGED_IN: &str = "\0logged in";
 /// A client window must be gone this long before its thumbnail goes too.
 const GONE: Duration = Duration::from_millis(500);
 
@@ -128,8 +131,8 @@ pub struct App {
     next_link: Instant,
     /// Random names of characters.
     aliases: HashMap<String, String>,
-    /// Last place in every group.
-    positions: HashMap<String, usize>,
+    /// Last place in every group, and the window that was there.
+    positions: HashMap<String, (usize, HWND)>,
     /// The Quick Group was used: true = other groups go on where they were, false = they start over.
     after_quick: Option<bool>,
     last_cycle: Option<Instant>,
@@ -560,8 +563,7 @@ impl App {
     fn show(&self, i: usize) {
         let c = &self.clients[i];
         let x = &self.cfg.extra;
-        let visible = !self.cfg.hidden.contains(&c.name)
-            && !(c.hidden || self.paused || x.hide_all || x.hide_active && c.eve == self.active || c.is_program() && self.cfg.hidden.contains(&c.program));
+        let visible = !(self.never_shown(i) || c.hidden || self.paused || x.hide_all || x.hide_active && c.eve == self.active);
         show(c.thumb, visible);
         show(c.overlay, visible && self.cfg.show_text);
         show(c.border, visible);
@@ -636,6 +638,10 @@ impl App {
         }
         let x = &self.cfg.extra;
         if !name.is_empty() {
+            if !c.was.is_empty() && c.was != name {
+                // another character, not the one that was chosen
+                (c.excluded, c.quick) = (false, None);
+            }
             c.was.clone_from(&name);
         }
         c.quick = c.quick.filter(|_| x.keep_quick);
@@ -802,7 +808,7 @@ impl App {
         self.switch = Some(Switch { to: eve, from, tries: 0, retried: false, waiting: true, started: Instant::now(), arrived: false });
         press_own_key();
         self.timer(TIMER_ENSURE, 60);
-        if self.cfg.minimize_inactive {
+        if self.cfg.minimize_inactive && self.clients.iter().any(|c| c.eve == eve && !c.is_program()) {
             self.keep = eve;
             self.timer(TIMER_MINIMIZE, self.cfg.minimize_delay);
         }
@@ -912,9 +918,12 @@ impl App {
                 self.cycle(&names.join("\n"), at, &targets, *step)
             }
             Action::First(names) => {
-                let to = names.iter().find_map(|n| member(n));
+                let to = names.iter().enumerate().find_map(|(i, n)| Some((i, member(n)?)));
                 self.after_quick = None;
-                to
+                if let Some(first) = to {
+                    self.positions.insert(names.join("\n"), first);
+                }
+                to.map(|t| t.1)
             }
             Action::Quick => {
                 let list = self.quick_group();
@@ -923,6 +932,9 @@ impl App {
                 let to = if self.too_fast() { None } else { next_in_group(list.len(), at, 1, |_| true).and_then(|i| targets[i]) };
                 if to.is_some() {
                     self.after_quick = Some(!self.cfg.extra.quick_restarts);
+                    if self.cfg.extra.quick_restarts {
+                        self.positions.clear();
+                    }
                 }
                 to
             }
@@ -936,7 +948,7 @@ impl App {
                 names.dedup();
                 let active = self.clients.iter().find(|c| c.eve == now).map_or("", |c| &c.name);
                 let (at, targets) = (names.iter().position(|n| *n == active), names.iter().map(|n| member(n)).collect::<Vec<_>>());
-                self.cycle("\0logged in", at, &targets, 1)
+                self.cycle(LOGGED_IN, at, &targets, 1)
             }
             Action::Login => {
                 let mut list: Vec<HWND> = self.clients.iter().filter(|c| !c.is_program() && c.name.is_empty() && !(keep && !c.was.is_empty())).map(|c| c.eve).collect();
@@ -945,7 +957,7 @@ impl App {
                     list.reverse();
                 }
                 let targets: Vec<_> = list.iter().map(|h| Some(*h).filter(|h| self.in_groups(*h))).collect();
-                self.cycle("\0login", at(&list), &targets, 1)
+                self.cycle(LOGIN, at(&list), &targets, 1)
             }
             Action::Programs { id, programs, step } => {
                 let open = lock(&PROGRAMS).clone();
@@ -1021,12 +1033,11 @@ impl App {
             unsafe { ReleaseCapture() };
             if d.moved
                 && !d.resizing
+                && !d.all
                 && let (Some(i), Some(range)) = (self.index(d.thumb), self.cfg.snap)
+                && let Some(r) = snap(window_rect(d.thumb), &self.other_rects(i), range)
             {
-                let others: Vec<Rect4> = self.clients.iter().filter(|c| c.thumb != d.thumb).map(|c| window_rect(c.thumb)).collect();
-                if let Some(r) = snap(window_rect(d.thumb), &others, range) {
-                    self.place_thumb(i, r);
-                }
+                self.place_thumb(i, r);
             }
             if d.moved && self.cfg.extra.auto_save {
                 self.save_thumb_positions();
@@ -1068,7 +1079,8 @@ impl App {
                     let snapped = !small && !big && (now.2, now.3) != (normal.2, normal.3);
                     // and a maximized one can have it on another monitor
                     let moved = big && MonitorFromWindow(c.eve, MONITOR_DEFAULTTONEAREST) != MonitorFromRect(&n, MONITOR_DEFAULTTONEAREST);
-                    (if snapped || moved { now } else { normal }, if small { p.flags & WPF_RESTORETOMAXIMIZED != 0 } else { big })
+                    let (x, y) = place::bars(c.eve);
+                    (if snapped || moved { (now.0 - x, now.1 - y, now.2, now.3) } else { normal }, if small { p.flags & WPF_RESTORETOMAXIMIZED != 0 } else { big })
                 }
             };
             self.settings.set_client_pos(&c.name, r, max);
@@ -1172,8 +1184,9 @@ impl App {
         let c = &self.clients[i];
         let x = &self.cfg.extra;
         let name = if c.name.is_empty() && x.keep_label { &c.was } else { &c.name };
-        if x.anonymous {
-            let id = if name.is_empty() { format!("\0{}", c.eve as usize) } else { name.to_lowercase() };
+        if x.anonymous && !name.is_empty() {
+            // the title of another program can change all the time
+            let id = if c.is_program() { &c.program } else { name }.to_lowercase();
             if let Some(a) = self.aliases.get(&id) {
                 return a.clone();
             }
@@ -1260,7 +1273,7 @@ impl App {
     /// Finds a place for a thumbnail that has no saved one.
     fn auto_place(&mut self, i: usize) {
         let x = &self.cfg.extra;
-        if !(if self.clients[i].name.is_empty() { x.place_login } else { x.place_unsaved }) {
+        if self.never_shown(i) || !(if self.clients[i].name.is_empty() { x.place_login } else { x.place_unsaved }) {
             return;
         }
         let taken = self.other_rects(i);
@@ -1272,7 +1285,12 @@ impl App {
         }
     }
     fn other_rects(&self, i: usize) -> Vec<Rect4> {
-        self.clients.iter().enumerate().filter(|(n, _)| *n != i).map(|(_, c)| window_rect(c.thumb)).collect()
+        self.clients.iter().enumerate().filter(|(n, _)| *n != i && !self.never_shown(*n)).map(|(_, c)| window_rect(c.thumb)).collect()
+    }
+    /// The settings say: no thumbnail for this one.
+    fn never_shown(&self, i: usize) -> bool {
+        let c = &self.clients[i];
+        self.cfg.hidden.contains(&c.name) || self.cfg.hidden.contains(c.key())
     }
     /// Thumbnails without a saved place make room for the others.
     fn make_room(&mut self) {
@@ -1332,14 +1350,16 @@ impl App {
         if self.too_fast() {
             return None;
         }
+        // the lists of clients change with every login, so only the window tells the place there
+        let last = self.positions.get(id).and_then(|(i, h)| if [LOGIN, LOGGED_IN].contains(&id) { targets.iter().position(|t| *t == Some(*h)) } else { Some(*i) });
         let at = match self.after_quick.take() {
-            _ if self.cfg.extra.keep_positions => self.positions.get(id).copied(),
-            Some(true) => self.positions.get(id).copied(),
+            _ if self.cfg.extra.keep_positions => last,
+            Some(true) => last,
             Some(false) => None,
             None => at,
         };
         let i = next_in_group(targets.len(), at, step, |i| targets[i].is_some())?;
-        self.positions.insert(id.to_string(), i);
+        self.positions.insert(id.to_string(), (i, targets[i]?));
         targets[i]
     }
     /// Clients of the Quick Group in their order.

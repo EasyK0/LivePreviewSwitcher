@@ -12,6 +12,13 @@ fn screen_of(m: HMONITOR) -> Option<Screen> {
     // SAFETY: i is valid for writing
     (unsafe { GetMonitorInfoW(m, &mut i) } != 0).then_some((i.rcMonitor.left, i.rcMonitor.top, i.rcMonitor.right, i.rcMonitor.bottom))
 }
+/// Width of a taskbar at the left and height of one at the top of the screen of a window.
+pub fn bars(h: HWND) -> (i32, i32) {
+    let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: i is valid for writing
+    unsafe { GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut i) };
+    (i.rcWork.left - i.rcMonitor.left, i.rcWork.top - i.rcMonitor.top)
+}
 /// The screen at a point, or the nearest one.
 pub fn monitor_at(x: i32, y: i32) -> Screen {
     // SAFETY: plain call
