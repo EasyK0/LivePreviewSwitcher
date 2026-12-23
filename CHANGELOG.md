@@ -30,7 +30,7 @@ Fixed:
 - A maximized client that was slow to come back from minimized could end up as a small window, and one at the edge of the screen (Win + arrow) lost its place.
 - Saved client positions were off by the size of a taskbar at the top or left of the screen.
 - Suspending by hotkey and by the tray menu got out of step. Both now use one state, and the tray icon shows it. It stays on after "Reload" and profile changes.
-- A corrupted settings file is kept (`EVE-X-Preview.json.<date>.broken`) when a new one is created.
+- A corrupted settings file is kept (`EVE-X-Preview.json.<date>.broken`) when a new one is created, and so is the last good copy (`.bak`).
 - A save that fails because another program has the file open for a moment is repeated.
 - Characters whose name starts with the word "Eve" (like "Eve Smith") now work in groups, custom colours and "Dont Minimize Clients".
 - A held hotkey no longer types into the client it has just switched to.

@@ -1,5 +1,6 @@
 //! What the settings window shows: pages with their settings, and how a text in the window
 //! belongs to the settings file.
+use crate::alerts::EVENTS;
 use crate::extra::{GESTURES, gesture_bits, program_rows};
 use crate::hotkeys::{Action, Hotkey, OTHER_LAYOUTS, Scope};
 use crate::settings::{Settings, clean_title, color_text, convert_to_hex, on, text};
@@ -47,6 +48,13 @@ const fn fx(path: &'static str, label: &'static str, kind: Kind, help: &'static 
     Field { path, label, help, kind, needs }
 }
 
+/// What the settings window calls a setting, for messages.
+pub fn label(path: &[&str]) -> String {
+    let name = path.join("/");
+    let field = PAGES.iter().find_map(|p| Some((p, p.fields.iter().find(|f| f.path == name)?)));
+    let event = || EVENTS.iter().find(|e| path.contains(&e.0)).map_or(name.clone(), |e| format!("Alert \"{}\"", e.1));
+    field.map_or_else(event, |(page, f)| format!("{}, page {}", f.label, page.name))
+}
 /// What a page has besides simple settings.
 #[derive(Clone, Copy)]
 pub enum More {
@@ -486,7 +494,7 @@ pub static PAGES: &[Page] = &[
     Page {
         group: "Profiles",
         name: "Shared sections",
-        help: "A shared section uses the settings of the profile Default. The own settings are kept and come back when it is no longer shared.",
+        help: "A shared section uses the settings of the profile Default. The own settings are kept and come back when it is no longer shared. Saved positions always belong to one profile.",
         words: "inherit global default",
         fields: &[],
         more: More::Sharing,

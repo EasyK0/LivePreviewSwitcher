@@ -150,7 +150,7 @@ impl Extra {
         let ms = |path: &[&str], min: f64| text(s.get(path)).trim().parse::<f64>().unwrap_or_else(|_| int(s.default_value(path)).unwrap_or(0) as f64).clamp(min, 3_600_000.0);
         let mut color = |path: &[&str]| {
             stored_color(s.get(path)).unwrap_or_else(|| {
-                warnings.push(format!("{}: \"{}\" is not a colour, the default is used. Write #FFFFFF, 0xFFFFFF, FFFFFF or 255, 255, 255.", path[2..].join(", "), text(s.get(path))));
+                warnings.push(format!("{}: \"{}\" is not a color, the default is used. Write #FFFFFF, 0xFFFFFF, FFFFFF or 255, 255, 255.", crate::pages::label(path), text(s.get(path))));
                 parse_color(&text(s.default_value(path))).unwrap_or(0)
             })
         };

@@ -799,8 +799,9 @@ impl Ui {
         put((x, d(14), width, d(34)), Look::Title(title), None, Zone::Fixed);
         let mut p = Page_ { ui: self, items, keys: shortcuts(&self.draft), x, y: area.1 - self.scroll, w: width, zone: Zone::Page, pool: 0 };
         if p.ui.search.is_empty() {
-            if page.parts.iter().any(|part| p.ui.draft.is_shared(part)) {
-                p.note("Settings of this page are shared with the profile Default: a change counts for both.", Look::Warn);
+            let shared: Vec<&str> = PARTS.iter().filter(|part| page.parts.contains(&part.0) && p.ui.draft.is_shared(part.0)).map(|part| part.1).collect();
+            if !shared.is_empty() {
+                p.note(&format!("Shared with the profile Default: {}. A change counts for every profile that shares this.", shared.join(", ")), Look::Warn);
             }
             p.note(if designing { "" } else { page.help }, Look::Muted);
             if !matches!(page.more, More::Fleet(_)) {
