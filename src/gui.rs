@@ -1556,7 +1556,7 @@ fn add(t: &Table, r: Box4) {
             return;
         }
         Table::Programs | Table::AppGroup(_) => {
-            let mut windows: Vec<(String, String)> = program_windows().into_iter().map(|(_, e, t)| (e, t)).filter(|w| w.0 != "exefile.exe").collect();
+            let mut windows: Vec<(String, String)> = program_windows().into_iter().map(|(_, e, t)| (e, t)).filter(|w| w.0 != game_exe()).collect();
             windows.sort();
             windows.dedup();
             for (exe, title) in windows {

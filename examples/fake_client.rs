@@ -1,4 +1,4 @@
-//! A made-up game window for tests. Run it from a copy named exefile.exe:
+//! A made-up game window for tests. Run it from a copy named exefile.exe (testgame.exe in the end-to-end tests):
 //!   exefile.exe <window title> <number> [log file]
 //! The log file gets every key, mouse button and system command that reaches the window.
 #![windows_subsystem = "windows"]

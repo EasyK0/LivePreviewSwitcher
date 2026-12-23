@@ -102,9 +102,13 @@ pub fn front() -> HWND {
         REAL.map(|real| real(fg)).filter(|h| !h.is_null()).unwrap_or(fg)
     }
 }
-/// Does the window belong to the game (exefile.exe)? None = Windows did not tell.
+/// The file name of the game. The end-to-end tests have another one, or Windows would take their windows for a game.
+pub fn game_exe() -> &'static str {
+    if cfg!(debug_assertions) && std::env::var_os("LPS_TEST_LOGS").is_some() { "testgame.exe" } else { "exefile.exe" }
+}
+/// Does the window belong to the game? None = Windows did not tell.
 pub fn is_game(h: HWND) -> Option<bool> {
-    exe_name(h).map(|n| n == "exefile.exe")
+    exe_name(h).map(|n| n == game_exe())
 }
 pub fn process_of(h: HWND) -> u32 {
     let mut id = 0;
