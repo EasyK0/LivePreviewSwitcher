@@ -118,8 +118,8 @@ unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i3
 fn read_logs() {
     use std::time::{Duration, Instant};
     let folder = |own: &str, other: &str, sub: &str| {
-        let beside = || std::path::Path::new(other).parent().map(|p| p.join(sub)).filter(|p| !other.is_empty() && p.is_dir());
-        if own.is_empty() { beside().or_else(|| win::logs_dir(sub)) } else { Some(own.into()) }
+        let beside = || std::path::Path::new(other).ancestors().take(2).map(|p| p.join(sub)).find(|p| !other.is_empty() && p.is_dir());
+        if own.is_empty() { beside().or_else(|| win::logs_dir(sub)) } else { Some(win::entered_dir(own, sub)) }
     };
     let mut cfg = alerts::LogCfg::default();
     let (mut chats, mut fights) = (None, None);

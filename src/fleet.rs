@@ -964,7 +964,10 @@ impl Desk {
 
     /// Token of the boss for an action.
     fn act(&mut self) -> Option<String> {
-        let boss = self.boss?;
+        let Some(boss) = self.boss else {
+            self.fail(self.no_boss());
+            return None;
+        };
         self.token(boss).map_err(|e| self.fail(format!("That did not work: {}", e.text))).ok()
     }
     /// Wings with their squads, in order.
@@ -1226,6 +1229,20 @@ impl Desk {
         let out = |ids: &[u64]| ids.iter().copied().filter(|id| !self.is_inside(*id)).collect::<Vec<_>>();
         Some(out(&self.last_kicked)).filter(|l| !l.is_empty()).unwrap_or_else(|| out(self.hotkey_group()))
     }
+    /// Why nothing can be done with the fleet now.
+    fn no_boss(&self) -> String {
+        let ended = self.expired.first().map(|id| format!("The login of {} has ended. Log this character in again", self.data.name(*id)));
+        let reason = match self.status {
+            Status::NotBoss => "Your logged-in character is not the boss of its fleet. EVE reports a new boss up to a minute late",
+            Status::Offline => "The EVE servers do not answer",
+            _ => "No fleet found. Form a fleet in the game first. EVE reports a new one up to a minute late",
+        };
+        match ended {
+            Some(e) if self.expired.len() == self.data.logins.len() => e,
+            Some(e) if self.status != Status::Offline => format!("{reason}. {e}"),
+            _ => reason.into(),
+        }
+    }
     /// The shortcuts work with a fresh list, also when it is read only rarely.
     pub fn command(&mut self, command: Command) {
         if self.boss.is_none() {
@@ -1237,17 +1254,7 @@ impl Desk {
             }
         }
         if self.boss.is_none() {
-            let ended = self.expired.first().map(|id| format!("The login of {} has ended. Log this character in again", self.data.name(*id)));
-            let reason = match self.status {
-                Status::NotBoss => "Your logged-in character is not the boss of its fleet. EVE reports a new boss up to a minute late",
-                Status::Offline => "The EVE servers do not answer",
-                _ => "No fleet found. Form a fleet in the game first. EVE reports a new one up to a minute late",
-            };
-            return self.fail(match ended {
-                Some(e) if self.expired.len() == self.data.logins.len() => e,
-                Some(e) if self.status != Status::Offline => format!("{reason}. {e}"),
-                _ => reason.into(),
-            });
+            return self.fail(self.no_boss());
         }
         match command {
             Command::KickGroup if self.hotkey_group().is_empty() => self.fail("Choose the group for the shortcuts first, on the page Groups".into()),
@@ -2388,6 +2395,10 @@ mod tests {
     #[test]
     fn saves_the_seats_of_this_moment() {
         let mut t = Test::new("moment");
+        t.d.boss = None; // lost a moment ago
+        t.d.save_layout("Gone");
+        assert!(t.fails() == 1 && !t.d.data.layouts.contains_key("Gone"));
+        t.d.boss = Some(1000);
         t.game().rows[1]["squad_id"] = 101.into(); // moved in the game, into a squad made just now
         t.later(10);
         t.d.save_layout("Now");

@@ -524,6 +524,10 @@ impl App {
                 s.arrived = true;
                 diag::log(&format!("switch {:.1} ms", s.started.elapsed().as_secs_f64() * 1000.0));
             }
+            // the client of a switch counts as used at once; here the switch did not come and the old client is used on
+            if self.switch.is_none() && self.history.first() != Some(&fg) {
+                self.used(fg);
+            }
             let back = self.unfocused.take().is_some();
             self.away = false;
             let changed = fg != self.active;
@@ -678,6 +682,8 @@ impl App {
             return;
         }
         let x = &self.cfg.extra;
+        // the same character again, whose thumbnail stayed where it was
+        let stays = x.keep_place && c.was == name;
         if !name.is_empty() {
             if !c.was.is_empty() && c.was != name {
                 // another character, not the one that was chosen
@@ -693,7 +699,7 @@ impl App {
         if let Some(r) = rect {
             self.settle(i, r);
         }
-        if rect.is_none() != name.is_empty() || rect.is_none() && hidden {
+        if (rect.is_none() != name.is_empty() || rect.is_none() && hidden) && !stays {
             self.auto_place(i);
         } else if rect.is_some() {
             self.make_room();
@@ -927,7 +933,8 @@ impl App {
         }
     }
     pub fn minimize(&mut self, eve: HWND) {
-        if self.clients.iter().any(|c| c.eve == eve && self.unused(c)) {
+        if let Some(i) = self.clients.iter().position(|c| c.eve == eve && self.unused(c)) {
+            self.clients[i].restoring = None;
             // SAFETY: asynchronous call on the client
             unsafe { ShowWindowAsync(eve, SW_FORCEMINIMIZE) };
         }

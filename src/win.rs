@@ -143,6 +143,11 @@ pub fn program_windows() -> Vec<(HWND, String, String)> {
     unsafe { EnumWindows(Some(add), &mut list as *mut _ as LPARAM) };
     list.into_iter().filter_map(|h| Some((h, exe_name(h)?, window_text(h)))).collect()
 }
+/// The folder somebody entered, or `sub` in it when that is there: `EVE\logs` counts too.
+pub fn entered_dir(folder: &str, sub: &str) -> std::path::PathBuf {
+    let (own, inside) = (std::path::PathBuf::from(folder), std::path::Path::new(folder).join(sub));
+    if inside.is_dir() { inside } else { own }
+}
 /// `sub` in the EVE logs folder, in Documents or, when that was moved, in the user folder.
 pub fn logs_dir(sub: &str) -> Option<std::path::PathBuf> {
     use std::path::PathBuf;

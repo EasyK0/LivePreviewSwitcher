@@ -196,9 +196,10 @@ def busy(h, ms): u.PostMessageW(h, 0x8001, ms, 0); time.sleep(0.05)
 
 def t_loading_and_minimized(w):
     """Commands wait in a client that is loading. The one chosen last stays open, and nothing takes the focus back."""
-    w.start(base(MinimizeInactiveClients=1)); a, b, c = (w.clients[n] for n in NAMES[:3]); w.focus(a); busy(a, 2500); press(w, 'f14'); time.sleep(0.5); press(w, 'f13'); time.sleep(3)
+    s = base(MinimizeInactiveClients=1); s['_Profiles']['T']['Thumbnails Behavior'] = dict(ThumbnailPollingInterval=1000); w.start(s); a, b, c = (w.clients[n] for n in NAMES[:3]); w.focus(a); busy(a, 2500); press(w, 'f14'); time.sleep(0.5); press(w, 'f13'); time.sleep(3)
     assert not u.IsIconic(a) and fg() == a, (bool(u.IsIconic(a)), title(fg() or 0)); until(lambda: u.IsIconic(b), 'the other one is minimized')
     busy(b, 2500); press(w, 'f14'); time.sleep(0.6); press(w, 'f15'); time.sleep(3.2); assert fg() == c, title(fg() or 0)
+    until(lambda: u.IsIconic(b), 'minimized again'); press(w, 'f14'); w.active(NAMES[1]); until(lambda: not u.IsIconic(b), 'opens again at once')
 
 def t_loading_only_in_game(w):
     """Shortcuts that work only in the game do so also on the way to a client that is loading."""
@@ -207,6 +208,12 @@ def t_loading_only_in_game(w):
 
 def t_close_all_while_loading(w):
     s = new(Hotkeys_Settings=dict(Close_All_EVE_Win_Hotkey='F18'), Client_Settings=dict(dontCloseActiveClient=1)); w.start(s); a, b = (w.clients[n] for n in NAMES[:2]); w.focus(a); busy(b, 2000); press(w, 'f14'); time.sleep(0.5); press(w, 'f18'); time.sleep(3); assert u.IsWindow(b) and not u.IsWindow(a), (u.IsWindow(a), u.IsWindow(b))
+
+def t_switch_that_did_not_come(w):
+    """The client is loading, so the player goes on in the old one: that is the active client, which is not closed."""
+    s = new(Hotkeys_Settings=dict(Close_All_EVE_Win_Hotkey='F18'), Client_Settings=dict(dontCloseActiveClient=1)); w.start(s); a, b = (w.clients[n] for n in NAMES[:2]); w.focus(a); busy(b, 3000); press(w, 'f14'); time.sleep(0.3)
+    x, y, m, n = rect(a); u.SetWindowPos(a, 0, 0, 0, 0, 0, 0x4013); move(x + m // 2, y + n // 2); mouse(2); mouse(4); time.sleep(0.2); assert fg() == a, title(fg() or 0); time.sleep(3.5); assert fg() == a, title(fg() or 0)
+    press(w, 'f18'); time.sleep(1); assert u.IsWindow(a) and not u.IsWindow(b), 'the active client stays open'
 
 def t_snapped_client(w):
     """A client at the edge of the screen (Win + arrow) that is minimized keeps its place."""
@@ -378,6 +385,11 @@ def t_logout(w):
     w.start(new(Thumbnails_Behavior=dict(PreserveCharNameOnLogout=1), Hotkeys_Settings=dict(PreserveHotkeysOnLogout=1))); h = w.clients[NAMES[1]]; r = rect(w.thumbs()[NAMES[1]]); w.focus(w.clients[NAMES[0]]); rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); assert rect(w.thumbs()['']) == r, 'the place stays'
     w.tap('f14'); until(lambda: fg() == h, 'the shortcut still finds it'); rename(h, 'EVE - ' + NAMES[1])
 
+def t_same_character_again(w):
+    """A thumbnail moved by hand but not saved stays there when the character logs out and in again."""
+    s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1)); s['_Profiles']['T']['Thumbnail Positions'] = {}; w.start(s); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 60, c[1] + 330)); h, r = w.clients[NAMES[1]], rect(w.thumbs()[NAMES[1]])
+    rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); rename(h, 'EVE - ' + NAMES[1]); until(lambda: NAMES[1] in w.thumbs(), 'logged in'); time.sleep(0.2); assert rect(w.thumbs()[NAMES[1]]) == r, (rect(w.thumbs()[NAMES[1]]), r)
+
 def t_close_protection(w):
     a = w.client('EVE'); w.clients.pop('EVE'); w.start(new(Client_Settings=dict(DontCloseClients=[NAMES[2]], DontCloseOnLoginScreen=1, dontCloseActiveClient=1)), wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5); w.focus(w.clients[NAMES[0]])
     w.menu('Close all EVE Clients'); until(lambda: not u.IsWindow(w.clients[NAMES[1]]) and not u.IsWindow(w.clients[NAMES[3]]), 'closed'); time.sleep(0.2); assert all(map(u.IsWindow, (a, w.clients[NAMES[0]], w.clients[NAMES[2]])))
@@ -423,6 +435,12 @@ def t_late_log_folder(w):
     os.rmdir(os.path.join(w.logs, 'Chatlogs')); w.start(new()); w.focus(w.clients[NAMES[0]]); time.sleep(0.5); os.mkdir(os.path.join(w.logs, 'Chatlogs')); l = Log(w, NAMES[1])
     with open(l.chat, 'a', encoding='utf-16-le', newline='') as f: f.write(f'\ufeff[ {l.now()} ] EVE System > Channel changed to Local : Kino\r\n')
     until(lambda: white(w, NAMES[1], 2) > 5, 'system name', 7)
+
+def t_log_folder(w):
+    """The folder above the logs works too, and one that is not there is told on the page."""
+    other = os.path.join(w.dir, 'other', 'logs'); shutil.copytree(w.logs, other); w.logs = other; path = 'Edit(Path(["p", "Game Logs Monitoring", "gameLogsDirectory"])'
+    log = Log(w, NAMES[1]); w.start(new(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), monitoringInterval=100))); s = Gui(w); s.page('Log sources'); s.type(path, other + 'x'); assert s.has('This folder is not there')
+    s.type(path, other); assert not s.has('This folder is not there'); s.apply(); w.focus(w.clients[NAMES[0]]); time.sleep(0.8); log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[1]) == '2196F3', 'alert border')
 
 def t_alerts(w):
     wav = os.path.join(w.dir, 'a.wav')
