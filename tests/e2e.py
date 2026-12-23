@@ -230,8 +230,8 @@ def t_combination(w):
     assert w.keys(w.clients[NAMES[2]])[n:] == ['down 31', 'up 31', 'down 32', 'up 32'], 'without the first key the second is a normal key'
 
 def t_alt_hotkey_no_menu(w):
-    s = base(); s['_Profiles']['T']['Hotkeys'] = [{NAMES[1]: '!F15'}, {NAMES[0]: '!F16'}]; w.start(s); w.focus(w.clients[NAMES[0]])
-    for k, n in (('f15', 1), ('f15', 1), ('f16', 0)):
+    s = base(); s['_Profiles']['T']['Hotkeys'] = [{NAMES[1]: '!F15'}, {NAMES[0]: '*F16'}]; w.start(s); w.focus(w.clients[NAMES[0]])
+    for k, n in (('f15', 1), ('f15', 1), ('f16', 0), ('f16', 0)):
         w.tap('alt', k); w.active(NAMES[n]); time.sleep(0.1)
         assert 'command F100' not in open(h_log[w.clients[NAMES[n]]]).read(), 'the Alt menu opened'
 

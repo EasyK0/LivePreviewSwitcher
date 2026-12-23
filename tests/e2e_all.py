@@ -370,6 +370,23 @@ def t_switches_by_hotkey(w):
     w.tap('f19'); until(lambda: u.GetWindowLongW(T(), -20) & 0x20, 'click-through'); w.tap('f19'); until(lambda: not u.GetWindowLongW(T(), -20) & 0x20, 'normal')
     w.tap('f17'); time.sleep(0.1); w.tap('f14'); w.tap('f18'); stays(lambda: fg() == w.clients[NAMES[0]] and visible(T()), 'all suspended'); w.tap('f17'); time.sleep(0.1); w.tap('f14'); w.active(NAMES[1])
 
+def t_smooth_wheel(w):
+    """A smooth wheel or a touchpad sends a notch in small parts: one switch for each notch, and the game gets nothing of it."""
+    s = base(); s['_Profiles']['T']['Hotkey Groups']['Main'].update(Characters=NAMES, ForwardsHotkey='^WheelDown', BackwardsHotkey='^WheelUp'); w.start(s); w.focus(w.clients[NAMES[0]]); key('lctrl', True)
+    try:
+        for parts, n in (((-120,), 1), ((-15,) * 8, 2), ((-15,) * 8, 3), ((60, 60), 2), ((120,), 1)):
+            for p in parts: u.mouse_event(0x800, 0, 0, C.c_uint32(p), 0); time.sleep(0.01)
+            w.active(NAMES[n]); time.sleep(0.35); assert fg() == w.clients[NAMES[n]], f'{parts} is one notch'
+    finally: key('lctrl', False)
+
+def t_click_through_thumbnail_and_border(w):
+    """With click-through every part of a thumbnail lets the click through to the game behind it."""
+    s = new(Thumbnails_Behavior=dict(ClickThroughActive=1), Hotkeys_Settings=dict(ClickThroughHotkey='F19')); p = s['_Profiles']['T']; p['Thumbnail Settings'].update(ShowClientHighlightBorder=1, ClientHighligtBorderthickness=30); a = w.clients[NAMES[0]]; x, y, *_ = rect(a)
+    p['Thumbnail Positions'][NAMES[0]].update(x=x + 100, y=y + 100); w.start(s); w.focus(a); time.sleep(0.3); x, y, width, height = rect(w.thumbs()[NAMES[0]]); clicks = lambda: open(e2e.h_log[a]).read().count('mouse')
+    for at in ((x + width // 2, y + height // 2), (x + 10, y + height // 2), (x + width // 2, y + height - 10)): n = clicks(); move(*at); mouse(2); mouse(4); until(lambda: clicks() == n + 1, f'click at {at[0] - x}, {at[1] - y} in the game', 1)
+    w.tap('f19'); w.focus(w.clients[NAMES[1]]); time.sleep(0.3); n = clicks(); move(x + 10, y + height // 2); mouse(2); mouse(4); w.active(NAMES[0]); assert clicks() == n, 'the frame belongs to the thumbnail again'
+    w.tap('f19'); time.sleep(0.3); n = clicks(); mouse(2); mouse(4); until(lambda: clicks() == n + 1, 'click through the frame again', 1)
+
 def t_mouse_actions(w):
     w.start(new(Thumbnails_Interactions=dict(ActivateThumbnail=gesture(lmb=1, ctrl=1), HideThumbnail=gesture(lmb=1), MinimizeClient=gesture(), CloseClient=gesture(lmb=1, ctrl=1, shift=1)))); w.focus(w.clients[NAMES[0]]); move(*w.center(NAMES[1])); key('lctrl', True); mouse(2); mouse(4); key('lctrl', False); w.active(NAMES[1])
     t = w.thumbs()[NAMES[2]]; w.click(NAMES[2]); until(lambda: not visible(t), 'hidden'); assert fg() == w.clients[NAMES[1]]; w.menu('Hide Thumbnails'); w.menu('Hide Thumbnails'); until(lambda: visible(t), 'back')
