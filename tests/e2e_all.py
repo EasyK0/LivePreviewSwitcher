@@ -503,6 +503,12 @@ def t_fleet_no_answer(w):
     s, game = fleet(w, saved={}); game.broken = 503; until(lambda: s.has('do not answer'), 'message', 9); assert {*PILOTS[:3], *PILOTS[4:10]} <= set(names_of(s)), 'the list stays'; s.click('Fleet(Kick(1004))'); until(lambda: s.has('Warn("That did not work') or s.has('Elin Marsh could not') or s.has('not kicked'), lambda: str([i[5] for i in s.items() if 'Warn' in i[5]]), 3)
     game.broken = 0; game.rows.pop(1005); s.click('Fleet(Refresh)'); until(lambda: 'Finn Tarrow' not in names_of(s), 'up to date again', 5)
 
+def t_fleet_marks_and_messages(w):
+    """Each list keeps its own marks. What went wrong is told, also while a setting waits for Apply."""
+    s, game = fleet(w, saved=dict(groups={'Out': [1005]})); s.click('Fleet(Mark(1004))'); s.click('Fleet(Mark(1003))'); s.click('Fleet(KickMarked)'); until(lambda: 1004 not in game.rows and 'Elin Marsh' not in names_of(s), 'kicked', 5); assert s.has('"Invite 1"')
+    s.click('Fleet(InviteMarked)'); until(lambda: 1003 in game.invites, 'invited', 5); assert not s.has('"Invite 1"')
+    s.page('Characters and shortcuts'); s.pick('Choose(Path(["g", "Fleet", "BossPosition"])', 'Stays where it is'); assert s.find('Apply'); s.page('Groups'); game.broken = 503; s.click('Fleet(KickGroup("Out"))'); until(lambda: any('Warn("' in i[5] and 'Finn Tarrow' in i[5] for i in s.items()), 'the problem is told', 5); game.broken = 0; s.click('Discard')
+
 def t_fleet_exit_while_waiting(w):
     """What was saved last is on the disk, also when the servers let the program wait."""
     s, game = fleet(w, saved={}); s.page('Layouts'); s.click('Fleet(Design(""))'); s.type('Edit(Fleet(Design)', 'Late'); drag_to(s, f'Fleet(Carry(Pilot({pid(PILOTS[4])}, true)', 'Fleet(Spot(Squad(0, 0)))'); n = len(game.calls); game.broken = 'slow'; until(lambda: len(game.calls) > n, 'request that hangs', 9)

@@ -5,11 +5,11 @@ use crate::net::{self, Reply};
 use crate::settings::replace_file;
 use crate::shared::{APP_FLEET, CLIENTS, lock, post};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::{Relaxed, SeqCst}};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
@@ -550,7 +550,7 @@ impl Desk {
         self.log.insert(0, Entry { time: self.now(), text, bad });
         self.log.truncate(LOG_SIZE);
     }
-    fn say(&mut self, text: String) {
+    pub fn say(&mut self, text: String) {
         self.note(text, false);
     }
     fn fail(&mut self, text: String) {
@@ -1293,11 +1293,11 @@ impl Desk {
         let Some(token) = self.act() else { return };
         let wings = match self.wings(&token) {
             Ok(w) => w,
-            Err(e) => return self.fail(format!("The layout could not be saved: {}", e.text)),
+            Err(e) => return self.fail(format!("The layout {name} could not be saved: {}", e.text)),
         };
         let known = |m: &Member| (m.wing <= 0 || wings.iter().any(|w| w.0 == m.wing)) && (m.squad <= 0 || wings.iter().any(|w| w.1.contains(&m.squad)));
         if !self.members.iter().all(known) {
-            return self.fail("The layout could not be saved: the EVE servers do not know the newest squads yet. Try again in some seconds".into());
+            return self.fail(format!("The layout {name} could not be saved: the EVE servers do not know the newest squads yet. Try again in some seconds"));
         }
         let seats = self.members.iter().map(|m| Seat {
             id: m.id,
@@ -1485,8 +1485,9 @@ static JOBS: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
 static STATE: LazyLock<Mutex<Arc<State>>> = LazyLock::new(Default::default);
 /// Jobs with requests that are not finished.
 static BUSY: AtomicUsize = AtomicUsize::new(0);
-/// Changes of the window that are not in `STATE` yet.
-static CHANGES: AtomicUsize = AtomicUsize::new(0);
+type Change = Arc<dyn Fn(&mut Data) + Send + Sync>;
+/// Changes of the lists that the thread has not made yet, because it is busy. The window shows them at once.
+static CHANGES: Mutex<VecDeque<Change>> = Mutex::new(VecDeque::new());
 /// The program is about to end: only save what is waiting.
 static ENDING: AtomicBool = AtomicBool::new(false);
 /// The window shows the fleet, so it has to be up to date.
@@ -1551,31 +1552,38 @@ fn show(desk: &Desk) {
     }
 }
 pub fn state() -> Arc<State> {
-    lock(&STATE).clone()
+    let waiting = lock(&CHANGES);
+    let mut state = lock(&STATE).clone();
+    if !waiting.is_empty() {
+        let data = &mut Arc::make_mut(&mut state).data;
+        waiting.iter().for_each(|f| f(data));
+    }
+    state
+}
+/// Changes the saved lists.
+pub fn change(f: impl Fn(&mut Data) + Send + Sync + 'static) {
+    let f: Change = Arc::new(f);
+    lock(&CHANGES).push_back(Arc::clone(&f));
+    run(false, move |d| {
+        d.change(&*f);
+        let mut waiting = lock(&CHANGES);
+        show(d);
+        waiting.pop_front();
+    });
 }
 /// Runs something on the thread of the fleet. `slow` = it needs the internet, the window shows that it is working.
 pub fn run(slow: bool, job: impl FnOnce(&mut Desk) + Send + 'static) {
     let Some(jobs) = JOBS.get() else { return };
-    let waiting = if slow { &BUSY } else { &CHANGES };
-    waiting.fetch_add(1, SeqCst);
+    BUSY.fetch_add(slow as usize, Relaxed);
     let job = move |d: &mut Desk| {
         job(d);
         show(d);
-        waiting.fetch_sub(1, SeqCst);
+        BUSY.fetch_sub(slow as usize, Relaxed);
         post(APP_FLEET, 0, 0);
     };
     if jobs.send(Box::new(job)).is_err() {
-        waiting.store(0, SeqCst);
+        BUSY.store(0, Relaxed);
     }
-}
-/// The state for the window. Its own changes, which it shows at once, stay until they are in the state.
-pub fn state_after(shown: &State) -> Arc<State> {
-    let waits = CHANGES.load(SeqCst) > 0;
-    let mut state = state();
-    if waits {
-        Arc::make_mut(&mut state).data.clone_from(&shown.data);
-    }
-    state
 }
 pub fn busy() -> bool {
     BUSY.load(Relaxed) > 0
@@ -2378,12 +2386,11 @@ mod tests {
     }
     #[test]
     fn changes_of_the_window_stay() {
-        let mut shown = State::default();
-        shown.data.groups.insert("New".into(), vec![1]);
-        CHANGES.store(1, SeqCst);
-        assert_eq!(state_after(&shown).data, shown.data);
-        CHANGES.store(0, SeqCst);
-        assert!(state_after(&shown).data.groups.is_empty());
+        change(|d| d.set_group("New", vec![1]));
+        change(|d| d.rename_group("New", "Newer"));
+        assert_eq!(state().data.groups.keys().collect::<Vec<_>>(), ["Newer"]);
+        lock(&CHANGES).clear();
+        assert!(state().data.groups.is_empty());
     }
     #[test]
     fn groups_and_folders() {

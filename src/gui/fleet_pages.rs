@@ -1016,9 +1016,9 @@ pub fn load_name(u: &Ui, load: &Load) -> String {
 }
 
 /// Changes the saved lists. The window shows it at once, because the thread of the fleet can be busy.
-fn change(f: impl Fn(&mut Data) + Send + 'static) {
-    ui(|u| f(&mut Arc::make_mut(&mut u.fleet.state).data));
-    fleet::run(false, move |d| d.change(f));
+fn change(f: impl Fn(&mut Data) + Send + Sync + 'static) {
+    fleet::change(f);
+    ui(|u| u.fleet.update(fleet::state()));
 }
 pub fn run_fleet(act: Do, r: Box4) {
     let Some(state) = ui(|u| u.fleet.state.clone()) else { return };
@@ -1042,7 +1042,8 @@ pub fn run_fleet(act: Do, r: Box4) {
             let kick = act == Do::KickMarked;
             let ids = ui(|u| {
                 let ids = u.fleet.marked(kick);
-                u.fleet.marked.clear();
+                // the marks of kicked pilots go when they have left
+                u.fleet.marked.retain(|id| kick || !ids.contains(id));
                 ids
             }).unwrap_or_default();
             fleet::run(true, move |d| if kick { d.kick(&ids) } else { d.invite(&ids) });
@@ -1163,11 +1164,10 @@ fn save_design(state: &State) {
     if d.name != d.old && state.data.layouts.contains_key(&d.name) && !sure(&format!("{} exists already. Replace it?", d.name)) {
         return;
     }
-    ui(|u| {
-        u.fleet.design = None;
-        Arc::make_mut(&mut u.fleet.state).data.set_layout(&d.old, &d.name, d.layout());
-    });
-    fleet::run(false, move |f| f.set_layout(&d.old, &d.name, d.layout()));
+    ui(|u| u.fleet.design = None);
+    let name = d.name.clone();
+    change(move |f| f.set_layout(&d.old, &d.name, d.layout()));
+    fleet::run(false, move |f| f.say(format!("Layout {name} saved")));
 }
 /// Logins, groups, layouts and the settings of PochvenFleetMaker.
 fn take_over() {
