@@ -699,7 +699,7 @@ impl App {
             self.settle(i, r);
         }
         // the thumbnail of the same character stays where it was, unless another one stands there now
-        let stays = again && !self.other_rects(i).iter().any(|o| place::overlap(&window_rect(self.clients[i].thumb), o));
+        let stays = again && !place::covered(window_rect(self.clients[i].thumb), &self.other_rects(i));
         if (rect.is_none() != name.is_empty() || rect.is_none() && hidden) && !stays {
             self.auto_place(i);
         } else if rect.is_some() {
@@ -1344,9 +1344,13 @@ impl App {
         if self.never_shown(i) || !(if self.clients[i].name.is_empty() { x.place_login } else { x.place_unsaved }) {
             return;
         }
-        let taken = self.other_rects(i);
+        let running = self.other_rects(i);
         let grid = self.grid(self.cfg.start.2, self.cfg.start.3);
-        let mut spot = if x.place_free { grid.free_anywhere(&taken, &place::monitors()) } else { None };
+        let find = |taken: &[Rect4]| grid.free_anywhere(taken, &place::monitors()).filter(|_| x.place_free);
+        // a character does not get the place of one that is not running, unless there is no other
+        let own = &self.clients[i].name;
+        let offline = self.settings.keys(&["p", "Thumbnail Positions"]).into_iter().filter(|n| !own.is_empty() && n != own).filter_map(|n| self.settings.thumb_pos(&n));
+        let mut spot = find(&offline.chain(running.iter().copied()).collect::<Vec<_>>()).or_else(|| find(&running));
         // one that has a place stays there when no other one is free
         if !x.place_free || spot.is_none() && window_rect(self.clients[i].thumb) == self.cfg.start {
             spot = grid.next(self.next_spot).or_else(|| grid.next(None));
@@ -1381,7 +1385,7 @@ impl App {
         let c = &self.clients[i];
         self.settings.thumb_pos(&c.name).or_else(|| self.settings.thumb_pos(c.key())).is_none()
     }
-    /// Thumbnails without a saved place make room for the others.
+    /// Thumbnails without a saved place make room for those that have one.
     fn make_room(&mut self) {
         let (named, login) = (self.cfg.extra.place_unsaved, self.cfg.extra.place_login);
         if !self.cfg.extra.place_free {
@@ -1390,7 +1394,8 @@ impl App {
         for i in 0..self.clients.len() {
             let c = &self.clients[i];
             let r = window_rect(c.thumb);
-            if (if c.name.is_empty() { login } else { named }) && self.no_saved_place(i) && self.other_rects(i).iter().any(|o| place::overlap(&r, o)) {
+            let in_the_way = |n: usize| !self.never_shown(n) && !self.no_saved_place(n) && place::overlap(&r, &window_rect(self.clients[n].thumb));
+            if (if c.name.is_empty() { login } else { named }) && self.no_saved_place(i) && (0..self.clients.len()).any(in_the_way) {
                 self.auto_place(i);
             }
         }
@@ -1404,8 +1409,7 @@ impl App {
             if let Some((x, y)) = place::recover(r, &screens) {
                 // not behind another one, which can have come from the same place outside
                 let taken = self.other_rects(i);
-                let covered = taken.iter().any(|o| place::overlap(&(x + r.2 / 2, y + r.3 / 2, 1, 1), o));
-                let (x, y) = if covered { self.grid(r.2, r.3).free_anywhere(&taken, &place::monitors()) } else { None }.unwrap_or((x, y));
+                let (x, y) = if place::covered((x, y, r.2, r.3), &taken) { self.grid(r.2, r.3).free_anywhere(&taken, &place::monitors()) } else { None }.unwrap_or((x, y));
                 let to = (x, y, r.2, r.3);
                 self.place_thumb(i, to);
                 let key = self.clients[i].key().to_string();

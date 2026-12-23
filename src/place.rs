@@ -91,6 +91,10 @@ impl Grid {
     }
 }
 
+/// Is the middle of this place under another thumbnail?
+pub fn covered(r: Rect4, taken: &[Rect4]) -> bool {
+    taken.iter().any(|o| overlap(&(r.0 + r.2 / 2, r.1 + r.3 / 2, 1, 1), o))
+}
 /// New position for a thumbnail that is not completely on the screens.
 pub fn recover(r: Rect4, screens: &[Screen]) -> Option<(i32, i32)> {
     // what is left of the thumbnail after cutting away every screen
