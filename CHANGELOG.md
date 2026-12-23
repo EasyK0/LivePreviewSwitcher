@@ -40,6 +40,7 @@ Fixed:
 
 Changed:
 
+- When a character and a group have the same hotkey, it belongs to the character. Before it was the group.
 - Snapping picks the nearest corner, and a right click without moving no longer moves the thumbnail.
 - An invalid hotkey or colour gives one clear message, and the rest keeps working.
 - The border of the active client goes away one second after another program comes to the front; the time is a setting.

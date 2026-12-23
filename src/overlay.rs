@@ -48,14 +48,21 @@ unsafe fn font(dc: HDC, name: &str, pt: i32, weight: i32) -> HFONT {
 /// The font itself, or the system's dialog font when it is not installed.
 unsafe fn installed(dc: HDC, name: &str) -> String {
     unsafe {
-        let f = font(dc, name, 10, 400);
-        let old = SelectObject(dc, f);
-        let mut buf = [0u16; 64];
-        let n = GetTextFaceW(dc, buf.len() as i32, buf.as_mut_ptr());
-        SelectObject(dc, old);
-        DeleteObject(f);
-        let face = String::from_utf16_lossy(&buf[..(n - 1).max(0) as usize]);
-        if face.eq_ignore_ascii_case(name) { name } else { "MS Shell Dlg" }.to_string()
+        unsafe extern "system" fn found(_: *const LOGFONTW, _: *const TEXTMETRICW, _: u32, any: LPARAM) -> i32 {
+            // SAFETY: the pointer passed below
+            unsafe { *(any as *mut bool) = true };
+            0
+        }
+        let mut f: LOGFONTW = std::mem::zeroed();
+        f.lfCharSet = DEFAULT_CHARSET;
+        // a name takes at most 31 characters
+        for (to, c) in f.lfFaceName[..31].iter_mut().zip(name.encode_utf16()) {
+            *to = c;
+        }
+        let mut any = false;
+        // Windows knows a font by its English and by its local name
+        EnumFontFamiliesExW(dc, &f, Some(found), &mut any as *mut _ as LPARAM, 0);
+        if any && !name.is_empty() { name } else { "MS Shell Dlg" }.to_string()
     }
 }
 unsafe fn measure(dc: HDC, text: &[u16], name: &str, pt: i32) -> SIZE {
@@ -244,6 +251,18 @@ fn short(dps: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn missing_font() {
+        use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteDC};
+        for (name, used) in [("Arial", "Arial"), ("segoe ui", "segoe ui"), ("No Such Font", "MS Shell Dlg"), ("", "MS Shell Dlg")] {
+            // SAFETY: a memory DC of our own
+            unsafe {
+                let dc = CreateCompatibleDC(std::ptr::null_mut());
+                assert_eq!(super::installed(dc, name), used);
+                DeleteDC(dc);
+            }
+        }
+    }
     #[test]
     fn short_dps() {
         assert_eq!(super::short("DPS: In: 1234 | Out: 5"), "In: 1.2k Out: 5");

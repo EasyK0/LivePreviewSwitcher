@@ -97,7 +97,8 @@ fn show_warnings() {
         return;
     }
     while let Some(w) = app::with(|a| std::mem::take(&mut a.warnings)).filter(|w| !w.is_empty()) {
-        win::message(null_mut(), &w.join("\n\n"), MB_ICONWARNING);
+        // it does not get the focus while somebody plays, so it has to be in front of the game to be seen
+        win::message(null_mut(), &w.join("\n\n"), MB_ICONWARNING | MB_TOPMOST);
     }
     OPEN.set(false);
 }
