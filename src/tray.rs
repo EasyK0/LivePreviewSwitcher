@@ -152,7 +152,7 @@ pub fn menu() {
     let chosen = unsafe {
         let sub = CreatePopupMenu();
         for (i, p) in profiles.iter().enumerate() {
-            AppendMenuW(sub, if *p == current { MF_CHECKED } else { 0 }, PROFILE + i, wide(&p.replace('&', "&&")).as_ptr());
+            AppendMenuW(sub, if *p == current { MF_CHECKED } else { 0 }, PROFILE + i, wide(&crate::pages::shown(p).replace('&', "&&")).as_ptr());
         }
         let m = CreatePopupMenu();
         let add = |id: usize, text: &str, checked: bool| {

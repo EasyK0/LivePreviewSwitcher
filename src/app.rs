@@ -248,7 +248,9 @@ impl App {
         self.hiding = false;
         self.switch = None;
         self.reload_cfg();
-        self.positions.clear();
+        if !stay {
+            self.positions.clear();
+        }
         self.started = Instant::now();
         self.programs.1 = None;
         self.timer(TIMER_TICK, self.cfg.extra.poll.max(50));

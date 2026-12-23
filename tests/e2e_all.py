@@ -289,6 +289,12 @@ def t_profiles(w):
     s.pick('PickProfile', 'T'); s.page('Profile management'); s.type('Edit(Path(["p", "ActivationHotkey"])', 'F22'); s.apply(); w.focus(w.clients[NAMES[0]]); w.tap('f21'); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'Mining', 'by shortcut'); assert s.has('List("Mining")')
     w.focus(w.clients[NAMES[0]]); w.tap('f22'); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'T', 'by shortcut'); w.focus(s.h); s.pick('PickProfile', 'Mining'); s.click('DeleteProfile'); assert s.has('List("Default")'); s.apply(); until(lambda: 'Mining' not in w.saved()['_Profiles'], 'deleted')
 
+def t_without_a_name(w):
+    """Older versions could make a profile and a group without a name: they can be chosen and get one."""
+    s = new(); s['_Profiles'][''] = json.loads(json.dumps(s['_Profiles']['T'])); s['_Profiles']['']['Hotkey Groups'][''] = dict(s['_Profiles']['T']['Hotkey Groups']['Main']); w.start(s); s = Gui(w)
+    s.pick('PickProfile', '(no name)'); assert s.has('List("(no name)")'); s.page('Character groups'); s.pick('PickGroup(false)', 'Main'); s.pick('PickGroup(false)', '(no name)'); assert s.has('List("(no name)")')
+    s.page('Profile management'); s.type('Edit(Profile', 'Named'); s.apply(); until(lambda: 'Named' in w.saved()['_Profiles'] and '' not in w.saved()['_Profiles'], 'renamed'); assert '' in w.saved()['_Profiles']['Named']['Hotkey Groups']
+
 def t_profile_behind_a_dialog(w):
     """The profile changes by shortcut while a color is being chosen: the color is not for the other profile."""
     s = new(); s['_Profiles']['Other'] = json.loads(json.dumps(s['_Profiles']['T'])); s['_Profiles']['Other']['ActivationHotkey'] = 'F21'; w.start(s); s = Gui(w); pick = 'Pick(Path(["p", "Thumbnail Settings", "ClientHighligtColor"])'
@@ -385,7 +391,7 @@ def t_automatic_placement(w):
 
 def t_remembered_places(w):
     s = new(Hotkeys_Settings=dict(KeepGroupsPositions=1, QuickGroupHotkey='F17', Login_Screen_Cycle_Hotkey='F19')); s['_Profiles']['T']['Hotkey Groups']['Main'].update(Characters=NAMES, FirstCharHotkey='F22'); w.start(s); w.focus(w.clients[NAMES[3]]); go = lambda key_, n: (w.tap(*key_.split()), w.active(NAMES[n]), time.sleep(0.3))
-    go('ctrl f13', 0); go('ctrl f13', 1); go('f16', 3); go('ctrl f13', 2); go('f22', 0); go('ctrl f13', 1); shift_click(w, NAMES[3], True); go('f17', 3); go('ctrl f13', 0)
+    go('ctrl f13', 0); go('ctrl f13', 1); g = Gui(w); g.type('Edit(Path(["p", "Thumbnail Settings", "ClientHighligtBorderthickness"])', '9'); g.apply(); w.focus(w.clients[NAMES[1]]); go('f16', 3); go('ctrl f13', 2); go('f22', 0); go('ctrl f13', 1); shift_click(w, NAMES[3], True); go('f17', 3); go('ctrl f13', 0)
     a, b, c = (w.client('EVE') for _ in range(3)); w.clients.pop('EVE'); until(lambda: len(wins('LpsThumb', w.app.pid)) == 7, 'login screens'); w.focus(w.clients[NAMES[0]]); seen = []
     for n in ('Gwen Holt', 'Finn Tarrow', 'Elin Marsh'): w.tap('f19'); until(lambda: fg() in (a, b, c) and fg() not in seen, 'next login screen'); h = fg(); seen.append(h); w.clients[n] = h; rename(h, 'EVE - ' + n); until(lambda: n in w.thumbs(), 'logged in'); time.sleep(0.3)
 

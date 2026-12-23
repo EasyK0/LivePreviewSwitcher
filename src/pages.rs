@@ -48,6 +48,10 @@ const fn fx(path: &'static str, label: &'static str, kind: Kind, help: &'static 
     Field { path, label, help, kind, needs }
 }
 
+/// A profile or group for a list. Older versions could make one without a name.
+pub fn shown(name: &str) -> String {
+    if name.is_empty() { "(no name)".into() } else { name.into() }
+}
 /// What the settings window calls a setting, for messages.
 pub fn label(path: &[&str]) -> String {
     let name = path.join("/");
@@ -362,7 +366,7 @@ pub static PAGES: &[Page] = &[
         help: "",
         words: "hold delay logout",
         fields: &[
-            f("p/Hotkeys Settings/KeepGroupsPositions", "Remember the place in each group", Switch, "Off = a group goes on from the active character."),
+            f("p/Hotkeys Settings/KeepGroupsPositions", "Remember the place in each group", Switch, "Off = a group goes on from the active character, as the Quick Group always does."),
             f("p/Hotkeys Settings/GroupsHoldDelay", "Shortest time between two switches", Int(30, 10_000, "ms"), "While a group shortcut is held. Single presses always count."),
             f("p/Hotkeys Settings/PreserveHotkeysOnLogout", "Shortcuts still find a client after logout", Switch, "The shortcut of the last character goes to its login screen."),
         ],

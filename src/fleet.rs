@@ -564,7 +564,7 @@ impl Desk {
         if left > 0 {
             text.push(format!("Not {}: {left}", what.to_lowercase()));
         }
-        if ids.is_empty() {
+        if left > 0 && ids.is_empty() {
             text.extend(self.log.first().filter(|e| e.bad).map(|e| e.text.clone()));
         }
         if !text.is_empty() {
@@ -2205,7 +2205,10 @@ mod tests {
         t.d.no_fleet();
         t.d.refresh();
         t.d.arrange("Main");
+        t.d.fail("something older".into());
         t.d.arrange("Main"); // invites nobody twice
+        assert_eq!((t.d.log[0].text.as_str(), t.d.log[0].bad), ("Everybody in the fleet has the right seat, 9 must still accept", false));
+        t.d.log.remove(1);
         assert_eq!(t.seats([1000, 1001, 1002]), [("fleet_commander".into(), -1, -1), ("squad_commander".into(), 10, 101), ("squad_member".into(), 11, 110)]);
         assert_eq!((t.invited(), t.fails()), ((1003..1012).collect::<Vec<_>>(), 0));
     }
