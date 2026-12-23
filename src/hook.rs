@@ -15,6 +15,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 pub const OWN_INPUT: usize = 0x4C50_5357;
 /// Marks a key release that is only meant for Windows itself, see `keyboard`.
 const OWN_RELEASE: usize = 0x4C50_5358;
+/// Scan code of the left Ctrl that Windows adds to AltGr. Nobody has pressed this key.
+const ALTGR_CTRL: u32 = 0x21D;
 static THREAD: AtomicU32 = AtomicU32::new(0);
 
 thread_local!(static ENGINE: RefCell<Engine> = RefCell::default());
@@ -44,7 +46,7 @@ unsafe extern "system" fn keyboard(code: i32, w: usize, l: isize) -> isize {
         if k.dwExtraInfo == OWN_RELEASE {
             return 1;
         }
-        if k.dwExtraInfo != OWN_INPUT {
+        if k.dwExtraInfo != OWN_INPUT && k.scanCode != ALTGR_CTRL {
             let sc = (k.scanCode as u16 & 0xFF) | ((k.flags & LLKHF_EXTENDED != 0) as u16 * 0x100);
             let down = matches!(w as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
             if handle(Event { vk: k.vkCode as u16, sc, down, time: k.time }) {

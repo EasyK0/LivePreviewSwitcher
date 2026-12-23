@@ -973,7 +973,8 @@ impl App {
                 if id.is_empty() {
                     list.first().copied().filter(|h| !h.is_null())
                 } else {
-                    let targets: Vec<_> = list.iter().map(|h| Some(*h).filter(|h| !h.is_null() && self.in_groups(*h))).collect();
+                    // two rows can fit the same window, which counts once
+                    let targets: Vec<_> = list.iter().enumerate().map(|(i, h)| Some(*h).filter(|h| !h.is_null() && !list[..i].contains(h) && self.in_groups(*h))).collect();
                     let id = format!("\0{id}");
                     self.cycle(&id, at(&list), self.last_place(&id), &targets, *step)
                 }
@@ -1529,16 +1530,19 @@ impl App {
             old.rename_profile(from, to);
         }
         let other = |path: &[&str]| old.get(path) != self.settings.get(path);
-        let moved = old.profile() != self.settings.profile() || other(&["g", "ThumbnailStartLocation"]);
-        let same = old.profile() == self.settings.profile();
+        let (same, start) = (old.profile() == self.settings.profile(), other(&["g", "ThumbnailStartLocation"]));
         if other(&["p", "Thumbnails Visuals", "AnonymousNames"]) {
             self.aliases.clear();
         }
+        // turned off, as in the tray menu: also the ones that were hidden with the mouse
+        let hide = ["p", "Thumbnails Behavior", "HideThumbnails"];
+        let all_back = other(&hide) && !crate::settings::on(self.settings.get(&hide));
         self.changed();
-        self.restart(true, same);
-        if !moved {
-            rects.retain(|r| self.clients.iter().any(|c| c.eve == r.0 && old.thumb_pos(c.key()) == self.settings.thumb_pos(c.key())));
-            self.put_back(&rects, next);
+        self.restart(!all_back, same);
+        if same {
+            // a new start position is for the ones without a place of their own
+            rects.retain(|r| self.clients.iter().enumerate().any(|(i, c)| c.eve == r.0 && old.thumb_pos(c.key()) == self.settings.thumb_pos(c.key()) && !(start && self.no_saved_place(i))));
+            self.put_back(&rects, next.filter(|_| !start));
         }
         // turned on for this profile: saves the places at once, as in the tray menu
         old.set(&["g", "LastUsedProfile"], self.settings.profile().into());

@@ -297,7 +297,7 @@ pub static PAGES: &[Page] = &[
             f("p/Hotkeys Settings/CycleEveryLoggedIn_Hotkey", "Next logged-in character", Key, "Goes through all of them."),
             f("p/Hotkeys Settings/Login_Screen_Cycle_Hotkey", "Next login screen", Key, ""),
             f("p/Hotkeys Settings/LoginScreenCycleDirection", "Order of the login screens", Choice(LOGIN_ORDER), ""),
-            f("g/Suspend_Hotkeys_Hotkey", "Suspend switching shortcuts", Key, ""),
+            f("g/Suspend_Hotkeys_Hotkey", "Suspend switching shortcuts", Key, "The ones for EVE. Shortcuts for other programs keep working."),
             f("p/Hotkeys Settings/Suspend_All_Hotkeys_Hotkey", "Suspend all shortcuts", Key, "Press it again to turn them on."),
             f("p/Hotkeys Settings/HideThumbnailsHotkey", "Hide thumbnails", Key, ""),
             f("p/Hotkeys Settings/ToggleLivePreviewsHotkey", "Pause live previews", Key, ""),

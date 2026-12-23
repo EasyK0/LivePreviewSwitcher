@@ -57,9 +57,9 @@ def stays(cond, what, sec=0.4):
     while time.perf_counter() < end:
         assert cond(), what; time.sleep(0.02)
 
-VK = dict(ctrl=0x11, lctrl=0xA2, alt=0xA4, shift=0xA0, **{f'f{i}': 0x6F + i for i in range(1, 25)}, **{c: ord(c.upper()) for c in 'abcdefghijklmnopqrstuvwxyz0123456789'})
+VK = dict(ctrl=0x11, lctrl=0xA2, alt=0xA4, ralt=0xA5, shift=0xA0, **{f'f{i}': 0x6F + i for i in range(1, 25)}, **{c: ord(c.upper()) for c in 'abcdefghijklmnopqrstuvwxyz0123456789'})
 def key(name, down):
-    vk = VK[name]; u.keybd_event(vk, u.MapVirtualKeyW(vk, 0), 0 if down else 2, 0)
+    vk = VK[name]; u.keybd_event(vk, u.MapVirtualKeyW(vk, 0), (0 if down else 2) | (vk == 0xA5), 0)
 def mouse(flags, data=0): u.mouse_event(flags, 0, 0, data, 0); time.sleep(0.03)
 def move(x, y): u.SetCursorPos(int(x), int(y)); time.sleep(0.03)
 def cursor(): p = W.POINT(); u.GetCursorPos(C.byref(p)); return p.x, p.y
@@ -242,6 +242,12 @@ def t_alt_alone_as_hotkey(w):
     # first with Ctrl, which is let go before Alt: the held Alt switches, and must not stay down
     w.tap('lctrl', 'alt', up=False); key('lctrl', False); time.sleep(0.03); key('alt', True); w.active(NAMES[2]); w.release('alt')
     until(lambda: u.GetAsyncKeyState(0xA4) & 0x8000 == 0, 'Alt is up again', 0.5)
+
+def t_right_alt_alone(w):
+    """On layouts with AltGr Windows adds a left Ctrl to right Alt."""
+    s = base(); s['_Profiles']['T']['Hotkey Groups']['Main'].update(ForwardsHotkey='RAlt', BackwardsHotkey='LCtrl'); w.start(s); w.focus(w.clients[NAMES[0]])
+    w.tap('ralt'); w.active(NAMES[1]); time.sleep(0.2); w.active(NAMES[1]); w.tap('lctrl'); w.active(NAMES[0])
+    until(lambda: not any(u.GetAsyncKeyState(k) & 0x8000 for k in (0xA2, 0xA5)), 'both are up again', 0.5)
 
 def t_suspend(w):
     w.start(base()); w.focus(w.clients[NAMES[0]]); w.tap('f20'); time.sleep(0.1); n = len(w.keys(w.clients[NAMES[0]]))
@@ -488,6 +494,6 @@ def main(tests):
             failed.append(n); print(f'FAIL  {n}: {e}\n      ' + traceback.format_exc().strip().split('\n')[-3].strip(), flush=True)
             with contextlib.suppress(OSError): print('      log: ' + ' | '.join(open(os.path.join(w.dir, 'EVE-X-diag.log')).read().split('\n')[-6:]), flush=True)
         finally:
-            for k in ('ctrl', 'lctrl', 'alt', 'shift'): key(k, False)
+            for k in ('ctrl', 'lctrl', 'alt', 'ralt', 'shift'): key(k, False)
             w.close()
     print(f'{len(tests) - len(failed)} of {len(tests)} passed'); sys.exit(bool(failed))
