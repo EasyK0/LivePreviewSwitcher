@@ -418,7 +418,9 @@ impl Engine {
         // the mouse does not repeat, and does not end the repeating of a key
         let mouse = Key { vk: e.vk, ..Key::default() }.is_mouse();
         self.held = !mouse && self.key.is_some_and(|k| k.0 == e.id() && e.time.wrapping_sub(k.1) < REPEAT_MAX);
-        self.last = e.id();
+        if !self.held {
+            self.last = e.id();
+        }
         if !mouse {
             self.key = Some((e.id(), e.time));
         }
@@ -481,7 +483,9 @@ impl Engine {
         Outcome { swallow: repeat, fire: None }
     }
     fn fired(&mut self, h: &Hotkey, i: usize, e: Event) -> Outcome {
-        self.fired = Some((e.id(), h.keys()));
+        if self.key.is_some_and(|k| k.0 == e.id()) {
+            self.fired = Some((e.id(), h.keys()));
+        }
         // the wheel has no release
         if !h.tilde && !matches!(e.vk, WHEEL_UP..=WHEEL_RIGHT) {
             self.swallowed.insert(e.id(), e.time);
@@ -566,11 +570,12 @@ mod tests {
     #[test]
     fn a_held_key_keeps_its_hotkey() {
         // Ctrl is let go before F1
-        for l in [[hk("F1"), hk("^F1")], [hk("*F1"), hk("^F1")], [hk("F1"), hk("Ctrl & F1")]] {
+        for (a, b) in [("F1", "^F1"), ("*F1", "^F1"), ("F1", "Ctrl & F1")] {
+            let l = [hk(a), hk(b), hk("*WheelUp")];
             let mut e = Engine::default();
             assert_eq!(e.on_event(&l, ev(0x70, true, 0), LCTRL, |_| true).fire, Some(1));
             assert_eq!(e.on_event(&l, ev(0x70, true, 500), LCTRL, |_| true).fire, Some(1));
-            e.on_event(&l, ev(1, true, 510), LCTRL, |_| true);
+            e.on_event(&l, ev(WHEEL_UP, true, 510), LCTRL, |_| true);
             e.on_event(&l, ev(0xA2, false, 520), 0, |_| true);
             e.list_changed();
             assert_eq!(e.on_event(&l, ev(0x70, true, 530), 0, |_| true), out(true, None));
@@ -648,6 +653,11 @@ mod tests {
             e.on_event(&l, ev(0x43, false, 12), LCTRL, |_| true);
             assert_eq!(e.on_event(&l, ev(held, false, 13), 0, |_| true).fire, None);
         }
+        // also when it repeats after a click
+        for (vk, down) in [(0xA2, true), (1, true), (1, false), (0xA2, true)] {
+            e.on_event(&l, ev(vk, down, 20), 0, |_| true);
+        }
+        assert_eq!(e.on_event(&l, ev(0xA2, false, 30), 0, |_| true).fire, None);
     }
     #[test]
     fn lost_release_of_a_first_key() {
