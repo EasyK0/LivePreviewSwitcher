@@ -410,6 +410,13 @@ def t_places_of_offline_characters(w):
     s = new(Thumbnails_Behavior=dict(AutoSaveThumbnailPositions=1)); s['_Profiles']['T']['Thumbnail Positions'] = {}; w.start(s); first, moved, *_ = sorted(NAMES, key=lambda n: rect(w.thumbs()[n])); w.focus(w.clients[moved]); old = rect(w.thumbs()[first]); c = w.center(moved); e2e.drag(w, c, (c[0] + 60, c[1] + 330)); until(lambda: first in w.profile()['Thumbnail Positions'], 'saved')
     u.PostMessageW(w.clients.pop(first), 0x10, 0, 0); until(lambda: len(w.thumbs()) == 3, 'closed'); w.client('EVE - Finn Tarrow'); until(lambda: 'Finn Tarrow' in w.thumbs(), 'another one'); time.sleep(0.2); assert rect(w.thumbs()['Finn Tarrow']) not in (old, *(rect(h) for n, h in w.thumbs().items() if n != 'Finn Tarrow')), rect(w.thumbs()['Finn Tarrow'])
 
+def t_only_the_new_one_needs_room(w):
+    """A thumbnail without a saved place covers a bit of a saved one. It stays when a third character comes that stands elsewhere, and goes when one comes to its place."""
+    s = new(); p = s['_Profiles']['T']['Thumbnail Positions'] = {n: dict(x=x, y=y, width=250, height=140) for n, x, y in ((NAMES[0], 20, 600), (NAMES[1], 320, 600), ('Finn Tarrow', 900, 600), ('Elin Marsh', 620, 240))}; w.start(s); w.focus(w.clients[NAMES[0]])
+    c = w.center(NAMES[2]); e2e.drag(w, c, (320 + 230 + 125, 600 - 260 + 70)); c = w.center(NAMES[3]); e2e.drag(w, c, (320 + 60 + 125, 600 - 100 + 70)); at = {n: rect(w.thumbs()[n]) for n in NAMES[2:]}; assert at[NAMES[3]][1] > 460, at
+    w.client('EVE - Finn Tarrow'); until(lambda: 'Finn Tarrow' in w.thumbs(), 'elsewhere'); time.sleep(0.2); assert {n: rect(w.thumbs()[n]) for n in NAMES[2:]} == at
+    w.client('EVE - Elin Marsh'); until(lambda: 'Elin Marsh' in w.thumbs(), 'on its place'); time.sleep(0.2); assert rect(w.thumbs()[NAMES[2]]) != at[NAMES[2]] and rect(w.thumbs()[NAMES[3]]) == at[NAMES[3]]
+
 def t_place_taken_meanwhile(w):
     """Login screens have no thumbnail. Somebody else got the place of the character that logs in again."""
     s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1), Thumbnail_Visibility={'': 1}); s['_Profiles']['T']['Thumbnail Positions'] = {}; w.start(s); w.focus(w.clients[NAMES[0]]); h = w.clients[NAMES[1]]; old = rect(w.thumbs()[NAMES[1]])

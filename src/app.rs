@@ -646,7 +646,7 @@ impl App {
         if saved.is_none() {
             self.auto_place(i);
         } else {
-            self.make_room();
+            self.make_room(&[i]);
         }
         self.set_text(i);
         self.fit_thumb(i);
@@ -703,7 +703,7 @@ impl App {
         if (rect.is_none() != name.is_empty() || rect.is_none() && hidden) && !stays {
             self.auto_place(i);
         } else if rect.is_some() {
-            self.make_room();
+            self.make_room(&[i]);
         }
         self.set_text(i);
         self.restore_client(i);
@@ -1385,8 +1385,8 @@ impl App {
         let c = &self.clients[i];
         self.settings.thumb_pos(&c.name).or_else(|| self.settings.thumb_pos(c.key())).is_none()
     }
-    /// Thumbnails without a saved place make room for those that have one.
-    fn make_room(&mut self) {
+    /// Thumbnails without a saved place make room for these new ones, which have one.
+    fn make_room(&mut self, new: &[usize]) {
         let (named, login) = (self.cfg.extra.place_unsaved, self.cfg.extra.place_login);
         if !self.cfg.extra.place_free {
             return;
@@ -1394,8 +1394,8 @@ impl App {
         for i in 0..self.clients.len() {
             let c = &self.clients[i];
             let r = window_rect(c.thumb);
-            let in_the_way = |n: usize| !self.never_shown(n) && !self.no_saved_place(n) && place::overlap(&r, &window_rect(self.clients[n].thumb));
-            if (if c.name.is_empty() { login } else { named }) && self.no_saved_place(i) && (0..self.clients.len()).any(in_the_way) {
+            let in_the_way = |n: &usize| !self.never_shown(*n) && place::overlap(&r, &window_rect(self.clients[*n].thumb));
+            if (if c.name.is_empty() { login } else { named }) && self.no_saved_place(i) && new.iter().any(in_the_way) {
                 self.auto_place(i);
             }
         }
@@ -1646,9 +1646,7 @@ impl App {
         for i in free {
             self.auto_place(i);
         }
-        if !saved.is_empty() {
-            self.make_room();
-        }
+        self.make_room(&saved);
     }
     /// Where the thumbnails are; the ones that are never shown have no place of their own.
     fn places(&self) -> Vec<(HWND, Rect4)> {
