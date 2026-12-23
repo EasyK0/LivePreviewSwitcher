@@ -128,6 +128,8 @@ pub struct App {
     /// The client with the active border; the border goes some time after the game lost the focus.
     lit: HWND,
     unfocused: Option<Instant>,
+    /// Another program is active for longer than a moment, `active` is only the client used last.
+    away: bool,
     /// Clients in the order of use, the last one first.
     history: Vec<HWND>,
     pub paused: bool,
@@ -183,6 +185,7 @@ pub fn init(main: HWND, settings: Settings) {
         save_errors: 0,
         lit: null_mut(),
         unfocused: None,
+            away: false,
         history: vec![],
         paused: false,
         started: Instant::now(),
@@ -257,6 +260,7 @@ impl App {
             if let Some(i) = self.clients.iter().position(|c| c.eve == o.eve) {
                 let c = &mut self.clients[i];
                 (c.was, c.excluded, c.quick) = (o.was, o.excluded, o.quick);
+                c.place = c.place.or(o.place);
                 c.hidden = keep && o.hidden;
                 if c.hidden {
                     self.show(i);
@@ -522,6 +526,7 @@ impl App {
                 diag::log(&format!("switch {:.1} ms", s.started.elapsed().as_secs_f64() * 1000.0));
             }
             self.unfocused = None;
+            let back = std::mem::take(&mut self.away);
             let changed = fg != self.active;
             if changed || self.lit != fg {
                 (self.active, self.lit) = (fg, fg);
@@ -533,6 +538,9 @@ impl App {
                     unsafe { SetWindowPos(c.thumb, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
                 }
                 self.update_borders();
+            }
+            if back {
+                self.active_shown();
             }
             if self.show_pending || self.hiding {
                 (self.show_pending, self.hiding) = (false, false);
@@ -546,13 +554,27 @@ impl App {
             self.hiding = true;
             self.timer(TIMER_HIDE, 500);
         }
+        let since = self.unfocused.get_or_insert_with(Instant::now).elapsed();
         if let Some(delay) = self.cfg.extra.border_clear_delay
             && !self.lit.is_null()
-            && self.unfocused.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(delay as u64)
+            && since >= Duration::from_millis(delay as u64)
         {
             self.lit = null_mut();
             self.update_borders();
         }
+        if !self.away && since >= Duration::from_millis(500) {
+            self.away = true;
+            self.active_shown();
+        }
+    }
+    /// Shows or hides what is hidden only for the active client.
+    fn active_shown(&mut self) {
+        let Some(i) = self.clients.iter().position(|c| c.eve == self.active) else { return };
+        if !self.hiding && !self.show_pending {
+            self.show(i);
+        }
+        self.set_text(i);
+        self.shape_border(i);
     }
     /// 500 ms after the game lost the focus.
     pub fn hide_all(&mut self) {
@@ -575,7 +597,7 @@ impl App {
     fn show(&self, i: usize) {
         let c = &self.clients[i];
         let x = &self.cfg.extra;
-        let visible = !(self.never_shown(i) || c.hidden || self.paused || x.hide_all || x.hide_active && c.eve == self.active);
+        let visible = !(self.never_shown(i) || c.hidden || self.paused || x.hide_all || x.hide_active && c.eve == self.active && !self.away);
         show(c.thumb, visible);
         show(c.overlay, visible && self.cfg.show_text);
         show(c.border, visible);
@@ -696,7 +718,7 @@ impl App {
         let c = &self.clients[i];
         let x = &self.cfg.extra;
         let mut info = if c.is_program() { Info::default() } else { lock(&TEXTS).get(&c.name).cloned().unwrap_or_default() };
-        if x.hide_focused_dps && c.eve == self.active {
+        if x.hide_focused_dps && c.eve == self.active && !self.away {
             (info.dps, info.types) = Default::default();
         }
         let event = self.alert_on(c).filter(|_| x.alert_text).map_or("", |e| EVENTS[e].1);
@@ -1464,7 +1486,7 @@ impl App {
     /// The alert to show on a thumbnail right now.
     fn alert_on(&self, c: &Client) -> Option<usize> {
         let x = &self.cfg.extra;
-        c.alert.as_ref().filter(|a| a.visible && !(x.hide_focused_alert && c.eve == self.active && c.eve == self.lit)).map(|a| a.event)
+        c.alert.as_ref().filter(|a| a.visible && !(x.hide_focused_alert && c.eve == self.active && !self.away)).map(|a| a.event)
     }
     /// The log reader found new alerts.
     pub fn new_alerts(&mut self) {

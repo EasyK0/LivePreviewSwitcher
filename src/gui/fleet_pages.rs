@@ -391,7 +391,7 @@ impl Page_<'_> {
             Status::Looking => self.message("Looking for your fleet\u{2026}", ""),
             Status::NoFleet if all_ended => {}
             Status::NoFleet => self.message("None of your logged-in characters is in a fleet", "Form a fleet in the game, then press Refresh."),
-            Status::NotBoss => self.message("Your logged-in character is in a fleet, but is not the boss", "Log in the boss on the page Characters and shortcuts, or become the boss in the game."),
+            Status::NotBoss => self.message("Your logged-in character is in a fleet, but is not the boss", "Log in the boss on the page Characters and shortcuts, or become the boss in the game. EVE reports that up to a minute late."),
             Status::Offline => self.message("The EVE servers do not answer", "Press Refresh in a moment."),
             Status::Ok => {}
         }
@@ -707,6 +707,9 @@ impl Page_<'_> {
             self.login_card();
         } else {
             self.buttons("Log in another character", "", &[("Log in\u{2026}", 90, Act::Fleet(Do::Login), false)]);
+            if self.ui.fleet.old {
+                self.buttons("Take over from PochvenFleetMaker", "Logins, groups, layouts and settings. What is here already stays.", &[("Take over", 90, Act::Fleet(Do::TakeOver), false)]);
+            }
         }
         self.heading("Shortcuts and invites");
         self.note("The shortcuts work everywhere as soon as a character is logged in. Changes below count after Apply.", Look::Muted);
@@ -1178,7 +1181,8 @@ fn take_over() {
         new.extend(text(&s["hotkeys"][key]).filter(|t| t != default).map(|t| (place, fleet::old_shortcut(&t))));
     }
     new.extend(text(&s["boss_position"]).filter(|t| ["wing", "squad", "none"].contains(&t.as_str())).map(|t| ("BossPosition", t)));
-    new.extend(text(&s["client_id"]).map(|t| ("ClientID", t)));
+    // the logins that are here already count only for the application they were made with
+    new.extend(text(&s["client_id"]).filter(|_| fleet::state().data.logins.is_empty()).map(|t| ("ClientID", t)));
     app::with(|a| {
         for (k, t) in &new {
             let path = ["g", "Fleet", k];
