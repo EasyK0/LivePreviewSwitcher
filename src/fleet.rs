@@ -188,6 +188,8 @@ pub fn clean_name(name: &str) -> Option<String> {
 pub enum Status {
     #[default]
     NoLogin,
+    /// Not looked yet since the start.
+    Looking,
     NoFleet,
     NotBoss,
     Offline,
@@ -302,6 +304,10 @@ impl State {
     pub fn inside(&self, id: u64) -> bool {
         self.members.iter().any(|m| m.id == id)
     }
+    /// In one of the two lists: in the fleet, or running or invited.
+    pub fn listed(&self, id: u64) -> bool {
+        self.inside(id) || self.outside.iter().any(|o| o.0 == id)
+    }
     /// Every character that has been seen or looked up.
     pub fn known(&self) -> BTreeSet<u64> {
         let d = &self.data;
@@ -357,6 +363,8 @@ pub struct Desk {
     running: Vec<u64>,
     pending: BTreeMap<u64, i64>,
     last_kicked: Vec<u64>,
+    /// The fleet they were kicked from.
+    kicked_from: u64,
     kicked: BTreeMap<u64, i64>,
     log: Vec<Entry>,
     next_poll: i64,
@@ -396,6 +404,7 @@ impl Desk {
             running: vec![],
             pending: BTreeMap::new(),
             last_kicked: vec![],
+            kicked_from: 0,
             kicked: BTreeMap::new(),
             log: vec![],
             next_poll: 0,
@@ -427,6 +436,9 @@ impl Desk {
                     d.data = Data::read(&v);
                     // names that were unknown: the character can be new
                     d.data.ids.retain(|_, id| *id != 0);
+                    if !d.data.logins.is_empty() {
+                        d.status = Status::Looking;
+                    }
                 }
                 None => {
                     let broken = d.path.with_extension(format!("json.{}.broken", (d.now)()));
@@ -815,6 +827,9 @@ impl Desk {
         (self.offline, self.loaded) = (false, now);
         if new {
             self.pending.clear(); // invites to another fleet
+            if fleet != self.kicked_from {
+                self.last_kicked.clear();
+            }
             self.say(format!("Fleet found, boss: {}", self.data.name(boss)));
         }
         for id in ids.difference(&before) {
@@ -1028,6 +1043,8 @@ impl Desk {
     }
     /// Never kicks the boss.
     pub fn kick(&mut self, ids: &[u64]) {
+        // the rest of a group, after some could not be kicked the first time: all of them come back together
+        let mut out: Vec<u64> = self.last_kicked.iter().copied().filter(|id| ids.contains(id) && !self.is_inside(*id)).collect();
         let ids: BTreeSet<u64> = ids.iter().copied().filter(|id| Some(*id) != self.boss && self.is_inside(*id)).collect();
         if ids.is_empty() {
             return;
@@ -1056,7 +1073,8 @@ impl Desk {
             self.save();
             self.members.retain(|m| !gone.contains(&m.id));
             self.say(format!("Kicked {}", self.who(&gone)));
-            self.last_kicked = gone;
+            out.append(&mut gone);
+            (self.last_kicked, self.kicked_from) = (out, self.fleet);
         }
     }
     fn outside(&self) -> Vec<(u64, bool)> {
@@ -1083,11 +1101,16 @@ impl Desk {
         }
         if self.boss.is_none() {
             let ended = self.expired.first().map(|id| format!("The login of {} has ended. Log this character in again", self.data.name(*id)));
-            return self.fail(ended.unwrap_or_else(|| match self.status {
-                Status::NotBoss => "Your logged-in character is not the boss of its fleet".into(),
-                Status::Offline => "The EVE servers do not answer".into(),
-                _ => "No fleet found. Form a fleet in the game first".into(),
-            }));
+            let reason = match self.status {
+                Status::NotBoss => "Your logged-in character is not the boss of its fleet",
+                Status::Offline => "The EVE servers do not answer",
+                _ => "No fleet found. Form a fleet in the game first",
+            };
+            return self.fail(match ended {
+                Some(e) if self.expired.len() == self.data.logins.len() => e,
+                Some(e) if self.status != Status::Offline => format!("{reason}. {e}"),
+                _ => reason.into(),
+            });
         }
         let before = self.log.first().cloned();
         match command {
@@ -1219,22 +1242,22 @@ impl Desk {
         self.data.history.clear();
         self.save();
     }
-    /// Takes over everything that PochvenFleetMaker has saved.
+    /// Takes over everything that PochvenFleetMaker has saved. What is here already can be newer and stays.
     pub fn take_over(&mut self, from: &Value) {
+        fn fill<K: Ord, V>(to: &mut BTreeMap<K, V>, from: BTreeMap<K, V>) {
+            from.into_iter().for_each(|(k, v)| _ = to.entry(k).or_insert(v));
+        }
         let d = Data::read(from);
         let n = d.logins.len();
-        for (id, login) in d.logins {
-            // a login that is here already can have a newer token
-            self.data.logins.entry(id).or_insert(login);
-        }
-        self.data.history.extend(d.history);
-        self.data.groups.extend(d.groups);
-        self.data.folders.extend(d.folders);
-        self.data.layouts.extend(d.layouts);
+        fill(&mut self.data.logins, d.logins);
+        fill(&mut self.data.history, d.history);
+        fill(&mut self.data.groups, d.groups);
+        fill(&mut self.data.folders, d.folders);
+        fill(&mut self.data.layouts, d.layouts);
         self.data.names.extend(d.names);
         self.data.ids.extend(d.ids);
         for (to, from) in [(&mut self.data.layout, d.layout), (&mut self.data.group, d.group)] {
-            if !from.is_empty() {
+            if to.is_empty() {
                 *to = from;
             }
         }
@@ -1405,7 +1428,7 @@ pub fn start(dir: &Path) {
         return;
     }
     let clients = || lock(&CLIENTS).iter().map(|c| c.1.clone()).filter(|n| !n.is_empty()).collect();
-    let mut desk = Desk::new(dir, Box::new(net::request), Box::new(clients), Box::new(crate::logs::now_utc));
+    let mut desk = Desk::new(dir, Box::new(request), Box::new(clients), Box::new(crate::logs::now_utc));
     show(&desk);
     std::thread::spawn(move || loop {
         match from.recv_timeout(desk.rest()) {
@@ -1421,6 +1444,20 @@ pub fn start(dir: &Path) {
         }
     });
 }
+/// Like `net::request`, but an answer that does not come cannot keep the changes from being saved at the end.
+fn request(method: &str, url: &str, headers: &str, body: &[u8]) -> Result<Reply, String> {
+    let (to, from) = mpsc::channel();
+    let (method, url, headers, body) = (method.to_string(), url.to_string(), headers.to_string(), body.to_vec());
+    std::thread::Builder::new().spawn(move || to.send(net::request(&method, &url, &headers, &body))).map_err(|e| e.to_string())?;
+    let mut left = 10;
+    loop {
+        match from.recv_timeout(Duration::from_millis(100)) {
+            Ok(r) => return r,
+            Err(mpsc::RecvTimeoutError::Timeout) if left > 0 => left -= ENDING.load(Relaxed) as i32,
+            Err(_) => return Err("the request was not finished".into()),
+        }
+    }
+}
 /// The program ends: waits a moment until everything is saved.
 pub fn finish() {
     ENDING.store(true, Relaxed);
@@ -1432,7 +1469,7 @@ pub fn finish() {
         }
         _ = to.send(());
     });
-    _ = from.recv_timeout(Duration::from_millis(1500));
+    _ = from.recv_timeout(Duration::from_millis(2500));
 }
 fn show(desk: &Desk) {
     let new = desk.state();
@@ -2145,13 +2182,51 @@ mod tests {
         assert!(!t.d.unsaved && Data::read(&serde_json::from_slice(&std::fs::read(&t.d.path).unwrap()).unwrap()).group.is_empty());
     }
     #[test]
+    fn brings_everybody_back() {
+        let mut t = Test::new("back");
+        t.game().broken = Some(("/members/1004", 520));
+        t.d.command(Command::KickGroup);
+        t.game().broken = None;
+        t.d.command(Command::KickGroup);
+        assert_eq!((t.d.last_kicked.len(), t.d.back().len()), (8, 8));
+        t.d.kick(&[1001]);
+        assert_eq!(t.d.back(), [1001]);
+        // the same fleet is found again, then another one
+        let rows = t.d.members.clone();
+        t.d.no_fleet();
+        t.d.loaded(1000, 77, rows.clone());
+        assert_eq!(t.d.back(), [1001]);
+        t.d.loaded(1000, 78, rows);
+        assert_eq!(t.d.back(), (1004..1012).collect::<Vec<_>>());
+    }
+    #[test]
+    fn says_what_is_wrong() {
+        let mut t = Test::new("wrong");
+        t.d.save();
+        let again = Desk::new(t.d.path.parent().unwrap(), Box::new(|_, _, _, _| Err(String::new())), Box::new(Vec::new), Box::new(|| NEW));
+        assert_eq!(again.status, Status::Looking);
+        t.d.data.logins.insert(1001, Login { name: "Pilot 1".into(), refresh: "ended".into() });
+        t.game().rows.clear();
+        t.d.refresh();
+        t.d.command(Command::KickGroup);
+        assert_eq!(t.d.log[0].text, "No fleet found. Form a fleet in the game first. The login of Pilot 1 has ended. Log this character in again");
+        t.d.tokens.clear();
+        t.game().broken = Some(("/", 0));
+        t.d.command(Command::KickGroup);
+        assert_eq!(t.d.log[0].text, "The EVE servers do not answer");
+        t.game().broken = Some(("/token", 400));
+        t.d.command(Command::KickGroup);
+        assert_eq!(t.d.log[0].text, "The login of Pilot 0 has ended. Log this character in again");
+    }
+    #[test]
     fn takes_over_twice() {
         let mut t = Test::new("twice");
         let mine = t.d.data.logins[&1000].refresh.clone();
-        let old = json!({"chars": {"1000": {"name": "Pilot 0", "refresh": "old"}, "1002": {"name": "Pilot 2", "refresh": net::protect("token 1002").unwrap()}}});
+        let old = json!({"chars": {"1000": {"name": "Pilot 0", "refresh": "old"}, "1002": {"name": "Pilot 2", "refresh": net::protect("token 1002").unwrap()}}, "groups": {"Out 8": [1], "More": [2]}, "settings": {"hotkey_group": "More"}});
         t.d.take_over(&old);
         t.d.take_over(&old);
         assert_eq!((t.d.data.logins.len(), &t.d.data.logins[&1000].refresh), (2, &mine));
+        assert_eq!((t.d.data.groups["Out 8"].len(), &t.d.data.groups["More"], t.d.data.group.as_str()), (8, &vec![2], "Out 8"));
     }
     #[test]
     fn saves_the_seats_of_this_moment() {

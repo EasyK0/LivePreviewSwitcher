@@ -33,6 +33,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         s = self.server; path, _, query = self.path.partition('?'); body = self.rfile.read(int(self.headers.get('Content-Length') or 0)); m = self.command
         with s.lock:
             s.calls.append(f'{m} {path}')
+            if s.broken == 'slow': time.sleep(9)
             if s.broken: return self.reply(s.broken, dict(error='test'))
             if path == '/v2/oauth/authorize': return self.authorize(urllib.parse.parse_qs(query))
             if path == '/v2/oauth/token':

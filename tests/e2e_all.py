@@ -333,13 +333,13 @@ def t_fleet_kick_and_invite(w):
     s.page('History'); assert 'Gwen Holt' in names_of(s); s.type('Edit(Fleet(History)', 'gwen', 0); assert names_of(s)[-1:] == ['Gwen Holt'] and 'Aria Voss' not in names_of(s)
 
 def t_fleet_shortcuts(w):
-    s, game = fleet(w, saved=dict(groups={'Out': [1004, 1005], 'One': [1006]}, settings=dict(hotkey_group='Out', layout='')))
+    s, game = fleet(w, saved=dict(groups={'Out': [1004, 1005], 'One': [1006]}, settings=dict(hotkey_group='One', layout='')))
     def press(*keys):
-        assert fg() == s.h
+        until(lambda: fg() == s.h, 'settings window in front')
         for k in keys: key(k, True); time.sleep(0.015)
         for k in keys[::-1]: key(k, False)
-    s.page('Groups'); s.click('Fleet(UseGroup("One"))'); s.page('Members'); w.focus(s.h); s.click('Edit(Fleet(Invite)'); until(s.field, 'input field'); press('ctrl', 'alt', 'f8'); stays(lambda: len(game.inside()) == 9, 'not while typing', 0.6); u.PostMessageW(s.field(), 0x100, 0x1B, 1); until(lambda: not s.field(), 'input ended')
-    press('ctrl', 'alt', 'f8'); until(lambda: len(game.inside()) == 8, 'also with the settings window in front', 5); game.join(1006, {}); s.page('Groups'); s.click('Fleet(UseGroup("Out"))'); until(lambda: json.load(open(w.fleet, encoding='utf-8'))['settings']['hotkey_group'] == 'Out', 'saved'); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); w.focus(w.clients[NAMES[0]])
+    press('ctrl', 'alt', 'f8'); until(lambda: len(game.inside()) == 8, 'also with the settings window in front', 5); time.sleep(1.1); game.join(1006, {}); until(lambda: 'Gwen Holt' in names_of(s), 'back', 9)
+    s.click('Edit(Fleet(Invite)'); until(s.field, 'input field'); press('ctrl', 'alt', 'f8'); stays(lambda: len(game.inside()) == 9, 'not while typing', 0.6); u.PostMessageW(s.field(), 0x100, 0x1B, 1); until(lambda: not s.field(), 'input ended'); s.page('Groups'); s.click('Fleet(UseGroup("Out"))'); until(lambda: json.load(open(w.fleet, encoding='utf-8'))['settings']['hotkey_group'] == 'Out', 'saved'); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); w.focus(w.clients[NAMES[0]])
     w.tap('ctrl', 'alt', 'f8'); until(lambda: len(game.inside()) == 7, 'group kicked', 5); w.tap('ctrl', 'alt', 'f9'); until(lambda: set(game.invites) == {1004, 1005}, 'invited back', 5); w.tap('ctrl', 'alt', 'f10'); until(lambda: pid(NAMES[3]) in game.invites, 'running clients invited', 5)
     assert game.seat(NAMES[0])[0] == 'wing_commander', 'the boss makes room'; assert not [k for k in w.keys(w.clients[NAMES[0]]) if k.split()[1] in ('77', '78', '79')], 'the game does not see the shortcuts'
 
@@ -370,6 +370,11 @@ def t_fleet_take_over(w):
 def t_fleet_no_answer(w):
     s, game = fleet(w, saved={}); game.broken = 503; until(lambda: s.has('do not answer'), 'message', 9); assert {*PILOTS[:3], *PILOTS[4:10]} <= set(names_of(s)), 'the list stays'; s.click('Fleet(Kick(1004))'); until(lambda: s.has('Warn("That did not work') or s.has('Elin Marsh could not') or s.has('not kicked'), lambda: str([i[5] for i in s.items() if 'Warn' in i[5]]), 3)
     game.broken = 0; game.rows.pop(1005); s.click('Fleet(Refresh)'); until(lambda: 'Finn Tarrow' not in names_of(s), 'up to date again', 5)
+
+def t_fleet_exit_while_waiting(w):
+    """What was saved last is on the disk, also when the servers let the program wait."""
+    s, game = fleet(w, saved={}); s.page('Layouts'); s.click('Fleet(Design(""))'); s.type('Edit(Fleet(Design)', 'Late'); drag_to(s, f'Fleet(Carry(Pilot({pid(PILOTS[4])}, true)', 'Fleet(Spot(Squad(0, 0)))'); n = len(game.calls); game.broken = 'slow'; until(lambda: len(game.calls) > n, 'request that hangs', 9)
+    s.click('Fleet(Save)'); assert s.has('Heading("Late")') and 'Late' not in json.load(open(w.fleet, encoding='utf-8')).get('layouts', {}), 'shown, not saved yet'; w.stop(); assert 'Late' in json.load(open(w.fleet, encoding='utf-8'))['layouts']
 
 def t_fleet_full(w):
     """256 pilots, also in the smallest window."""
