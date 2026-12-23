@@ -476,6 +476,21 @@ def t_login_screens_shown_again(w):
     s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1), Thumbnail_Visibility={'': 1}); s['_Profiles']['T']['Thumbnail Positions'] = {NAMES[3]: dict(x=800, y=300, width=250, height=140)}; w.start(s); rename(w.clients[NAMES[3]], 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); at = {n: rect(w.thumbs()[n]) for n in NAMES[:3]}
     s = Gui(w); s.page('Visibility'); s.click('Remove(Hidden, 0)'); s.apply(); until(lambda: visible(w.thumbs()['']), 'shown'); assert rect(w.thumbs()['']) == (800, 300, 250, 140) and {n: rect(w.thumbs()[n]) for n in NAMES[:3]} == at
 
+def t_login_screen_pushed_aside(w):
+    """A login screen that is not at the place of its character does not cover others, and the character keeps its saved place."""
+    X, Y = NAMES[0], 'Finn Tarrow'; P = dict(x=20, y=20, width=260, height=150); s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1)); pos = s['_Profiles']['T']['Thumbnail Positions'] = {n: dict(P, x=20 + 300 * i) for i, n in enumerate(NAMES)}; pos[Y] = P; w.start(s)
+    rename(w.clients[X], 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); assert rect(w.thumbs()['']) == (20, 20, 260, 150); w.client('EVE - ' + Y); until(lambda: Y in w.thumbs(), 'comes to the same place'); time.sleep(0.2); assert rect(w.thumbs()['']) != rect(w.thumbs()[Y]) == (20, 20, 260, 150)
+    w.menu('Save Thumbnail Positions'); time.sleep(0.4); assert w.profile()['Thumbnail Positions'][X] == P; w.menu('Reload'); time.sleep(0.5); assert rect(w.thumbs()['']) != rect(w.thumbs()[Y]) == (20, 20, 260, 150)
+    w.stop(); s['_Profiles']['T']['Thumbnails Behavior'].update(PreserveThumbPosOnLogout=0); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5); rename(w.clients[Y], 'EVE'); until(lambda: Y not in w.thumbs(), 'logged out')
+    s = Gui(w); s.page('Layout'); [s.click(f'Toggle(Path(["p", "Thumbnails Behavior", "{k}"]))') for k in ('PreserveThumbPosOnLogout', 'AutoSaveThumbnailPositions')]; s.apply(); assert w.profile()['Thumbnail Positions'][Y] == P
+
+def t_places_of_programs(w):
+    """Programs keep their turn in the row, and their place belongs to the line of the list that their title fits."""
+    o = w.client('My notes', w.other); s = new(); s['_Profiles']['T']['Thumbnail Positions'] = {}; s['_Profiles']['T']['Non-EVE Applications'] = dict(NonEVEHotkeys=dict(exe=['other.exe', 'other.exe'], title=['My', ''], hotkey=['F17', 'F18'])); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5)
+    w.client('EVE - Finn Tarrow'); until(lambda: 'Finn Tarrow' in w.thumbs(), 'one more'); time.sleep(0.2); row = lambda: sorted(w.thumbs(), key=lambda n: rect(w.thumbs()[n])[:2][::-1]); old = row(); assert old[4:] == ['My notes', 'Finn Tarrow'], old; w.menu('Reload'); time.sleep(0.5); assert row() == old, (old, row())
+    w.stop(); s['_Profiles']['T']['Thumbnail Positions'] = {'My': dict(x=600, y=400, width=250, height=140), 'other.exe': dict(x=600, y=600, width=250, height=140), 'My notes': dict(x=900, y=600, width=250, height=140)}; w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 6, 'thumbnails', 5)
+    assert rect(w.thumbs()['My notes'])[:2] == (600, 400); rename(o, 'Something else'); until(lambda: rect(w.thumbs().get('Something else', 0))[:2] == (600, 600), 'the other line', 5); rename(o, 'My notes'); until(lambda: rect(w.thumbs().get('My notes', 0))[:2] == (600, 400), 'the first line again', 5)
+
 def t_pile_of_login_screens(w):
     """Without the search for free places: login screens in a pile go to places of their own when somebody logs in there."""
     s = new(Thumbnails_Behavior=dict(ShiftThumbsCollisionCheck=0, ShiftThumbsForLoginScreen=0)); s['_Profiles']['T']['Thumbnail Positions'] = {}; hs = [w.client('EVE') for _ in range(3)]; w.clients.pop('EVE'); more = ('Finn Tarrow', 'Elin Marsh', 'Gwen Holt'); w.start(s, wait=False); until(lambda: w.app and w.main() and len(wins('LpsThumb', w.app.pid)) == 7, 'thumbnails', 5); w.clients.update(zip(more, hs))

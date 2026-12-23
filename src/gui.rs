@@ -1798,7 +1798,7 @@ fn run(act: Act, r: Box4) {
             let other = ui(|u| u.draft.profile() != u.base.profile()) == Some(true);
             let done = match order {
                 Order::SaveThumbs | Order::SaveClients | Order::Recover if other => Some("Click Apply first: this profile is not in use yet.".into()),
-                Order::SaveThumbs => app::with(|a| a.save_thumb_positions(None)).map(|_| "The thumbnail positions are saved.".to_string()),
+                Order::SaveThumbs => app::with(|a| a.save_thumb_positions()).map(|_| "The thumbnail positions are saved.".to_string()),
                 Order::SaveClients => app::with(|a| a.save_client_positions()).map(|_| "The client positions are saved.".to_string()),
                 Order::Recover => app::with(|a| a.recover()).map(|n| if n == 0 { "All thumbnails are on the screen.".into() } else { format!("Thumbnails brought back: {n}.") }),
                 Order::ResetSizes => {

@@ -459,22 +459,29 @@ impl App {
         if std::mem::replace(&mut self.fleet, logins) != logins {
             self.update_hotkeys();
         }
-        let mut found = self.find_clients();
+        let mut found: Vec<(HWND, String)> = self.find_clients().into_iter().map(|h| (h, String::new())).collect();
+        found.extend(self.find_programs());
         // after a restart in the same order as before; otherwise the one used last is the first
-        found.sort_by_key(|h| self.old.iter().position(|o| o.0 == *h).unwrap_or(usize::MAX));
-        let programs = self.find_programs();
+        found.sort_by_key(|f| self.old.iter().position(|o| o.0 == f.0).unwrap_or(usize::MAX));
         let mut changed = false;
-        let games = found.len();
-        found.extend(programs.iter().map(|p| p.0));
-        for (n, eve) in found.iter().copied().enumerate() {
-            let title = window_text(eve);
+        for (eve, program) in &found {
+            let (eve, title) = (*eve, window_text(*eve));
             match self.clients.iter_mut().position(|c| c.eve == eve) {
                 None => {
-                    self.create(eve, title, if n < games { "" } else { &programs[n - games].1 });
+                    self.create(eve, title, program);
                     changed = true;
                 }
                 Some(i) => {
                     self.clients[i].missing = None;
+                    if self.clients[i].program != *program {
+                        // the title fits another line of the list of programs now
+                        self.clients[i].program.clone_from(program);
+                        if self.saved_place(i).is_some() {
+                            self.go_home(i);
+                        }
+                        self.set_text(i);
+                        self.refresh(i);
+                    }
                     if self.clients[i].title != title {
                         self.rename(i, title);
                         changed = true;
@@ -490,7 +497,7 @@ impl App {
         }
         let mut gone = false;
         self.clients.retain_mut(|c| {
-            if found.contains(&c.eve) || c.missing.get_or_insert(start).elapsed() < GONE {
+            if found.iter().any(|f| f.0 == c.eve) || c.missing.get_or_insert(start).elapsed() < GONE {
                 return true;
             }
             destroy(c);
@@ -652,12 +659,7 @@ impl App {
         if !self.cfg.extra.slow_start && !self.paused {
             self.link(i);
         }
-        if let Some(r) = self.saved_place(i) {
-            self.place_thumb(i, r);
-            self.make_room(&[i]);
-        } else {
-            self.auto_place(i);
-        }
+        self.go_home(i);
         self.set_text(i);
         self.fit_thumb(i);
         if !stay {
@@ -1126,7 +1128,7 @@ impl App {
                 self.place_thumb(i, r);
             }
             if d.moved && self.cfg.extra.auto_save {
-                self.save_thumb_positions((!d.all).then_some(d.thumb));
+                self.save_moved(&d);
             }
         }
     }
@@ -1142,12 +1144,22 @@ impl App {
     pub fn names(&self) -> Vec<String> {
         self.clients.iter().filter(|c| !c.name.is_empty() && !c.is_program()).map(|c| c.name.clone()).collect()
     }
-    /// `moved`: only this one and the ones without a saved place. Windows moves others when a screen goes away.
-    pub fn save_thumb_positions(&mut self, moved: Option<HWND>) {
+    pub fn save_thumb_positions(&mut self) {
+        // a login screen can stand somewhere else than its character
+        self.save_places(|a, i| !a.clients[i].key().is_empty());
+    }
+    /// After a drag. Windows can have moved the others, when a screen went away.
+    fn save_moved(&mut self, d: &Drag) {
+        let mut moved: Vec<HWND> = d.rects.iter().filter(|(t, r)| d.all && self.index(*t).is_some_and(|i| !self.clients[i].key().is_empty() || self.saved_place(i) == Some(*r))).map(|r| r.0).collect();
+        moved.push(d.thumb);
+        self.save_places(|a, i| moved.contains(&a.clients[i].thumb));
+    }
+    /// Saves these places and the ones of thumbnails that have no saved place yet.
+    fn save_places(&mut self, these: impl Fn(&App, usize) -> bool) {
         for i in (0..self.clients.len()).filter(|i| !self.never_shown(*i)).collect::<Vec<_>>() {
-            let (thumb, key) = (self.clients[i].thumb, self.place_key(i).to_string());
-            if !key.is_empty() && (moved.is_none_or(|m| m == thumb) || self.saved_place(i).is_none()) {
-                self.settings.set_thumb_pos(&key, window_rect(thumb));
+            let key = self.place_key(i).to_string();
+            if !key.is_empty() && (these(self, i) || self.saved_place(i).is_none()) {
+                self.settings.set_thumb_pos(&key, window_rect(self.clients[i].thumb));
             }
         }
         self.changed();
@@ -1400,7 +1412,18 @@ impl App {
         if c.key().is_empty() && self.cfg.extra.keep_place && !self.clients.iter().any(|o| o.name == c.was) { &c.was } else { c.key() }
     }
     fn saved_place(&self, i: usize) -> Option<Rect4> {
-        [&self.clients[i].name, self.place_key(i)].into_iter().filter(|n| !n.is_empty()).find_map(|n| self.settings.thumb_pos(n))
+        [self.place_key(i), &self.clients[i].name].into_iter().filter(|n| !n.is_empty()).find_map(|n| self.settings.thumb_pos(n))
+    }
+    /// To its saved place or a free one. A login screen does not cover others at the place of its character.
+    fn go_home(&mut self, i: usize) {
+        let login = self.clients[i].key().is_empty();
+        match self.saved_place(i).filter(|r| !(login && self.cfg.extra.place_free && place::covered(*r, &self.other_rects(i)))) {
+            Some(r) => {
+                self.settle(i, r);
+                self.make_room(&[i]);
+            }
+            None => self.auto_place(i),
+        }
     }
     /// Thumbnails without a saved place make room for these new ones, which have one.
     fn make_room(&mut self, new: &[usize]) {
@@ -1547,11 +1570,11 @@ impl App {
             let all = d.all;
             return self.move_drag(all);
         }
-        let (thumb, moved, one, saved) = (d.thumb, d.moved, (!d.all).then_some(d.thumb), self.cfg.extra.auto_save);
+        let thumb = d.thumb;
         let next = self.cfg.extra.gestures.get(&(keys & 15));
         if keys & (LEFT | RIGHT) != 0 && matches!(next, Some(Gesture::Move { .. } | Gesture::Resize { .. })) {
-            if moved && saved {
-                self.save_thumb_positions(one);
+            if let Some(d) = self.drag.take_if(|d| d.moved && self.cfg.extra.auto_save) {
+                self.save_moved(&d);
             }
             self.gesture(thumb, keys);
         } else {
@@ -1658,7 +1681,7 @@ impl App {
         old.set(&["g", "LastUsedProfile"], self.settings.profile().into());
         let path = ["p", "Thumbnails Behavior", "AutoSaveThumbnailPositions"];
         if self.cfg.extra.auto_save && old.get(&path) != self.settings.get(&path) {
-            self.save_thumb_positions(None);
+            self.save_thumb_positions();
         }
     }
     /// Thumbnails go back to where they were before a restart. After that the new ones get places that are free.
@@ -1673,10 +1696,12 @@ impl App {
             }
         }
         let (free, saved): (Vec<_>, Vec<_>) = new.into_iter().partition(|i| self.saved_place(*i).is_none());
+        for i in saved {
+            self.go_home(i);
+        }
         for i in free {
             self.auto_place(i);
         }
-        self.make_room(&saved);
     }
     /// Where the thumbnails are; the ones that are never shown have no place of their own.
     fn places(&self) -> Vec<(HWND, Rect4)> {
@@ -1708,7 +1733,7 @@ impl App {
                 }
             }
             "AnonymizeThumbnails" => (0..self.clients.len()).for_each(|i| self.set_text(i)),
-            "AutoSaveThumbnailPositions" if on => self.save_thumb_positions(None),
+            "AutoSaveThumbnailPositions" if on => self.save_thumb_positions(),
             "ShowThumbnailsAlwaysOnTop" => {
                 let (rects, next) = (self.places(), self.next_spot);
                 self.restart(true, true);
