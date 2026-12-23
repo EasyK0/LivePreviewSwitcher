@@ -624,6 +624,7 @@ impl App {
     }
     fn rename(&mut self, i: usize, title: String) {
         let name = clean_title(&title).to_string();
+        let hidden = self.never_shown(i);
         let c = &mut self.clients[i];
         c.title = title;
         if c.name == name {
@@ -652,7 +653,7 @@ impl App {
         if let Some(r) = rect {
             self.place_thumb(i, r);
         }
-        if rect.is_none() != name.is_empty() {
+        if rect.is_none() != name.is_empty() || rect.is_none() && hidden {
             self.auto_place(i);
         } else if rect.is_some() {
             self.make_room();
@@ -915,7 +916,8 @@ impl App {
                 let active = self.clients.iter().find(|c| c.eve == now).map_or("", |c| if c.name.is_empty() && keep { &c.was } else { &c.name });
                 let at = names.iter().position(|n| n.eq_ignore_ascii_case(active));
                 let targets: Vec<_> = names.iter().map(|n| member(n)).collect();
-                self.cycle(&names.join("\n"), at, &targets, *step)
+                let id = names.join("\n");
+                self.cycle(&id, at, self.last_place(&id), &targets, *step)
             }
             Action::First(names) => {
                 let to = names.iter().enumerate().find_map(|(i, n)| Some((i, member(n)?)));
@@ -948,7 +950,9 @@ impl App {
                 names.dedup();
                 let active = self.clients.iter().find(|c| c.eve == now).map_or("", |c| &c.name);
                 let (at, targets) = (names.iter().position(|n| *n == active), names.iter().map(|n| member(n)).collect::<Vec<_>>());
-                self.cycle(LOGGED_IN, at, &targets, 1)
+                // these lists change with every login, so only the window tells the place
+                let last = self.positions.get(LOGGED_IN).and_then(|p| names.iter().position(|n| online(n) == Some(p.1)));
+                self.cycle(LOGGED_IN, at, last, &targets, 1)
             }
             Action::Login => {
                 let mut list: Vec<HWND> = self.clients.iter().filter(|c| !c.is_program() && c.name.is_empty() && !(keep && !c.was.is_empty())).map(|c| c.eve).collect();
@@ -957,7 +961,8 @@ impl App {
                     list.reverse();
                 }
                 let targets: Vec<_> = list.iter().map(|h| Some(*h).filter(|h| self.in_groups(*h))).collect();
-                self.cycle(LOGIN, at(&list), &targets, 1)
+                let last = self.positions.get(LOGIN).and_then(|p| list.iter().position(|h| *h == p.1));
+                self.cycle(LOGIN, at(&list), last, &targets, 1)
             }
             Action::Programs { id, programs, step } => {
                 let open = lock(&PROGRAMS).clone();
@@ -966,7 +971,8 @@ impl App {
                     list.first().copied().filter(|h| !h.is_null())
                 } else {
                     let targets: Vec<_> = list.iter().map(|h| Some(*h).filter(|h| !h.is_null() && self.in_groups(*h))).collect();
-                    self.cycle(&format!("\0{id}"), at(&list), &targets, *step)
+                    let id = format!("\0{id}");
+                    self.cycle(&id, at(&list), self.last_place(&id), &targets, *step)
                 }
             }
             Action::CloseActive => {
@@ -1057,8 +1063,11 @@ impl App {
         self.clients.iter().filter(|c| !c.name.is_empty() && !c.is_program()).map(|c| c.name.clone()).collect()
     }
     pub fn save_thumb_positions(&mut self) {
-        for c in self.clients.iter().filter(|c| !c.key().is_empty()) {
-            self.settings.set_thumb_pos(c.key(), window_rect(c.thumb));
+        for i in (0..self.clients.len()).filter(|i| !self.never_shown(*i)).collect::<Vec<_>>() {
+            let c = &self.clients[i];
+            if !c.key().is_empty() {
+                self.settings.set_thumb_pos(c.key(), window_rect(c.thumb));
+            }
         }
         self.changed();
     }
@@ -1345,13 +1354,15 @@ impl App {
         }
         fast
     }
-    /// The next target of a group. `at`: place of the active client.
-    fn cycle(&mut self, id: &str, at: Option<usize>, targets: &[Option<HWND>], step: i32) -> Option<HWND> {
+    /// The last place in a group.
+    fn last_place(&self, id: &str) -> Option<usize> {
+        self.positions.get(id).map(|p| p.0)
+    }
+    /// The next target of a group. `at`: place of the active client, `last`: the place before.
+    fn cycle(&mut self, id: &str, at: Option<usize>, last: Option<usize>, targets: &[Option<HWND>], step: i32) -> Option<HWND> {
         if self.too_fast() {
             return None;
         }
-        // the lists of clients change with every login, so only the window tells the place there
-        let last = self.positions.get(id).and_then(|(i, h)| if [LOGIN, LOGGED_IN].contains(&id) { targets.iter().position(|t| *t == Some(*h)) } else { Some(*i) });
         let at = match self.after_quick.take() {
             _ if self.cfg.extra.keep_positions => last,
             Some(true) => last,
@@ -1526,8 +1537,9 @@ impl App {
             }
         }
     }
+    /// Where the thumbnails are; the ones that are never shown have no place of their own.
     fn places(&self) -> Vec<(HWND, Rect4)> {
-        self.clients.iter().map(|c| (c.eve, window_rect(c.thumb))).collect()
+        self.clients.iter().enumerate().filter(|(i, _)| !self.never_shown(*i)).map(|(_, c)| (c.eve, window_rect(c.thumb))).collect()
     }
     pub fn extra(&self) -> &Extra {
         &self.cfg.extra

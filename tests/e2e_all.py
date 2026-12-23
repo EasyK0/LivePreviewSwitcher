@@ -241,6 +241,7 @@ def t_automatic_placement(w):
     s = new(); s['_Profiles']['T']['Thumbnail Positions'] = {}; s['global_Settings']['ThumbnailStartLocation'] = dict(x=30, y=40, width=200, height=100); w.start(s)
     assert sorted(rect(h) for h in w.thumbs().values()) == [(30 + 200 * i, 40, 200, 100) for i in range(4)]; w.stop()
     s['_Profiles']['T']['Thumbnails Behavior'] = dict(ShiftThumbsDirection=5, ShiftThumbVerticalStep=130); s['_Profiles']['T']['Thumbnail Visibility'] = {NAMES[1]: 1}; w.start(s); assert sorted(rect(h)[1] for n, h in w.thumbs().items() if n != NAMES[1]) == [40, 170, 300], 'a character without a thumbnail takes no place'
+    w.menu('Save Thumbnail Positions'); time.sleep(0.4); assert NAMES[1] not in w.profile()['Thumbnail Positions']; s = Gui(w); s.page('Visibility'); s.click('Remove(Hidden, 0)'); s.apply(); assert sorted(rect(h)[1] for h in w.thumbs().values()) == [40, 170, 300, 430], 'it gets one when it is shown'
 
 def t_remembered_places(w):
     s = new(Hotkeys_Settings=dict(KeepGroupsPositions=1, QuickGroupHotkey='F17', Login_Screen_Cycle_Hotkey='F19')); s['_Profiles']['T']['Hotkey Groups']['Main'].update(Characters=NAMES, FirstCharHotkey='F22'); w.start(s); w.focus(w.clients[NAMES[3]]); go = lambda key_, n: (w.tap(*key_.split()), w.active(NAMES[n]), time.sleep(0.3))

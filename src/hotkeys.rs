@@ -2,7 +2,7 @@
 //! `Engine` decides what a key event does; `hook` feeds it from Windows on a thread of its own.
 use crate::extra::Program;
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, VkKeyScanExW, VkKeyScanW};
 
@@ -354,8 +354,8 @@ pub struct Engine {
     prefixes: Vec<(Event, bool, Option<usize>)>,
     /// The key that went down last.
     last: (u16, bool),
-    /// The key that went down last, when its first press was not swallowed.
-    through: Option<(u16, bool)>,
+    /// Keys whose press was not swallowed and that are not up again.
+    through: HashSet<(u16, bool)>,
     /// The last event was the repeat of a held key.
     pub held: bool,
     down: bool,
@@ -373,8 +373,8 @@ impl Engine {
             return self.on_up(list, e, mods, live);
         }
         let out = self.on_down(list, e, mods, live);
-        if !self.held {
-            self.through = (!out.swallow).then_some(e.id());
+        if !out.swallow {
+            self.through.insert(e.id());
         }
         out
     }
@@ -446,7 +446,7 @@ impl Engine {
         self.held = false;
         self.down &= self.last != e.id();
         // a key whose press got through (its hotkey only matched later) must not stay down
-        let through = self.through.take_if(|k| *k == e.id()).is_some() || mods & own != 0;
+        let through = self.through.remove(&e.id()) || mods & own != 0;
         let swallow = self.swallowed.remove(&e.id()).is_some() && !through;
         let mods = mods & !own;
         let mut fire = None;
@@ -663,6 +663,12 @@ mod tests {
         assert_eq!(e.on_event(&l, ev(0x70, false, 60), 0, |_| true), out(false, None));
         assert_eq!(e.on_event(&l, ev(0x70, true, 90), 0, |_| true), out(true, Some(0)));
         assert_eq!(e.on_event(&l, ev(0x70, false, 99), 0, |_| true), out(true, None));
+        // a mouse button does not end the repeating of a key
+        let l = [hk("XButton1 & 1")];
+        assert_eq!(e.on_event(&l, ev(0x31, true, 100), 0, |_| true), out(false, None));
+        e.on_event(&l, ev(5, true, 110), 0, |_| true);
+        assert_eq!(e.on_event(&l, ev(0x31, true, 130), 0, |_| true), out(true, Some(0)));
+        assert_eq!(e.on_event(&l, ev(0x31, false, 150), 0, |_| true), out(false, None));
     }
     #[test]
     fn same_key_for_two_characters() {
