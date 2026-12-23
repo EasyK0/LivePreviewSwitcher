@@ -378,8 +378,12 @@ impl Page_<'_> {
             Kind::Lines => 260,
             _ => 240,
         };
-        let warn = if kind == Kind::Key { self.also(slot) } else { String::new() };
         let value = slot.read(&self.ui.draft);
+        let warn = match kind {
+            Kind::Key => self.also(slot),
+            Kind::Folder if !value.is_empty() && !std::path::Path::new(&value).is_dir() => "This folder is not there.".into(),
+            _ => String::new(),
+        };
         if kind == Kind::Lines {
             // room for some lines
             let first = self.items.len();
