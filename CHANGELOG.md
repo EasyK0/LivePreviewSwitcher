@@ -8,7 +8,7 @@ All notable changes to LivePreviewSwitcher. Adding a new version at the top publ
 
 The whole program is rewritten in Rust, with many new functions. There is one version now instead of High, Systems and Ultimate, and it uses the same settings file.
 
-**Updating:** close the old program and put the new exe into its folder, or start the new exe anywhere, answer "Yes" to the question about older settings and choose your old `EVE-X-Preview.json`. Profiles, hotkeys, colours and positions are kept, also from the original EVE-X-Preview. The text on the thumbnails is as in Ultimate: white and as large as fits. For the text size and colours you set in High or the original, turn off "Fit the text to the thumbnail" on the page Appearance.
+**Updating:** close the old program and put the new exe into its folder, or start the new exe anywhere, answer "Yes" to the question about older settings and choose your old `EVE-X-Preview.json`. Then change shortcuts and autostart entries to `EVE-X-Preview.exe` and delete the old exe. Profiles, hotkeys, colours and positions are kept, also from the original EVE-X-Preview. The text on the thumbnails is as in Ultimate: white and as large as fits. For the text size and colours you set in High or the original, turn off "Fit the text to the thumbnail" on the page Appearance.
 
 New:
 

@@ -45,6 +45,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: usize, l: isize) -> isiz
             app::TIMER_SAVE => _ = app::with(|a| a.save()),
             app::TIMER_ALERT => _ = app::with(|a| a.alert_tick()),
             tray::TIMER_TIP => tray::hide_tip(),
+            tray::TIMER_ICON => tray::add(),
             _ => {}
         },
         APP_TICK => _ = app::with(|a| a.tick()),

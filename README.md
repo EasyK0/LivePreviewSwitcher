@@ -20,6 +20,7 @@ Your profiles, hotkeys, colours and thumbnail positions are in the file `EVE-X-P
 2. Do one of these:
    - put the new exe into the folder of the old one, or
    - start the new exe anywhere, answer **Yes** when it asks about the settings of an older version, and choose the old `EVE-X-Preview.json`. The file is copied; the old one stays as it is.
+3. Change your shortcuts and autostart entries to `EVE-X-Preview.exe` and delete the old exe. High, Systems and Ultimate had other file names, so an old shortcut still starts the old program, and the two must not run at the same time.
 
 Files of the [EVE-X-Preview by khivus](https://github.com/khivus/EVE-X-Preview) (settings version 1 to 3) work too. Settings that belong to a whole profile there but to the whole program here (thumbnail snapping, start position, delay before minimizing, "Suspend Hotkeys") are taken from the profile that was active. The file as it was is kept as `EVE-X-Preview.json.original`.
 

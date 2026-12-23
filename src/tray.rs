@@ -13,6 +13,7 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub const TIMER_TIP: usize = 10;
+pub const TIMER_ICON: usize = 11;
 const NAME: &str = "EVE-X-Preview";
 
 const OPEN: usize = 1;
@@ -68,7 +69,7 @@ thread_local!(static TIP: Cell<HWND> = const { Cell::new(null_mut()) });
 fn main_window() -> HWND {
     MAIN.load(Relaxed) as HWND
 }
-fn notify(action: NOTIFY_ICON_MESSAGE) {
+fn notify(action: NOTIFY_ICON_MESSAGE) -> bool {
     // SAFETY: the structure is initialized and only read during the call
     unsafe {
         let mut d: NOTIFYICONDATAW = std::mem::zeroed();
@@ -83,11 +84,20 @@ fn notify(action: NOTIFY_ICON_MESSAGE) {
         for (to, from) in d.szTip.iter_mut().zip(NAME.encode_utf16()) {
             *to = from;
         }
-        Shell_NotifyIconW(action, &d);
+        Shell_NotifyIconW(action, &d) != 0
     }
 }
+/// Right after the logon Windows can be too busy to answer; then the icon may be there or not.
 pub fn add() {
-    notify(NIM_ADD);
+    let done = notify(NIM_ADD) || notify(NIM_MODIFY);
+    // SAFETY: timer on our own window
+    unsafe {
+        if done {
+            KillTimer(main_window(), TIMER_ICON);
+        } else {
+            SetTimer(main_window(), TIMER_ICON, 3000, None);
+        }
+    }
 }
 pub fn remove() {
     notify(NIM_DELETE);
