@@ -91,13 +91,17 @@ pub fn cursor() -> (i32, i32) {
 pub fn is_game(h: HWND) -> Option<bool> {
     exe_name(h).map(|n| n == "exefile.exe")
 }
+pub fn process_of(h: HWND) -> u32 {
+    let mut id = 0;
+    // SAFETY: the number lives until the call returns
+    unsafe { GetWindowThreadProcessId(h, &mut id) };
+    id
+}
 /// File name of the program a window belongs to, in small letters.
 fn exe_name(h: HWND) -> Option<String> {
     // SAFETY: the process handle is closed, the buffer is as long as stated
     unsafe {
-        let mut pid = 0;
-        GetWindowThreadProcessId(h, &mut pid);
-        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_of(h));
         if p.is_null() {
             return None;
         }
@@ -113,9 +117,7 @@ pub fn program_windows() -> Vec<(HWND, String, String)> {
     unsafe extern "system" fn add(h: HWND, list: LPARAM) -> i32 {
         // SAFETY: the pointer passed below; state queries
         unsafe {
-            let mut pid = 0;
-            GetWindowThreadProcessId(h, &mut pid);
-            if IsWindowVisible(h) != 0 && pid != GetCurrentProcessId() && GetWindowTextLengthW(h) > 0 {
+            if IsWindowVisible(h) != 0 && process_of(h) != GetCurrentProcessId() && GetWindowTextLengthW(h) > 0 {
                 (*(list as *mut Vec<HWND>)).push(h);
             }
         }

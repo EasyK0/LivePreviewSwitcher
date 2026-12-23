@@ -137,6 +137,20 @@ def t_close_with_changes(w):
     s = Gui(w); s.click(t); u.PostMessageW(s.h, 0x10, 0, 0); w.answer(7); until(lambda: not u.IsWindow(s.h), 'closed'); time.sleep(0.3); assert ts(w.saved())['ShowThumbnailTextOverlay'] == 0
     s = Gui(w); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed without a question')
 
+def t_second_start_with_changes(w):
+    """The running program asks first, the new one waits for the answer."""
+    w.start(new()); s = Gui(w); s.click('Toggle(Path(["p", "Thumbnail Settings", "ShowThumbnailTextOverlay"]))'); old = w.app
+    for button in (2, 7):
+        w.start(keep=True, wait=False); second = w.app; time.sleep(4); assert second.poll() is None and not wins('#32770', second.pid), 'it waits'
+        w.app = old; assert 'apply the changes' in w.answer(button)
+        if button == 2: assert second.wait(6) == 0 and old.poll() is None and u.IsWindow(s.h), 'Cancel'
+    assert old.wait(3) == 0; w.app = second; until(lambda: w.main() and len(w.thumbs()) == 4, 'the new one runs', 5)
+
+def t_input_next_to_a_box(w):
+    """Enter and Esc work in an input field while a warning is on the screen."""
+    s = new(); s['_Profiles']['T']['Hotkeys'] = [{NAMES[0]: 'nonsense'}]; w.start(s); s = Gui(w); s.page('Profile management'); box = next(iter(wins('#32770', w.app.pid)))
+    s.type('Edit(Profile', 'Renamed'); assert s.has('Renamed'); s.type('Edit(Profile', 'Unwanted', 0x1B); assert s.has('Renamed') and not s.has('Unwanted') and u.IsWindow(box); w.focus(box); w.answer(2); s.click('Discard')
+
 def t_record(w):
     w.start(new()); s = Gui(w); s.page('Keyboard shortcuts'); w.focus(s.h); path = '(Path(["p", "Hotkeys Settings", "SwitchToPreviousWindow_Hotkey"]))'
     for keys, stored in ((('f14',), 'F14'), (('ctrl', 'shift', 'f13'), '^+F13'), (('alt', 'f2'), '!F2'), (('alt',), 'LAlt'), (('lctrl',), 'LCtrl'), (('a',), 'a')):
@@ -305,6 +319,12 @@ def t_alerts(w):
     log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[1]) == '2196F3', 'alert border'); until(lambda: edge(w, NAMES[1]) != '2196F3', 'it ends'); assert edge(w, NAMES[2]) != '2196F3'
     log.write('(combat) <color=0xffffffff><b>Warp scramble attempt</b> <color=0x77ffffff><font size=10>from</font> <b>Test Pilot</b> <font size=10>to <b>you!</b>'); until(lambda: edge(w, NAMES[1]) == 'F2FF00', 'second alert')
     w.tap('f14'); w.active(NAMES[1]); until(lambda: edge(w, NAMES[1]) == 'E36A0D' and edge(w, NAMES[1], 5) != 'F2FF00', 'switching ends it'); time.sleep(0.6); assert 'sound could not' not in open(os.path.join(w.dir, 'EVE-X-diag.log')).read()
+
+def t_alerts_at_once(w):
+    """Two alerts in one reading: both are heard, each kind once. A sound that is not there is told in the log."""
+    s = new(Game_Logs_Monitoring=dict(monitoredEvents=events(warpDisrupted=dict(color='F2FF00', sound='no1.wav'), gateJumped=dict(color='2196F3', sound='no2.wav')), monitoringInterval=300)); log = Log(w, NAMES[1]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.8)
+    scram = '(combat) <b>Warp scramble attempt</b> from <b>Test Pilot</b> to <b>you!</b>'; log.write('\r\n'.join([scram] + [f'[ {log.now()} ] {t}' for t in ('(None) Jumping from Kino to Archee', scram)])); time.sleep(1)
+    said = open(os.path.join(w.dir, 'EVE-X-diag.log')).read().count('sound could not'); assert said == 2, said
 
 def t_alert_and_active_border(w):
     s = new(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), flashBorderInterval=60000, eventDisplayDuration=3000, monitoringInterval=100, supressForFocused=0)); log = Log(w, NAMES[0]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5)

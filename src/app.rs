@@ -1465,19 +1465,11 @@ impl App {
     }
     /// The log reader found new alerts.
     pub fn new_alerts(&mut self) {
-        let mut list: Vec<(String, usize)> = vec![];
-        for (name, event) in std::mem::take(&mut *lock(&ALERTS)) {
-            // one per character: the last or the first one
-            match list.iter_mut().find(|l| l.0 == name) {
-                Some(l) if self.cfg.extra.latest_alert => l.1 = event,
-                Some(_) => {}
-                None => list.push((name, event)),
-            }
-        }
+        let mut done: Vec<(usize, usize)> = vec![];
         // SAFETY: state query
         let fg = unsafe { GetForegroundWindow() };
         let now = Instant::now();
-        for (name, event) in list {
+        for (name, event) in std::mem::take(&mut *lock(&ALERTS)) {
             let Some(i) = self.clients.iter().position(|c| c.name == name && !c.is_program()) else { continue };
             let x: &Extra = &self.cfg.extra;
             let c = &mut self.clients[i];
@@ -1488,9 +1480,15 @@ impl App {
             }
             let after = |ms: u32| now + Duration::from_millis(ms as u64);
             c.alert = Some(Shown { event, until: after(x.alert_time), visible: !hide, on: true, next: after(x.flash.unwrap_or(0)) });
-            if !mute {
+            // each kind has its own sound, also when several come at once
+            if !mute && !done.contains(&(i, event)) {
                 sound::play_alert(x, event);
             }
+            done.push((i, event));
+        }
+        done.sort_unstable();
+        done.dedup_by_key(|d| d.0);
+        for (i, _) in done {
             self.set_text(i);
             self.shape_border(i);
             self.timer(TIMER_ALERT, 50);
@@ -1775,9 +1773,7 @@ fn start_time(h: HWND) -> u64 {
     use windows_sys::Win32::System::Threading::*;
     // SAFETY: the process handle is closed, all structures are valid for writing
     unsafe {
-        let mut pid = 0;
-        GetWindowThreadProcessId(h, &mut pid);
-        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_of(h));
         let mut t = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 4];
         let [start, end, kernel, user] = &mut t;
         GetProcessTimes(p, start, end, kernel, user);
