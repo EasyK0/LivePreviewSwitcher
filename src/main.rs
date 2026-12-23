@@ -181,7 +181,7 @@ fn import_settings(dir: &std::path::Path) {
         let Some(from) = win::pick_file(null_mut(), "EVE-X-Preview settings (*.json)\0*.json;*.json.original\0", "Choose EVE-X-Preview.json from the folder of the old version") else { continue };
         let error = match std::fs::read(from) {
             Ok(b) if settings::parse(&b).is_none() => "This is not an EVE-X-Preview settings file, or it is damaged.".into(),
-            Ok(b) => match std::fs::write(&to, b) {
+            Ok(b) => match settings::replace_file(&to, &b, false) {
                 Ok(()) => return,
                 Err(e) => format!("The settings could not be copied: {e}"),
             },

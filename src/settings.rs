@@ -173,6 +173,11 @@ fn plain_names(v: &Value) -> Value {
         _ => v.clone(),
     }
 }
+fn take(to: &mut Value, own: &Value) {
+    if !own.is_null() {
+        *to = plain_names(own);
+    }
+}
 /// Settings of the EVE-X-Preview by khivus, which writes a "settings_version": the same settings in other
 /// places. A profile can use a section of the profile "Default" instead of its own.
 fn convert(root: &Value, default: &Value) -> Value {
@@ -310,6 +315,26 @@ fn convert(root: &Value, default: &Value) -> Value {
     }
     for key in extra["global_Settings"].as_object().into_iter().flat_map(Map::keys) {
         put(&["global_Settings", key], &root[key]);
+    }
+    // a shared section keeps the profile's own settings, which come back when it is no longer shared
+    for (name, own) in profiles.as_object().into_iter().flatten() {
+        let p = &mut new["_Profiles"][name];
+        for section in p["SharedSections"].as_array().cloned().unwrap_or_default().iter().filter_map(Value::as_str) {
+            match section {
+                "Hotkeys" => take(&mut p[section], &own[KEYS]["CharacterHotkeys"]),
+                "Hotkey Groups" | "Custom Colors" | "Thumbnail Visibility" => take(&mut p[section], &own[section]),
+                _ => {
+                    for (key, v) in p[section].as_object_mut().into_iter().flatten() {
+                        let group = match key.as_str() {
+                            "HideThumbnailsOnLostFocus" | "ShowThumbnailsAlwaysOnTop" => BEHAVIOR,
+                            _ if section == "Thumbnail Settings" => LOOK,
+                            _ => section,
+                        };
+                        take(v, &own[group][key]);
+                    }
+                }
+            }
+        }
     }
     new["global_Settings"]["LastUsedProfile"] = active.into();
     new
@@ -864,7 +889,7 @@ mod tests {
         for k in ["FitText", "suppressFocusedEventSounds", "hideDPSForFocused"] {
             p.as_object_mut().unwrap().values_mut().filter_map(Value::as_object_mut).for_each(|s| _ = s.remove(k));
         }
-        let shared = serde_json::json!({"SettingsInheritance": {"mouse-actions": 1, "dps": 1, "labels": 1, "layout": 1}, "ActivationHotkey": "^F5"});
+        let shared = serde_json::json!({"SettingsInheritance": {"mouse-actions": 1, "dps": 1, "labels": 1, "layout": 1}, "ActivationHotkey": "^F5", "DPS Monitoring": {"dpsAverageSeconds": 44}});
         let file = serde_json::json!({"settings_version": "3", "LastUsedProfile": "Default", "MasterSoundVolume": 150, "_Profiles": {"Default": p, "Two": shared}});
         fs::write(d.join(FILE), file.to_string()).unwrap();
         let mut s = load(&d);
@@ -882,6 +907,11 @@ mod tests {
         s.set(&["p", "DPS Monitoring", "dpsAverageSeconds"], 5.into());
         s.set(&["g", "LastUsedProfile"], "Default".into());
         assert_eq!(text(s.get(&["p", "DPS Monitoring", "dpsAverageSeconds"])), "5");
+        // the own settings come back when a section is no longer shared
+        s.set(&["g", "LastUsedProfile"], "Two".into());
+        s.set(&["p", "SharedSections"], Value::Array(vec![]));
+        assert_eq!(text(s.get(&["p", "DPS Monitoring", "dpsAverageSeconds"])), "44");
+        s.set(&["g", "LastUsedProfile"], "Default".into());
         let c = Cfg::new(&s);
         assert!(c.warnings.is_empty(), "{:?}", c.warnings);
         let x = c.extra;
