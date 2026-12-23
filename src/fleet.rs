@@ -815,6 +815,9 @@ impl Desk {
             self.status = Status::NoLogin;
             return;
         }
+        if all {
+            self.data.ids.retain(|_, id| *id != 0); // a new character can be known by now
+        }
         self.look_at_clients();
         let mut status = Status::NoFleet;
         let mut offline = false;
@@ -1300,7 +1303,7 @@ impl Desk {
         fill(&mut self.data.folders, d.folders);
         fill(&mut self.data.layouts, d.layouts);
         self.data.names.extend(d.names);
-        self.data.ids.extend(d.ids);
+        self.data.ids.extend(d.ids.into_iter().filter(|i| i.1 != 0));
         for (to, from) in [(&mut self.data.layout, d.layout), (&mut self.data.group, d.group)] {
             if to.is_empty() {
                 *to = from;
@@ -1472,7 +1475,7 @@ pub fn start(dir: &Path) {
     if JOBS.set(to).is_err() {
         return;
     }
-    let clients = || lock(&CLIENTS).iter().map(|c| c.1.clone()).filter(|n| !n.is_empty()).collect();
+    let clients = || lock(&CLIENTS).iter().filter(|c| c.2).map(|c| c.1.clone()).collect();
     let mut desk = Desk::new(dir, Box::new(request), Box::new(clients), Box::new(crate::logs::now_utc));
     show(&desk);
     std::thread::spawn(move || loop {
@@ -1868,6 +1871,12 @@ mod tests {
         t.d.invite_name("Nobody");
         assert_eq!((t.invited().len(), t.d.log[0].text.as_str()), (1, "There is no character named Nobody"));
         assert!(t.d.state().known().contains(&1015));
+        // a running client whose character was unknown until now
+        t.d.data.ids.insert("Pilot 13".into(), 0);
+        t.d.look_at_clients();
+        assert!(!t.d.running.contains(&1013));
+        t.d.refresh();
+        assert!(t.d.running.contains(&1013));
     }
     #[test]
     fn kicks_and_brings_back() {
