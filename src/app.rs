@@ -147,8 +147,10 @@ pub struct App {
     quick_count: u32,
     colors: SystemColors,
     next_spot: Option<(i32, i32)>,
-    /// Client windows that must not be moved to their saved positions.
-    stay: Vec<(HWND, String)>,
+    /// During a restart: window, name and last name of the clients before it, in the order of their places.
+    old: Vec<(HWND, String, String)>,
+    /// During a restart: the client windows are not moved to their saved positions.
+    stay: bool,
     /// Windows of other programs and when they were last looked for.
     programs: (Vec<(HWND, String)>, Option<Instant>),
     /// A character is logged in for the fleet, so its shortcuts count.
@@ -197,7 +199,8 @@ pub fn init(main: HWND, settings: Settings) {
         quick_count: 0,
         colors: SystemColors::default(),
         next_spot: None,
-        stay: vec![],
+        old: vec![],
+        stay: false,
         programs: (vec![], None),
         fleet: false,
     };
@@ -228,8 +231,11 @@ impl App {
     /// `keep`: thumbnails hidden with the mouse stay hidden. `stay`: the client windows stay where they are.
     fn restart(&mut self, keep: bool, stay: bool) {
         self.stop_drag();
-        let old = std::mem::take(&mut self.clients);
-        self.stay = old.iter().filter(|_| stay).map(|c| (c.eve, c.name.clone())).collect();
+        let mut old = std::mem::take(&mut self.clients);
+        let grid = self.grid(0, 0);
+        old.sort_by_cached_key(|c| grid.order(window_rect(c.thumb)));
+        self.old = old.iter().map(|c| (c.eve, c.name.clone(), c.was.clone())).collect();
+        self.stay = stay;
         self.next_spot = None;
         for c in &old {
             destroy(c);
@@ -253,12 +259,12 @@ impl App {
         }
         self.update_hotkeys();
         self.tick();
-        self.stay.clear();
+        self.old.clear();
         // the Quick Group and the like belong to the windows, not to the settings
         for o in old {
             if let Some(i) = self.clients.iter().position(|c| c.eve == o.eve) {
                 let c = &mut self.clients[i];
-                (c.was, c.excluded, c.quick) = (o.was, o.excluded, o.quick);
+                (c.excluded, c.quick) = (o.excluded, o.quick);
                 c.place = c.place.or(o.place);
                 c.restoring = o.restoring;
                 c.hidden = keep && o.hidden;
@@ -454,6 +460,8 @@ impl App {
             self.update_hotkeys();
         }
         let mut found = self.find_clients();
+        // after a restart in the same order as before; otherwise the one used last is the first
+        found.sort_by_key(|h| self.old.iter().position(|o| o.0 == *h).unwrap_or(usize::MAX));
         let programs = self.find_programs();
         let mut changed = false;
         let games = found.len();
@@ -613,9 +621,10 @@ impl App {
 
     fn create(&mut self, eve: HWND, title: String, program: &str) {
         let name = clean_title(&title).to_string();
-        let saved = self.settings.thumb_pos(&name).filter(|_| !name.is_empty()).or_else(|| self.settings.thumb_pos(program).filter(|_| !program.is_empty()));
-        let rect = saved.unwrap_or(self.cfg.start);
-        let [thumb, overlay, border] = new_windows(&self.cfg, self.main, &name, rect);
+        let old = self.old.iter().find(|o| o.0 == eve);
+        let was = old.filter(|_| name.is_empty()).map_or(&name, |o| &o.2).clone();
+        let stay = self.stay && old.is_some_and(|o| o.1 == name);
+        let [thumb, overlay, border] = new_windows(&self.cfg, self.main, &name, self.cfg.start);
         let client = Client {
             eve,
             title,
@@ -630,7 +639,7 @@ impl App {
             frame: None,
             missing: None,
             program: program.to_string(),
-            was: name.clone(),
+            was,
             linked: false,
             hidden: false,
             excluded: false,
@@ -643,14 +652,15 @@ impl App {
         if !self.cfg.extra.slow_start && !self.paused {
             self.link(i);
         }
-        if saved.is_none() {
-            self.auto_place(i);
-        } else {
+        if let Some(r) = self.saved_place(i) {
+            self.place_thumb(i, r);
             self.make_room(&[i]);
+        } else {
+            self.auto_place(i);
         }
         self.set_text(i);
         self.fit_thumb(i);
-        if !self.stay.contains(&(eve, name.clone())) {
+        if !stay {
             self.restore_client(i);
         }
         self.shape_border(i);
@@ -668,7 +678,9 @@ impl App {
     }
     fn rename(&mut self, i: usize, title: String) {
         let name = clean_title(&title).to_string();
-        let hidden = self.never_shown(i);
+        let (hidden, before) = (self.never_shown(i), window_rect(self.clients[i].thumb));
+        // its own place in the row: without the search for free places it would move on at every login
+        let placed = !self.cfg.extra.place_free && !hidden && self.saved_place(i).is_none() && (self.cfg.extra.place_login || before != self.cfg.start) && !self.other_rects(i).iter().any(|o| (o.0, o.1) == (before.0, before.1));
         let c = &mut self.clients[i];
         c.title = title;
         if c.name == name {
@@ -699,10 +711,10 @@ impl App {
             self.settle(i, r);
         }
         // the thumbnail of the same character stays where it was, unless another one stands there now
-        let stays = again && !(self.cfg.extra.place_free && place::covered(window_rect(self.clients[i].thumb), &self.other_rects(i)));
+        let stays = placed && !name.is_empty() || again && !(self.cfg.extra.place_free && place::covered(before, &self.other_rects(i)));
         if (rect.is_none() != name.is_empty() || rect.is_none() && hidden) && !stays {
             self.auto_place(i);
-        } else if rect.is_some() {
+        } else if rect.is_some_and(|r| r != before || hidden) {
             self.make_room(&[i]);
         }
         self.set_text(i);
@@ -1114,7 +1126,7 @@ impl App {
                 self.place_thumb(i, r);
             }
             if d.moved && self.cfg.extra.auto_save {
-                self.save_thumb_positions();
+                self.save_thumb_positions((!d.all).then_some(d.thumb));
             }
         }
     }
@@ -1130,11 +1142,12 @@ impl App {
     pub fn names(&self) -> Vec<String> {
         self.clients.iter().filter(|c| !c.name.is_empty() && !c.is_program()).map(|c| c.name.clone()).collect()
     }
-    pub fn save_thumb_positions(&mut self) {
+    /// `moved`: only this one and the ones without a saved place. Windows moves others when a screen goes away.
+    pub fn save_thumb_positions(&mut self, moved: Option<HWND>) {
         for i in (0..self.clients.len()).filter(|i| !self.never_shown(*i)).collect::<Vec<_>>() {
-            let c = &self.clients[i];
-            if !c.key().is_empty() {
-                self.settings.set_thumb_pos(c.key(), window_rect(c.thumb));
+            let (thumb, key) = (self.clients[i].thumb, self.place_key(i).to_string());
+            if !key.is_empty() && (moved.is_none_or(|m| m == thumb) || self.saved_place(i).is_none()) {
+                self.settings.set_thumb_pos(&key, window_rect(thumb));
             }
         }
         self.changed();
@@ -1381,9 +1394,13 @@ impl App {
         let c = &self.clients[i];
         self.cfg.is_hidden(&c.name) || self.cfg.is_hidden(c.key())
     }
-    fn no_saved_place(&self, i: usize) -> bool {
+    /// The name its place is saved under. A login screen can keep the place of its character.
+    fn place_key(&self, i: usize) -> &str {
         let c = &self.clients[i];
-        self.settings.thumb_pos(&c.name).or_else(|| self.settings.thumb_pos(c.key())).is_none()
+        if c.key().is_empty() && self.cfg.extra.keep_place && !self.clients.iter().any(|o| o.name == c.was) { &c.was } else { c.key() }
+    }
+    fn saved_place(&self, i: usize) -> Option<Rect4> {
+        [&self.clients[i].name, self.place_key(i)].into_iter().filter(|n| !n.is_empty()).find_map(|n| self.settings.thumb_pos(n))
     }
     /// Thumbnails without a saved place make room for these new ones, which have one.
     fn make_room(&mut self, new: &[usize]) {
@@ -1394,8 +1411,14 @@ impl App {
         for i in 0..self.clients.len() {
             let c = &self.clients[i];
             let r = window_rect(c.thumb);
-            let in_the_way = |n: &usize| !self.never_shown(*n) && place::overlap(&r, &window_rect(self.clients[*n].thumb));
-            if (if c.name.is_empty() { login } else { named }) && self.no_saved_place(i) && new.iter().any(in_the_way) {
+            let empty = c.name.is_empty();
+            // a login screen on the place of its character goes only when it cannot be seen there
+            let kept = empty && self.cfg.extra.keep_place && !c.was.is_empty();
+            let in_the_way = |n: &usize| {
+                let o = window_rect(self.clients[*n].thumb);
+                *n != i && !self.never_shown(*n) && if kept { place::covered(r, &[o]) } else { place::overlap(&r, &o) }
+            };
+            if (if empty { login } else { named && self.saved_place(i).is_none() }) && new.iter().any(in_the_way) {
                 self.auto_place(i);
             }
         }
@@ -1404,7 +1427,7 @@ impl App {
     pub fn recover(&mut self) -> usize {
         let screens = place::monitors();
         let mut n = 0;
-        for i in 0..self.clients.len() {
+        for i in (0..self.clients.len()).filter(|i| !self.never_shown(*i)).collect::<Vec<_>>() {
             let r = window_rect(self.clients[i].thumb);
             if let Some((x, y)) = place::recover(r, &screens) {
                 // not behind another one, which can have come from the same place outside
@@ -1412,7 +1435,7 @@ impl App {
                 let (x, y) = if place::covered((x, y, r.2, r.3), &taken) { self.grid(r.2, r.3).free_anywhere(&taken, &place::monitors()) } else { None }.unwrap_or((x, y));
                 let to = (x, y, r.2, r.3);
                 self.place_thumb(i, to);
-                let key = self.clients[i].key().to_string();
+                let key = self.place_key(i).to_string();
                 if !key.is_empty() {
                     self.settings.set_thumb_pos(&key, to);
                     self.changed();
@@ -1524,11 +1547,11 @@ impl App {
             let all = d.all;
             return self.move_drag(all);
         }
-        let (thumb, moved, saved) = (d.thumb, d.moved, self.cfg.extra.auto_save);
+        let (thumb, moved, one, saved) = (d.thumb, d.moved, (!d.all).then_some(d.thumb), self.cfg.extra.auto_save);
         let next = self.cfg.extra.gestures.get(&(keys & 15));
         if keys & (LEFT | RIGHT) != 0 && matches!(next, Some(Gesture::Move { .. } | Gesture::Resize { .. })) {
             if moved && saved {
-                self.save_thumb_positions();
+                self.save_thumb_positions(one);
             }
             self.gesture(thumb, keys);
         } else {
@@ -1603,7 +1626,8 @@ impl App {
     // switches in the tray menu
 
     /// Settings from the settings window. Thumbnails stay where they are, unless their place was changed there.
-    pub fn apply(&mut self, s: Settings, renamed: &[(String, String)]) {
+    /// `sizes`: the ones with a saved place get their saved size.
+    pub fn apply(&mut self, s: Settings, renamed: &[(String, String)], sizes: bool) {
         let (mut rects, next) = (self.places(), self.next_spot);
         let mut old = std::mem::replace(&mut self.settings, s);
         for (from, to) in renamed {
@@ -1621,14 +1645,20 @@ impl App {
         self.restart(!all_back && same, same);
         if same {
             // a new start position is for the ones without a place of their own
-            rects.retain(|r| self.clients.iter().enumerate().any(|(i, c)| c.eve == r.0 && old.thumb_pos(c.key()) == self.settings.thumb_pos(c.key()) && !(start && self.no_saved_place(i))));
+            let place = |s: &Settings, c: &Client| s.thumb_pos(c.key()).map(|r| if sizes { (r.0, r.1, 0, 0) } else { r });
+            rects.retain(|r| self.clients.iter().enumerate().any(|(i, c)| c.eve == r.0 && place(&old, c) == place(&self.settings, c) && !(start && self.saved_place(i).is_none())));
+            for (eve, r) in rects.iter_mut().filter(|_| sizes) {
+                if let Some(saved) = self.clients.iter().position(|c| c.eve == *eve).and_then(|i| self.saved_place(i)) {
+                    (r.2, r.3) = (saved.2, saved.3);
+                }
+            }
             self.put_back(&rects, next.filter(|_| !start));
         }
         // turned on for this profile: saves the places at once, as in the tray menu
         old.set(&["g", "LastUsedProfile"], self.settings.profile().into());
         let path = ["p", "Thumbnails Behavior", "AutoSaveThumbnailPositions"];
         if self.cfg.extra.auto_save && old.get(&path) != self.settings.get(&path) {
-            self.save_thumb_positions();
+            self.save_thumb_positions(None);
         }
     }
     /// Thumbnails go back to where they were before a restart. After that the new ones get places that are free.
@@ -1642,7 +1672,7 @@ impl App {
                 None => {}
             }
         }
-        let (free, saved): (Vec<_>, Vec<_>) = new.into_iter().partition(|i| self.no_saved_place(*i));
+        let (free, saved): (Vec<_>, Vec<_>) = new.into_iter().partition(|i| self.saved_place(*i).is_none());
         for i in free {
             self.auto_place(i);
         }
@@ -1678,7 +1708,7 @@ impl App {
                 }
             }
             "AnonymizeThumbnails" => (0..self.clients.len()).for_each(|i| self.set_text(i)),
-            "AutoSaveThumbnailPositions" if on => self.save_thumb_positions(),
+            "AutoSaveThumbnailPositions" if on => self.save_thumb_positions(None),
             "ShowThumbnailsAlwaysOnTop" => {
                 let (rects, next) = (self.places(), self.next_spot);
                 self.restart(true, true);
@@ -1750,8 +1780,9 @@ pub fn sample(s: &Settings, beside: HWND) -> HWND {
     let cfg = Cfg::new(s);
     let x = &cfg.extra;
     let (w, h) = (cfg.start.2, cfg.start.3);
-    let (l, t, width, _) = window_rect(beside);
-    let screen = place::monitor_at(l + width / 2, t);
+    // SAFETY: state query
+    let (l, t, width, height) = if unsafe { IsIconic(beside) } != 0 { client_place(beside).0 } else { window_rect(beside) };
+    let screen = place::monitor_at(l + width / 2, t + height / 2);
     let left = if l + width + 10 + w <= screen.2 { l + width + 10 } else if l - 10 - w >= screen.0 { l - 10 - w } else { screen.2 - w };
     let [thumb, overlay, border] = new_windows(&cfg, beside, "Test thumbnail", (left, t.max(screen.1), w, h));
     let alert = (0..EVENTS.len()).find(|i| x.logs.games && x.logs.on[*i]);

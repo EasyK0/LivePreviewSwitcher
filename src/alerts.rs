@@ -297,9 +297,10 @@ impl Watch {
             let _ = tail.read_new(true, 1);
             return Default::default();
         }
-        // logged out in between: the last shot has nothing to do with now
+        // logged out in between: the last shot and the last lines from before have nothing to do with now
         if m.asked.replace(now).is_some_and(|t| now - t > Duration::from_millis(cfg.interval + 3000)) {
             m.shot = None;
+            let _ = tail.read_new(true, 1);
         }
         match tail.read_new(true, 1) {
             Ok(new) => {
@@ -452,6 +453,28 @@ mod tests {
         c.misses = [false, true];
         assert_eq!(name(miss, &c), "");
         assert_eq!(name("[ 2026.09.18 20:00:00 ] (combat) Your Autocannon misses Angel Warlord completely", &c), "");
+    }
+    #[test]
+    fn lines_from_before_a_logout() {
+        let d = crate::logs::tests::dir("game");
+        let put = |text: &str| {
+            use std::io::Write;
+            std::fs::File::options().create(true).append(true).open(d.join("20261010_100000_1.txt")).unwrap().write_all(text.as_bytes()).unwrap();
+        };
+        put("  Listener: Aria Voss\r\n");
+        let mut w = Watch::new(Some(d.clone()));
+        w.0.scan(crate::logs::tests::NOW);
+        let jump = "[ 2026.10.10 10:00:00 ] (None) Jumping from Kino to Archee\r\n";
+        let mut alerts = || w.get("Aria Voss", &cfg()).2.len();
+        assert_eq!(alerts(), 0);
+        put(jump);
+        assert_eq!(alerts(), 1);
+        put(jump);
+        w.0.chars.get_mut("Aria Voss").unwrap().1.asked = Instant::now().checked_sub(Duration::from_secs(60));
+        let mut alerts = || w.get("Aria Voss", &cfg()).2.len();
+        assert_eq!(alerts(), 0);
+        put(jump);
+        assert_eq!(alerts(), 1);
     }
     #[test]
     fn dps_window() {

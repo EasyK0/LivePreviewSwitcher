@@ -246,6 +246,7 @@ fn main() {
             }
         }
         SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+        let first = !dir.join(settings::FILE).exists();
         let Some(settings) = load_settings(&dir) else { return };
         win::register_class("LivePreviewSwitcher", main_proc, null_mut());
         TASKBAR_CREATED.store(RegisterWindowMessageW(windows_sys::w!("TaskbarCreated")), Relaxed);
@@ -266,6 +267,10 @@ fn main() {
         std::thread::spawn(read_logs);
         SetWindowsHookExW(WH_MSGFILTER, Some(on_box_message), null_mut(), GetCurrentThreadId());
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
+        // without a client there is nothing to see but the tray icon, which Windows can hide
+        if first {
+            gui::open();
+        }
         let mut msg = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             if !gui::is_dialog_message(&msg) {

@@ -49,6 +49,15 @@ pub struct Grid {
     pub step: (i32, i32),
 }
 impl Grid {
+    /// To which side the places go on.
+    fn sides(&self) -> (i32, i32) {
+        (if matches!(self.direction, 3 | 4 | 6 | 8) { -1 } else { 1 }, if matches!(self.direction, 2 | 4 | 7 | 8) { -1 } else { 1 })
+    }
+    /// For sorting thumbnails like the places they are at.
+    pub fn order(&self, r: Rect4) -> (i32, i32) {
+        let (x, y) = (r.0 * self.sides().0, r.1 * self.sides().1);
+        if self.direction <= 4 { (y, x) } else { (x, y) }
+    }
     /// The place after `last`. None = the screen is full.
     pub fn next(&self, last: Option<(i32, i32)>) -> Option<(i32, i32)> {
         let (l, t, r, b) = self.screen;
@@ -56,8 +65,8 @@ impl Grid {
         let start = (self.first.0.min(r - w).max(l), self.first.1.min(b - h).max(t));
         let Some((mut x, mut y)) = last else { return Some(start) };
         let size = |step: i32, size: i32| if step == 0 { size } else { step };
-        let dx = size(self.step.0, w) * if matches!(self.direction, 3 | 4 | 6 | 8) { -1 } else { 1 };
-        let dy = size(self.step.1, h) * if matches!(self.direction, 2 | 4 | 7 | 8) { -1 } else { 1 };
+        let dx = size(self.step.0, w) * self.sides().0;
+        let dy = size(self.step.1, h) * self.sides().1;
         let (fits_x, fits_y) = (|x: i32| x >= l && x + w <= r, |y: i32| y >= t && y + h <= b);
         if self.direction <= 4 {
             x += dx;

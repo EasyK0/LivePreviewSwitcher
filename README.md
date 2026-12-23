@@ -10,7 +10,7 @@ It is written in Rust: one small exe, nothing to install. It is based on **[EVE-
 
 ## Download
 
-Get `EVE-X-Preview.exe` from the [latest release](https://github.com/EasyK0/LivePreviewSwitcher/releases/latest) and run it; no install is needed. The settings file is created next to the exe, so put the exe in a folder of its own. The exe is not code-signed, so Windows SmartScreen may warn the first time: choose "More info", then "Run anyway".
+Get `EVE-X-Preview.exe` from the [latest release](https://github.com/EasyK0/LivePreviewSwitcher/releases/latest) and run it; no install is needed. The settings file is created next to the exe, so put the exe in a folder of its own. The settings window opens at the first start; later, double-click the tray icon near the clock (Windows may hide it behind the small arrow there). The exe is not code-signed, so Windows SmartScreen may warn the first time: choose "More info", then "Run anyway".
 
 ### Keep your settings from an older version
 

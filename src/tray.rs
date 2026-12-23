@@ -221,7 +221,7 @@ pub fn command(id: usize) {
         CLOSE_ALL => _ = app::with(|a| a.close_all()),
         TRACK => _ = app::with(|a| a.toggle_tracking()),
         SAVE_CLIENTS => _ = app::with(|a| a.save_client_positions()),
-        SAVE_THUMBS => _ = app::with(|a| a.save_thumb_positions()),
+        SAVE_THUMBS => _ = app::with(|a| a.save_thumb_positions(None)),
         SUSPEND_ALL => {
             let off = !ALL_SUSPENDED.fetch_xor(true, Relaxed);
             suspended(off);
