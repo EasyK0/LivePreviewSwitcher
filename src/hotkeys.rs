@@ -166,7 +166,14 @@ impl Hotkey {
     }
     /// The same key press, whatever it does.
     pub fn same_keys(&self, o: &Hotkey) -> bool {
-        (self.key, self.prefix, self.any, self.side, self.up) == (o.key, o.prefix, o.any, o.side, o.up)
+        self.keys() == o.keys()
+    }
+    fn keys(&self) -> Keys {
+        (self.key, self.prefix, self.any, self.side, self.up)
+    }
+    /// Ctrl, Alt or Shift alone, which must not act after a click with this key held.
+    pub fn is_modifier_alone(&self) -> bool {
+        self.up && self.prefix.is_none() && matches!(self.key.vk, 0x10..=0x12)
     }
     fn mods_match(&self, mods: u8) -> bool {
         (0..4).all(|g| {
@@ -369,18 +376,25 @@ const REPEAT_MAX: u32 = 1100;
 /// kept its release to itself (lock screen, administrator prompt).
 const PREFIX_MAX: u32 = 30_000;
 
+type Keys = (Key, Option<Key>, u8, u8, bool);
+
 #[derive(Default)]
 pub struct Engine {
     swallowed: HashMap<(u16, bool), u32>,
     /// Held first keys of "a & b" hotkeys: was a combination used, and the hotkey of the key itself.
     prefixes: Vec<(Event, bool, Option<usize>)>,
-    /// The key that went down last.
+    /// The key or mouse button that went down last.
     last: (u16, bool),
+    /// The key of the keyboard that is held, and when it came last.
+    key: Option<((u16, bool), u32)>,
+    /// The hotkey that a held key has set off. It does nothing else until it is let go.
+    fired: Option<((u16, bool), Keys)>,
+    /// Modifiers at the press, which count for hotkeys that act on the release.
+    mods: HashMap<(u16, bool), u8>,
     /// Keys whose press was not swallowed and that are not up again.
     through: HashSet<(u16, bool)>,
     /// The last event was the repeat of a held key.
     pub held: bool,
-    down: bool,
 }
 impl Engine {
     /// The hotkey list changed: indexes in `prefixes` are no longer valid.
@@ -401,13 +415,23 @@ impl Engine {
         out
     }
     fn on_down(&mut self, list: &[Hotkey], e: Event, mods: u8, live: impl Fn(&Hotkey) -> bool) -> Outcome {
-        self.held = self.down && self.last == e.id();
-        // the wheel is never let go
-        (self.last, self.down) = (e.id(), !matches!(e.vk, WHEEL_UP..=WHEEL_RIGHT));
+        // the mouse does not repeat, and does not end the repeating of a key
+        let mouse = Key { vk: e.vk, ..Key::default() }.is_mouse();
+        self.held = !mouse && self.key.is_some_and(|k| k.0 == e.id() && e.time.wrapping_sub(k.1) < REPEAT_MAX);
+        self.last = e.id();
+        if !mouse {
+            self.key = Some((e.id(), e.time));
+        }
         self.prefixes.retain(|(pe, ..)| e.time.wrapping_sub(pe.time) < PREFIX_MAX);
         let repeat = self.swallowed.get(&e.id()).is_some_and(|t| e.time.wrapping_sub(*t) < REPEAT_MAX);
         let mods = mods & !Key { vk: e.vk, ..Key::default() }.mod_bits();
-        if (Key { vk: e.vk, ..Key::default() }).mod_bits() == 0 {
+        if !self.held {
+            self.mods.insert(e.id(), mods);
+            self.fired.take_if(|f| f.0 == e.id());
+        }
+        let own = self.fired.filter(|f| f.0 == e.id()).map(|f| f.1);
+        let live = |h: &Hotkey| own.is_none_or(|o| o == h.keys()) && live(h);
+        if (Key { vk: e.vk, ..Key::default() }).mod_bits() == 0 && !self.held {
             // held keys that are used together with another one do not act on their own when released
             self.prefixes.iter_mut().filter(|(pe, ..)| pe.id() != e.id()).for_each(|p| p.1 = true);
         }
@@ -457,6 +481,7 @@ impl Engine {
         Outcome { swallow: repeat, fire: None }
     }
     fn fired(&mut self, h: &Hotkey, i: usize, e: Event) -> Outcome {
+        self.fired = Some((e.id(), h.keys()));
         // the wheel has no release
         if !h.tilde && !matches!(e.vk, WHEEL_UP..=WHEEL_RIGHT) {
             self.swallowed.insert(e.id(), e.time);
@@ -466,11 +491,12 @@ impl Engine {
     fn on_up(&mut self, list: &[Hotkey], e: Event, mods: u8, live: impl Fn(&Hotkey) -> bool) -> Outcome {
         let own = Key { vk: e.vk, ..Key::default() }.mod_bits();
         self.held = false;
-        self.down &= self.last != e.id();
+        self.key.take_if(|k| k.0 == e.id());
+        self.fired.take_if(|f| f.0 == e.id());
         // a key whose press got through (its hotkey only matched later) must not stay down
         let through = self.through.remove(&e.id()) || mods & own != 0;
         let swallow = self.swallowed.remove(&e.id()).is_some() && !through;
-        let mods = mods & !own;
+        let mods = self.mods.remove(&e.id()).unwrap_or(mods & !own);
         let mut fire = None;
         if let Some(n) = self.prefixes.iter().position(|(pe, ..)| pe.id() == e.id()) {
             let (_, used, solo) = self.prefixes.remove(n);
@@ -480,7 +506,7 @@ impl Engine {
         } else {
             // Ctrl, Alt or Shift alone: not after Ctrl+C and the like
             let alone = self.last == e.id();
-            let fits = list.iter().enumerate().filter(|(_, h)| h.up && (alone || !matches!(h.key.vk, 0x10..=0x12)) && h.prefix.is_none() && h.key.matches(&e) && h.mods_fit(&e, mods) && live(h));
+            let fits = list.iter().enumerate().filter(|(_, h)| h.up && (alone || !h.is_modifier_alone()) && h.prefix.is_none() && h.key.matches(&e) && h.mods_fit(&e, mods) && live(h));
             fire = fits.min_by_key(|(_, h)| Reverse(h.any.count_ones() + h.side.count_ones())).map(|(i, _)| i);
         }
         Outcome { swallow, fire }
@@ -527,6 +553,42 @@ mod tests {
             e.on_event(&l, ev(vk, down, 0), 0, |_| true);
             assert_eq!(e.held, held, "{vk} {down}");
         }
+        // a click or a turn of the wheel does not make a new press of it, a lost release does
+        e.on_event(&l, ev(0x70, true, 10), 0, |_| true);
+        for (vk, down) in [(1, true), (1, false), (WHEEL_UP, true)] {
+            e.on_event(&l, ev(vk, down, 20), 0, |_| true);
+        }
+        e.on_event(&l, ev(0x70, true, 40), 0, |_| true);
+        assert!(e.held);
+        e.on_event(&l, ev(0x70, true, 9000), 0, |_| true);
+        assert!(!e.held);
+    }
+    #[test]
+    fn a_held_key_keeps_its_hotkey() {
+        // Ctrl is let go before F1
+        for l in [[hk("F1"), hk("^F1")], [hk("*F1"), hk("^F1")], [hk("F1"), hk("Ctrl & F1")]] {
+            let mut e = Engine::default();
+            assert_eq!(e.on_event(&l, ev(0x70, true, 0), LCTRL, |_| true).fire, Some(1));
+            assert_eq!(e.on_event(&l, ev(0x70, true, 500), LCTRL, |_| true).fire, Some(1));
+            e.on_event(&l, ev(1, true, 510), LCTRL, |_| true);
+            e.on_event(&l, ev(0xA2, false, 520), 0, |_| true);
+            e.list_changed();
+            assert_eq!(e.on_event(&l, ev(0x70, true, 530), 0, |_| true), out(true, None));
+            assert_eq!(e.on_event(&l, ev(0x70, false, 540), 0, |_| true), out(true, None));
+            assert_eq!(e.on_event(&l, ev(0x70, true, 550), 0, |_| true).fire, Some(0));
+        }
+        // the modifiers of the press count for the release
+        let l = [hk("^F1 up"), hk("F2 up"), hk("XButton1"), hk("XButton1 & 1")];
+        let mut e = Engine::default();
+        for (vk, mods, fire) in [(0x70, LCTRL, Some(0)), (0x71, LCTRL, None), (0x71, 0, Some(1))] {
+            e.on_event(&l, ev(vk, true, 600), mods, |_| true);
+            assert_eq!(e.on_event(&l, ev(vk, false, 610), 0, |_| true).fire, fire);
+        }
+        // a key that was held before is not used together with the button
+        e.on_event(&l, ev(0x41, true, 700), 0, |_| true);
+        e.on_event(&l, ev(5, true, 710), 0, |_| true);
+        e.on_event(&l, ev(0x41, true, 720), 0, |_| true);
+        assert_eq!(e.on_event(&l, ev(5, false, 730), 0, |_| true).fire, Some(2));
     }
     #[test]
     fn names() {
@@ -554,6 +616,7 @@ mod tests {
         let l = [hk("*1"), hk("^1"), hk("XButton1 & 2 up")];
         let mut e = Engine::default();
         assert_eq!(e.on_event(&l, ev(0x31, true, 0), LCTRL, |_| true).fire, Some(1));
+        e.on_event(&l, ev(0x31, false, 0), 0, |_| true);
         assert_eq!(e.on_event(&l, ev(0x31, true, 0), LALT, |_| true).fire, Some(0));
         e.on_event(&l, ev(5, true, 0), 0, |_| true);
         assert_eq!(e.on_event(&l, ev(0x32, true, 0), 0, |_| true).fire, Some(2));
