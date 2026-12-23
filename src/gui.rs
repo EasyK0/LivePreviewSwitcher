@@ -552,7 +552,7 @@ impl Page_<'_> {
         let names = s.keys(group_path(other));
         let g = self.ui.groups[other as usize].clone();
         let (right, top) = self.card("Group", "", "", 200 + 8 + 60 + 8 + 70, false);
-        self.put((right - d(346), top, d(200), d(LINE)), Look::List(if names.is_empty() { "No group yet".into() } else { g.clone() }), Some(Act::PickGroup(other)), names.is_empty());
+        self.put((right - d(346), top, d(200), d(LINE)), Look::List(if names.is_empty() { "No group yet".into() } else { shown(&g) }), Some(Act::PickGroup(other)), names.is_empty());
         self.put((right - d(138), top, d(60), d(LINE)), Look::Button("New".into()), Some(Act::NewGroup(other)), false);
         self.put((right - d(70), top, d(70), d(LINE)), Look::Button("Delete".into()), Some(Act::DeleteGroup(other)), names.is_empty());
         if !names.contains(&g) {
@@ -770,7 +770,7 @@ impl Ui {
         let mut put = |r: Box4, look: Look, act: Option<Act>, zone: Zone| items.push(Item { r, look, act, zone, off: false });
         let (x, side) = (d(12), d(SIDE - 24));
         put((x, d(10), side, d(18)), Look::Muted("Profile".into()), None, Zone::Fixed);
-        put((x, d(31), side, d(LINE)), Look::List(self.draft.profile()), Some(Act::PickProfile), Zone::Fixed);
+        put((x, d(31), side, d(LINE)), Look::List(shown(&self.draft.profile())), Some(Act::PickProfile), Zone::Fixed);
         let search = Some(Act::Edit(Slot::Search, Kind::Search));
         put((x, d(66), side, d(LINE)), if self.search.is_empty() { Look::Hint("Search settings") } else { Look::Input(self.search.clone()) }, search, Zone::Fixed);
         if !self.search.is_empty() {
@@ -1662,7 +1662,7 @@ fn run(act: Act, r: Box4) {
         }
         Act::PickProfile => {
             let Some((names, now)) = ui(|u| (u.draft.profiles(), u.draft.profile())) else { return };
-            if let Some(i) = popup(r, &names, names.iter().position(|n| *n == now)) {
+            if let Some(i) = popup(r, &names.iter().map(|n| shown(n)).collect::<Vec<_>>(), names.iter().position(|n| *n == now)) {
                 change(|u| u.draft.set(&["g", "LastUsedProfile"], names[i].as_str().into()));
             }
         }
@@ -1681,7 +1681,7 @@ fn run(act: Act, r: Box4) {
         }),
         Act::PickGroup(other) => {
             let Some((names, now)) = ui(|u| (u.draft.keys(group_path(other)), u.groups[other as usize].clone())) else { return };
-            if let Some(i) = popup(r, &names, names.iter().position(|n| *n == now)) {
+            if let Some(i) = popup(r, &names.iter().map(|n| shown(n)).collect::<Vec<_>>(), names.iter().position(|n| *n == now)) {
                 ui(|u| u.groups[other as usize].clone_from(&names[i]));
             }
         }
