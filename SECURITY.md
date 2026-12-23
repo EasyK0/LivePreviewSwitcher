@@ -8,11 +8,11 @@ Only the latest release gets fixes. Older releases are not patched; update to th
 
 LivePreviewSwitcher is a local Windows tool. It:
 
-- reads the EVE Online log files in `Documents\EVE\logs` (Local chat and combat logs), the window titles of running EVE clients and, if you choose one on the first start, the settings file of an older version;
+- reads the EVE Online log files in `Documents\EVE\logs` (Local chat and combat logs), the window titles of running EVE clients, the names and window titles of the other open programs (when you add or list other programs), whether Windows is set to light or dark and, if you choose one on the first start, the settings file of an older version;
 - writes only its own `EVE-X-Preview.json` settings file with its backups (names that start with `EVE-X-Preview.json`), `EVE-X-Preview-Fleet.json` with the data of the fleet manager, plus `EVE-X-diag.log` when started with `--diag`;
 - uses the network only for the fleet manager and only after a character was logged in for it: HTTPS to `login.eveonline.com` and `esi.evetech.net`, with the rights `esi-fleets.read_fleet.v1` and `esi-fleets.write_fleet.v1`. The login happens in your browser (OAuth with PKCE, there is no secret in the program). For up to ten minutes after you click "Log in" the program waits on `127.0.0.1:8766`, which only this PC can reach, for the answer of the browser. The saved login is encrypted by Windows (DPAPI) for your Windows account;
 - reads the data of PochvenFleetMaker (`%APPDATA%\PochvenFleetMaker\data.json`), if that program is on the PC, to offer to take it over;
-- does not write to the registry, does not start other programs except the browser for the login, and sends no keys or clicks to the game. The one key it presses (code E8, on no keyboard) is caught by the program itself, see "Fair play" in the [README](README.md).
+- does not write to the registry, does not start other programs except the browser for the login, and sends no keys or clicks to the game. What it does send, a key with the code E8 (on no keyboard) and the release of a Ctrl, Alt, Shift or Windows key that is a shortcut by itself, it catches itself, see "Fair play" in the [README](README.md).
 
 A report is a security issue if a build does anything outside this list, for example a connection to another server or before a login, writing other files, or reading files other than the ones above and the sound files you choose.
 

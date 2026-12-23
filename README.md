@@ -22,7 +22,7 @@ Your profiles, hotkeys, colours and thumbnail positions are in the file `EVE-X-P
    - start the new exe anywhere, answer **Yes** when it asks about the settings of an older version, and choose the old `EVE-X-Preview.json`. The file is copied; the old one stays as it is.
 3. Change your shortcuts and autostart entries to `EVE-X-Preview.exe` and delete the old exe. High, Systems and Ultimate had other file names, so an old shortcut still starts the old program, and the two must not run at the same time.
 
-Files of the [EVE-X-Preview by khivus](https://github.com/khivus/EVE-X-Preview) (settings version 1 to 3) work too. Settings that belong to a whole profile there but to the whole program here (thumbnail snapping, start position, delay before minimizing, "Suspend Hotkeys") are taken from the profile that was active. The file as it was is kept as `EVE-X-Preview.json.original`.
+Files of the [EVE-X-Preview by khivus](https://github.com/khivus/EVE-X-Preview) (settings version 1 to 3) work too. Settings that belong to a whole profile there but to the whole program here (thumbnail snapping, start position, delay before minimizing, "Suspend Hotkeys", the background color, the smallest size and when switching shortcuts work) are taken from the profile that was active. The file as it was is kept as `EVE-X-Preview.json.original`.
 
 All settings are taken over except the ones for things this program does not have: colour themes, update check, switch counter, debug tooltips and the number of attempts to activate a window.
 
@@ -46,7 +46,7 @@ Screenshots use made-up demo windows, not real game clients.
 
 - **Live thumbnails** with the character name, the current **solar system** (from the Local chat logs) and the **DPS** (from the combat logs). The text is white and sized to fit the thumbnail, or in the font, size and colour you choose.
 - **Switching** with a click, a hotkey per character or a hotkey per group.
-- **Alerts** from the game logs: attacked by a player, an NPC or a capital ship, warp disrupted, decloaked, gate jump, fleet invite, mining stopped and more. Each one can show a text, flash the border and play a sound (WAV or MP3).
+- **Alerts** from the game logs: attacked by a player or an NPC, faction, officer and capital NPCs, warp disrupted, decloaked, gate jump, fleet invitation, asteroid depleted, mining hold full and more. Each one can show a text, flash the border and play a sound (WAV or MP3).
 - **DPS** in both directions, with an estimate of the incoming damage types.
 - **More hotkeys**: previous client, every logged-in character, login screens, first of a group, hide or pause the thumbnails, click through them, close clients.
 - **Quick Group**: pick characters with the mouse while playing, or leave one out of all groups for a while.
@@ -86,11 +86,11 @@ DPS and alerts understand the log lines of the English game client only.
 
 Like the original, this tool **does not play for you**. There is no key or mouse broadcasting and no automation: one click or hotkey brings one client to the front, which is how EVE window-preview tools are expected to work.
 
-Windows only lets a program change the active window right after input. For that the program presses a key that exists on no keyboard (code E8) and catches it itself. Windows may pass the release of this key to the active window; it has no meaning there. Nothing else is ever sent as a key or mouse click.
+Windows only lets a program change the active window right after input. For that the program presses a key that exists on no keyboard (code E8) and catches it itself. Windows may pass the release of this key to the active window; it has no meaning there. If you use a Ctrl, Alt, Shift or Windows key by itself as a shortcut, the program also sends the release of that key and catches it itself. Nothing else is ever sent as a key or mouse click.
 
 The fleet manager uses only the official interface CCP offers for such programs (ESI). It does nothing by itself: every invite, kick and move follows a click or a shortcut of yours, and accepting an invite stays a click in the game.
 
-The program reads only the game's own log files and its settings file (on the first start also an older one, if you choose one). It also reads the sound files you choose, the window titles of the other programs you list, whether Windows is set to light or dark and, for the button that takes over its data, the file of PochvenFleetMaker. It does not write to the registry, and the only program it opens is your browser, for the login of the fleet manager. The program only writes its settings file `EVE-X-Preview.json` with its backups, the file of the fleet manager `EVE-X-Preview-Fleet.json` and, if you ask for it, the diagnostic log.
+The program reads only the game's own log files and its settings file (on the first start also an older one, if you choose one). It also reads the sound files you choose, the names and window titles of the open programs (to find the ones you list), whether Windows is set to light or dark and, for the button that takes over its data, the file of PochvenFleetMaker. It does not write to the registry, and the only program it opens is your browser, for the login of the fleet manager. The program only writes its settings file `EVE-X-Preview.json` with its backups, the file of the fleet manager `EVE-X-Preview-Fleet.json` and, if you ask for it, the diagnostic log.
 
 The program uses the internet only for the fleet manager and only after you have logged in a character for it. Then it talks to the two official servers of EVE Online (`login.eveonline.com` and `esi.evetech.net`) and to nobody else. It asks for two rights: to read your fleet and to change it. Your password never reaches the program, and the saved login is encrypted by Windows for your account on this PC. Without a login there is no network traffic at all, also no update check.
 

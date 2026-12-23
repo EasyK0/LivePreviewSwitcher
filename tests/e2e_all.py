@@ -285,7 +285,7 @@ def t_character_tables(w):
 
 def t_profiles(w):
     w.start(new()); s = Gui(w); s.page('Profile management'); s.pick('NewProfile', 'Copy of this profile'); s.type('', 'Mining'); s.type('Edit(Path(["p", "ActivationHotkey"])', 'F21'); s.page('Shared sections'); s.click('Toggle(Share(false, "Thumbnail Settings"))')
-    s.page('Appearance'); assert s.has('shared with the profile Default'); s.apply(); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'Mining', 'active')
+    s.page('Appearance'); assert s.has('Shared with the profile Default'); s.apply(); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'Mining', 'active')
     s.pick('PickProfile', 'T'); s.page('Profile management'); s.type('Edit(Path(["p", "ActivationHotkey"])', 'F22'); s.apply(); w.focus(w.clients[NAMES[0]]); w.tap('f21'); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'Mining', 'by shortcut'); assert s.has('List("Mining")')
     w.focus(w.clients[NAMES[0]]); w.tap('f22'); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'T', 'by shortcut'); w.focus(s.h); s.pick('PickProfile', 'Mining'); s.click('DeleteProfile'); assert s.has('List("Default")'); s.apply(); until(lambda: 'Mining' not in w.saved()['_Profiles'], 'deleted')
 
@@ -507,7 +507,7 @@ def t_places_of_programs(w):
     o = w.client('My notes', w.other); s = new(); s['_Profiles']['T']['Thumbnail Positions'] = {}; s['_Profiles']['T']['Non-EVE Applications'] = dict(NonEVEHotkeys=dict(exe=['other.exe', 'other.exe'], title=['My', ''], hotkey=['F17', 'F18'])); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5)
     w.client('EVE - Finn Tarrow'); until(lambda: 'Finn Tarrow' in w.thumbs(), 'one more'); time.sleep(0.2); row = lambda: sorted(w.thumbs(), key=lambda n: rect(w.thumbs()[n])[:2][::-1]); old = row(); assert old[4:] == ['My notes', 'Finn Tarrow'], old; w.menu('Reload'); time.sleep(0.5); assert row() == old, (old, row())
     w.stop(); s['_Profiles']['T']['Thumbnail Positions'] = {'My': dict(x=600, y=400, width=250, height=140), 'other.exe': dict(x=600, y=600, width=250, height=140), 'My notes': dict(x=900, y=600, width=250, height=140)}; w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 6, 'thumbnails', 5)
-    assert rect(w.thumbs()['My notes'])[:2] == (600, 400); rename(o, 'Something else'); until(lambda: rect(w.thumbs().get('Something else', 0))[:2] == (600, 600), 'the other line', 5); rename(o, 'My notes'); until(lambda: rect(w.thumbs().get('My notes', 0))[:2] == (600, 400), 'the first line again', 5)
+    until(lambda: rect(w.thumbs().get('My notes', 0))[:2] == (600, 400), 'its place', 5); rename(o, 'Something else'); until(lambda: rect(w.thumbs().get('Something else', 0))[:2] == (600, 600), 'the other line', 5); rename(o, 'My notes'); until(lambda: rect(w.thumbs().get('My notes', 0))[:2] == (600, 400), 'the first line again', 5)
 
 def t_login_screens_after_reload(w):
     """A login screen without a place makes room for one that has a place, and a place of somebody who is not running is not saved for another."""

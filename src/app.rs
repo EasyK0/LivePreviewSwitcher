@@ -356,10 +356,10 @@ impl App {
         let keys = s.hotkeys();
         // all rows count, the first one first
         let characters: Vec<_> = keys.iter().filter_map(|(n, text)| Some((any(text), self.names.iter().find(|name| same_name(name, n))?))).collect();
-        add(&crate::settings::text(s.get(&["g", "Suspend_Hotkeys_Hotkey"])), "Suspend Hotkeys", Scope::Suspend, Action::Suspend);
+        add(&crate::settings::text(s.get(&["g", "Suspend_Hotkeys_Hotkey"])), "Suspend switching shortcuts", Scope::Suspend, Action::Suspend);
         let key = |k: &str| crate::settings::text(s.get(&["p", "Hotkeys Settings", k]));
         for (k, place, scope, action) in [
-            ("Suspend_All_Hotkeys_Hotkey", "Pause all hotkeys", Scope::Always, Action::Command(tray::SUSPEND_ALL)),
+            ("Suspend_All_Hotkeys_Hotkey", "Suspend all shortcuts", Scope::Always, Action::Command(tray::SUSPEND_ALL)),
             ("HideThumbnailsHotkey", "Hide thumbnails", Scope::Always, Action::Command(tray::HIDE)),
             ("ToggleLivePreviewsHotkey", "Pause live previews", Scope::Always, Action::Command(tray::PAUSE)),
             ("ClickThroughHotkey", "Click through thumbnails", Scope::Always, Action::Command(tray::CLICK_THROUGH)),
@@ -381,9 +381,9 @@ impl App {
         }
         for (k, place, scope, action) in [
             ("QuickGroupHotkey", "Quick Group", Scope::Quick, Action::Quick),
-            ("SwitchToPreviousWindow_Hotkey", "Previous window", Scope::Clients, Action::Previous),
-            ("CycleEveryLoggedIn_Hotkey", "Logged-in characters", Scope::Clients, Action::LoggedIn),
-            ("Login_Screen_Cycle_Hotkey", "Login screens", Scope::Login, Action::Login),
+            ("SwitchToPreviousWindow_Hotkey", "Previous client", Scope::Clients, Action::Previous),
+            ("CycleEveryLoggedIn_Hotkey", "Next logged-in character", Scope::Clients, Action::LoggedIn),
+            ("Login_Screen_Cycle_Hotkey", "Next login screen", Scope::Login, Action::Login),
         ] {
             add(&any(&key(k)), place, scope, action);
         }

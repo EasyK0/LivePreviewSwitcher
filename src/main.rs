@@ -195,9 +195,12 @@ fn load_settings(dir: &std::path::Path) -> Option<Settings> {
     let error = match Settings::load(dir) {
         Ok(s) => return Some(s),
         Err(LoadError::Corrupt) => {
-            let text = "The settings file EVE-X-Preview.json is corrupted. Do you want to create a new one?\n\n\
-                The corrupted file is kept in the same folder with the ending .broken.";
-            if win::message(null_mut(), text, MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK {
+            let bak = "\n\nThe settings from before the last change are in EVE-X-Preview.json.bak. To go back to them, choose Cancel, delete EVE-X-Preview.json and give the .bak file its name.";
+            let text = format!(
+                "The settings file EVE-X-Preview.json is corrupted. Do you want to create a new one? The corrupted file is kept in the same folder with the ending .broken.{}",
+                if dir.join("EVE-X-Preview.json.bak").exists() { bak } else { "" }
+            );
+            if win::message(null_mut(), &text, MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK {
                 return None;
             }
             let now = logs::now_utc();

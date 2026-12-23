@@ -607,7 +607,7 @@ impl Cfg {
         let mut color = |path: &[&str]| {
             let value = text(s.get(path));
             stored_color(s.get(path)).unwrap_or_else(|| {
-                warnings.push(format!("{}: \"{value}\" is not a colour, the default is used. Write #FFFFFF, 0xFFFFFF, FFFFFF or 255, 255, 255.", path[path.len() - 1]));
+                warnings.push(format!("{}: \"{value}\" is not a color, the default is used. Write #FFFFFF, 0xFFFFFF, FFFFFF or 255, 255, 255.", crate::pages::label(path)));
                 parse_color(&text(default.get(path))).unwrap_or(0)
             })
         };
@@ -621,7 +621,7 @@ impl Cfg {
                 let value = s.get(&["p", "Custom Colors", "cColors", key]).get(i).filter(|c| !text(c).trim().is_empty())?;
                 let color = stored_color(value);
                 if color.is_none() {
-                    warnings.push(format!("Custom Colors, {name}: \"{}\" is not a colour, the normal one is used. Write #FFFFFF, 0xFFFFFF, FFFFFF or 255, 255, 255.", text(value)));
+                    warnings.push(format!("Character colors, {name}: \"{}\" is not a color, the normal one is used. Write #FFFFFF, 0xFFFFFF, FFFFFF or 255, 255, 255.", text(value)));
                 }
                 color
             };
@@ -729,7 +729,7 @@ mod tests {
         let c = Cfg::new(&s);
         assert_eq!((c.opacity, c.show_text, c.snap, c.minimize_delay), (127, false, None, 50));
         assert_eq!(c.highlight_color, 0x0D6AE3);
-        assert_eq!(c.warnings.len(), 1);
+        assert!(c.warnings.len() == 1 && c.warnings[0].starts_with("Active border color, page Appearance: \"nope\""));
         assert_eq!(s.hotkeys(), [("Zed".into(), "F2".into()), ("Abe".into(), "^1".to_string())]);
         assert_eq!(s.thumb_pos("Zed"), Some((5, 6, 100, 50)));
         assert_eq!(s.thumb_pos("Abe"), None);

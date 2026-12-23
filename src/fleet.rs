@@ -557,11 +557,15 @@ impl Desk {
         crate::diag::log(&text);
         self.note(text, true);
     }
-    /// Tells how an action for several pilots ended: a problem when it did not work for all of them.
+    /// Tells how an action for several pilots ended: a problem when it did not work for all of them,
+    /// with the last reason when it worked for nobody.
     fn done(&mut self, what: &str, ids: &[u64], after: &str, left: usize) {
         let mut text = if ids.is_empty() { vec![] } else { vec![format!("{what} {}{after}", self.who(ids))] };
         if left > 0 {
             text.push(format!("Not {}: {left}", what.to_lowercase()));
+        }
+        if ids.is_empty() {
+            text.extend(self.log.first().filter(|e| e.bad).map(|e| e.text.clone()));
         }
         if !text.is_empty() {
             self.note(text.join(". "), left > 0);
@@ -2054,7 +2058,7 @@ mod tests {
         t.d.invite(&[1012, 1013, 1014]);
         // one try each: a kick, the seat of the boss and an invite; the kick and the invite also tell for how many
         assert_eq!((calls(&t, "DELETE"), calls(&t, "PUT"), calls(&t, "POST https://esi.evetech.net/fleets"), t.fails()), (1, 1, 1, 5));
-        assert_eq!((t.d.log[0].text.as_str(), t.d.log[3].text.as_str()), ("Not invited: 3", "Not kicked: 8"));
+        assert_eq!((t.d.log[0].text.as_str(), t.d.log[3].text.as_str()), ("Not invited: 3. Pilot 12 could not be invited: test", "Not kicked: 8. Pilot 4 could not be kicked: test"));
         // one refused pilot stops nobody else
         t.game().broken = Some(("/members/1004", 520));
         t.d.command(Command::KickGroup);
@@ -2085,7 +2089,7 @@ mod tests {
         for _ in 0..2 {
             t.d.command(Command::KickGroup);
             assert!(t.d.log[1].text.starts_with("Pilot 4 could not be kicked"), "{}", t.d.log[1].text);
-            assert_eq!((t.d.log[0].text.as_str(), t.d.log[0].bad), ("Not kicked: 8", true));
+            assert_eq!((t.d.log[0].text.as_str(), t.d.log[0].bad), (format!("Not kicked: 8. {}", t.d.log[1].text).as_str(), true));
         }
         // the fleet has ended since the last look
         t.game().rows.clear();
