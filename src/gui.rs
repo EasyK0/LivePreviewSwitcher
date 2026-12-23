@@ -1123,7 +1123,7 @@ pub fn refresh() {
 /// There is something new about the fleet.
 pub fn fleet_changed() {
     if ui(|u| {
-        u.fleet.state = fleet::state_after(&u.fleet.state);
+        u.fleet.update(fleet::state_after(&u.fleet.state));
         matches!(PAGES[u.page].more, More::Fleet(_)) && u.search.is_empty()
     }) == Some(true)
     {
@@ -2008,7 +2008,11 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, w: usize, l: isize) -> is
             // SAFETY: Windows passes a MINMAXINFO
             (*(l as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: d(780), y: d(480) };
         },
-        WM_ACTIVATE if w & 0xFFFF != WA_INACTIVE as usize => refresh(),
+        WM_ACTIVATE if w & 0xFFFF != WA_INACTIVE as usize => {
+            refresh();
+            // gives the keyboard to the window
+            return unsafe { DefWindowProcW(h, m, w, l) };
+        }
         WM_KILLFOCUS => stop_record(),
         WM_SETTINGCHANGE => update(),
         WM_COMMAND if (w >> 16) as u32 == EN_KILLFOCUS && l != 0 => _ = end_edit(true),

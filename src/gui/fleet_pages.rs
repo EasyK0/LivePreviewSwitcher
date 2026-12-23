@@ -226,6 +226,11 @@ impl View {
             self.texts.push((e, text.into()));
         }
     }
+    /// The fleet has changed. A mark goes when its pilot leaves the list.
+    pub fn update(&mut self, new: Arc<State>) {
+        let old = std::mem::replace(&mut self.state, new);
+        self.marked.retain(|id| self.state.listed(*id) && self.state.inside(*id) == old.inside(*id));
+    }
     /// The marked pilots who are in the fleet, or who are not.
     fn marked(&self, inside: bool) -> Vec<u64> {
         let s = &self.state;
@@ -364,6 +369,7 @@ impl Page_<'_> {
         self.put((x, d(16), right - x, d(32)), Look::Muted(parts.join("  \u{B7}  ")), None, false);
         self.zone = zone;
 
+        let all_ended = s.expired.len() == s.data.logins.len();
         let ended = s.expired.first().filter(|_| !matches!(s.status, Status::NoLogin | Status::Ok));
         if let Some(id) = ended {
             self.buttons(&format!("The login of {} has ended", s.name(*id)), "Log this character in again.", &[("Log in\u{2026}", 90, Act::Fleet(Do::Login), false)]);
@@ -382,7 +388,8 @@ impl Page_<'_> {
                 }
                 return;
             }
-            Status::NoFleet if ended.is_some() => {}
+            Status::Looking => self.message("Looking for your fleet\u{2026}", ""),
+            Status::NoFleet if all_ended => {}
             Status::NoFleet => self.message("None of your logged-in characters is in a fleet", "Form a fleet in the game, then press Refresh."),
             Status::NotBoss => self.message("Your logged-in character is in a fleet, but is not the boss", "Log in the boss on the page Characters and shortcuts, or become the boss in the game."),
             Status::Offline => self.message("The EVE servers do not answer", "Press Refresh in a moment."),
@@ -1024,7 +1031,7 @@ pub fn run_fleet(act: Do, r: Box4) {
         Do::TakeOver => take_over(),
         Do::Command(c) => fleet::run(true, move |d| d.command(c)),
         Do::Mark(id) => _ = ui(|u| if !u.fleet.marked.remove(&id) { u.fleet.marked.insert(id); }),
-        Do::MarkGroup(g) => _ = ui(|u| u.fleet.marked.extend(state.data.groups.get(&g).into_iter().flatten())),
+        Do::MarkGroup(g) => _ = ui(|u| u.fleet.marked.extend(state.data.groups.get(&g).into_iter().flatten().filter(|id| state.listed(**id)))),
         Do::MarkAll => _ = ui(|u| u.fleet.marked.extend(state.members.iter().map(|m| m.id))),
         Do::Unmark => _ = ui(|u| u.fleet.marked.clear()),
         Do::Kick(id) => fleet::run(true, move |d| d.kick(&[id])),
@@ -1176,7 +1183,11 @@ fn take_over() {
     new.extend(text(&s["client_id"]).map(|t| ("ClientID", t)));
     app::with(|a| {
         for (k, t) in &new {
-            a.settings.set(&["g", "Fleet", k], t.as_str().into());
+            let path = ["g", "Fleet", k];
+            // what was changed here already stays
+            if a.settings.get(&path) == a.settings.default_value(&path) {
+                a.settings.set(&path, t.as_str().into());
+            }
         }
         a.changed();
         a.update_hotkeys();
