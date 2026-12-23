@@ -1529,6 +1529,9 @@ fn add(t: &Table, r: Box4) {
         }
         _ => {
             let have: Vec<String> = t.rows(&draft).into_iter().map(|r| r[0].to_lowercase()).collect();
+            if *t == Table::Hidden && !have.iter().any(|n| n == LOGIN_SCREENS) {
+                entry(LOGIN_SCREENS.into(), LOGIN_SCREENS, "");
+            }
             for (i, list) in known_names(&draft).into_iter().enumerate() {
                 if i == 1 {
                     entry(String::new(), "", "");
@@ -1891,8 +1894,8 @@ fn mouse_down(p: (i32, i32)) {
     let double = unsafe { GetDoubleClickTime() } as u128;
     let last = ui(|u| u.pressed.replace((Instant::now(), p))).flatten();
     let again = last.is_some_and(|(t, q)| t.elapsed().as_millis() < double && (p.0 - q.0).abs().max((p.1 - q.1).abs()) <= d(4));
-    if again && matches!(act, Act::DeleteGroup(_) | Act::Remove(..) | Act::Fleet(Do::Kick(_) | Do::RemoveWing(_) | Do::RemoveSquad(..) | Do::Take(_))) {
-        return; // the next one has moved under the mouse
+    if again && matches!(act, Act::DeleteGroup(_) | Act::Remove(..) | Act::Fleet(Do::Kick(_) | Do::RemoveWing(_) | Do::RemoveSquad(..) | Do::Take(_) | Do::Invite(_) | Do::Login)) {
+        return; // the next one has moved under the mouse, or it would be done twice
     }
     // it can have moved or gone
     let Some(Some((r, _))) = ui(|u| u.rect_of(&act)) else { return };

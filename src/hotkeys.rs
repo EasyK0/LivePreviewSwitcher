@@ -156,6 +156,8 @@ impl Hotkey {
             t = &t[1..];
         }
         h.key = key(t).ok_or_else(|| format!("\"{t}\" is not a key name"))?;
+        // "!" is Shift+1
+        h.any |= single(t).and_then(scan).map_or(0, |s| s.1);
         if matches!(h.key.vk, 0x10..=0x12) && h.key.sc == 0 {
             // Ctrl, Alt or Shift alone: acts on release, so it still works together with other keys
             (h.up, h.tilde) = (true, true);
@@ -233,7 +235,7 @@ pub fn key_name(vk: u16, ext: bool) -> String {
     }
     // SAFETY: plain lookup in the current keyboard layout
     let c = char::from_u32(unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_CHAR) } & 0xFFFF).filter(|c| !c.is_control());
-    match c.map(|c| c.to_lowercase().to_string()).filter(|c| key(c).is_some_and(|k| k.vk == vk)) {
+    match c.map(|c| c.to_lowercase().to_string()).filter(|c| single(c).and_then(scan) == Some((vk, 0))) {
         Some(c) => c,
         None => format!("vk{vk:02X}"),
     }
@@ -266,28 +268,41 @@ pub fn readable(text: &str) -> String {
     parts.join(" + ") + if any { " (with any keys)" } else { "" }
 }
 
+/// The character of a key name that has only one.
+fn single(name: &str) -> Option<char> {
+    let mut chars = name.chars();
+    chars.next().filter(|_| chars.next().is_none())
+}
+/// The key that types a character, and what must be held for it, as in `Hotkey::any`. Letters mean the key alone.
+fn scan(c: char) -> Option<(u16, u8)> {
+    if c.is_ascii_alphabetic() {
+        return Some((c.to_ascii_uppercase() as u16, 0));
+    }
+    let mut unit = [0u16; 2];
+    if c.encode_utf16(&mut unit).len() > 1 {
+        return None;
+    }
+    // SAFETY: plain lookup in the current keyboard layout
+    let mut scan = unsafe { VkKeyScanW(unit[0]) };
+    if scan == -1 && OTHER_LAYOUTS.load(Relaxed) {
+        let mut layouts = [std::ptr::null_mut(); 32];
+        // SAFETY: the list is as long as stated
+        let n = unsafe { GetKeyboardLayoutList(layouts.len() as i32, layouts.as_mut_ptr()) }.max(0) as usize;
+        // SAFETY: as above
+        scan = layouts[..n.min(32)].iter().map(|l| unsafe { VkKeyScanExW(unit[0], *l) }).find(|s| *s != -1).unwrap_or(-1);
+    }
+    if scan == -1 {
+        return c.is_ascii_digit().then_some((c as u16, 0));
+    }
+    let [vk, held] = scan.to_le_bytes();
+    // Shift, Ctrl, Alt in the order of `any`
+    Some((vk as u16, (held & 1) << 2 | (held & 6) >> 1))
+}
 /// Virtual key of a key name.
 fn key(name: &str) -> Option<Key> {
     let vk = |vk: u16| Some(Key { vk, sc: 0, ext: None });
-    let mut chars = name.chars();
-    if let (Some(c), None) = (chars.next(), chars.next()) {
-        if c.is_ascii_alphanumeric() {
-            return vk(c.to_ascii_uppercase() as u16);
-        }
-        let mut unit = [0u16; 2];
-        if c.encode_utf16(&mut unit).len() > 1 {
-            return None;
-        }
-        // SAFETY: plain lookup in the current keyboard layout
-        let mut scan = unsafe { VkKeyScanW(unit[0]) };
-        if scan == -1 && OTHER_LAYOUTS.load(Relaxed) {
-            let mut layouts = [std::ptr::null_mut(); 32];
-            // SAFETY: the list is as long as stated
-            let n = unsafe { GetKeyboardLayoutList(layouts.len() as i32, layouts.as_mut_ptr()) }.max(0) as usize;
-            // SAFETY: as above
-            scan = layouts[..n.min(32)].iter().map(|l| unsafe { VkKeyScanExW(unit[0], *l) }).find(|s| *s != -1).unwrap_or(-1);
-        }
-        return if scan == -1 { None } else { vk(scan as u16 & 0xFF) };
+    if let Some(c) = single(name) {
+        return scan(c).and_then(|s| vk(s.0));
     }
     let n = name.to_ascii_lowercase();
     let hex = |s: &str| u16::from_str_radix(s, 16).ok().filter(|v| *v > 0);
@@ -515,6 +530,8 @@ mod tests {
         for (s, vk) in [("1", 0x31), ("a", 0x41), ("F12", 0x7B), ("f24", 0x87), ("xbutton1", 5), ("Numpad7", 0x67), ("NumpadAdd", 0x6B), ("Esc", 0x1B), ("vkE7", 0xE7), ("vk0x41", 0x41), ("^!Tab", 9), ("+^F1", 0x70), ("~*Space", 0x20)] {
             assert_eq!(hk(s).key.vk, vk, "{s}");
         }
+        // a character that needs Shift means the key with Shift, but capital letters do not
+        assert!(hk("!").same_keys(&hk("+1")) && hk("~*!").same_keys(&hk("+1")) && hk("A").same_keys(&hk("a")) && !hk("!").same_keys(&hk("1")));
         assert_eq!(hk("sc029").key.sc, 0x29);
         for s in ["XButton1 & Up", "Ctrl & up", "XButton1 & Up up"] {
             assert_eq!(hk(s).key.vk, 0x26, "{s}");

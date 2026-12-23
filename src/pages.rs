@@ -555,6 +555,8 @@ pub const PARTS: [(&str, &str); 15] = [
 ];
 pub const EVENT_PATH: [&str; 3] = ["p", "Game Logs Monitoring", "monitoredEvents"];
 
+/// Stands for the clients without a character in the list of hidden ones, whose key is an empty name.
+pub const LOGIN_SCREENS: &str = "(login screens)";
 /// Lists of which each entry is one row.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Table {
@@ -613,7 +615,10 @@ impl Table {
                 let names = names.strip_suffix('\n').unwrap_or(&names).split('\n');
                 names.enumerate().map(|(i, n)| vec![clean_title(n.trim()).to_string(), labels.get(i).unwrap_or(&"").to_string()]).collect()
             }
-            Table::Hidden => s.keys(&["p", "Thumbnail Visibility"]).into_iter().map(|n| vec![n]).collect(),
+            Table::Hidden => {
+                let shown = |n: String| if n.is_empty() { LOGIN_SCREENS.into() } else { n.trim().to_string() };
+                s.keys(&["p", "Thumbnail Visibility"]).into_iter().map(|n| vec![shown(n)]).collect()
+            }
             Table::KeepOpen => names(&["p", "Client Settings", "DontCloseClients"]),
             Table::KeepShown => names(&["p", "Client Settings", "Dont_Minimize_Clients"]),
             Table::Watched => names(&["p", "Game Logs Monitoring", "charsToMonitor"]),
@@ -647,7 +652,10 @@ impl Table {
                     s.set(&["p", "Thumbnails Visuals", "CustomThumbnailNames", k], lines(i));
                 }
             }
-            Table::Hidden => s.set(&["p", "Thumbnail Visibility"], Value::Object(rows.iter().map(|r| (r[0].clone(), 1.into())).collect())),
+            Table::Hidden => {
+                let key = |n: &str| if n == LOGIN_SCREENS { "" } else if n.is_empty() { " " } else { n }.to_string();
+                s.set(&["p", "Thumbnail Visibility"], Value::Object(rows.iter().map(|r| (key(&r[0]), 1.into())).collect()));
+            }
             Table::KeepOpen => s.set(&["p", "Client Settings", "DontCloseClients"], column(0)),
             Table::KeepShown => s.set(&["p", "Client Settings", "Dont_Minimize_Clients"], column(0)),
             Table::Watched => s.set(&["p", "Game Logs Monitoring", "charsToMonitor"], column(0)),
@@ -992,6 +1000,19 @@ mod tests {
             let first = Slot::Cell(t.clone(), ann, 0).check(&s, t.columns()[0].1, "ann");
             assert_eq!(first.is_err(), t != Table::Keys, "{t:?}");
         }
+    }
+    #[test]
+    fn hidden_login_screens() {
+        let mut s = Settings::new(Path::new(""));
+        let path = ["p", "Thumbnail Visibility"];
+        s.set(&path, json!({"": 1, "Ann": 1}));
+        let mut rows = Table::Hidden.rows(&s);
+        assert_eq!(rows, [[LOGIN_SCREENS], ["Ann"]]);
+        Table::Hidden.set_rows(&mut s, &rows);
+        assert_eq!(*s.get(&path), json!({"": 1, "Ann": 1}));
+        rows.remove(0);
+        Table::Hidden.set_rows(&mut s, &rows);
+        assert_eq!(*s.get(&path), json!({"Ann": 1}));
     }
     #[test]
     fn names() {

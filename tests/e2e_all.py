@@ -298,6 +298,12 @@ def t_hung_client(w):
     until(ghost, 'the window of Windows', 10); time.sleep(1.5); assert w.border(NAMES[1]) and all(map(visible, w.thumbs().values())), 'nothing changes'
     until(lambda: fg() == h, 'it answers again', 12); assert w.border(NAMES[1]) and len(w.thumbs()) == 4; w.tap('ctrl', 'f13'); w.active(NAMES[2])
 
+def t_hidden_login_screens(w):
+    """An empty name in the list of hidden characters stands for the login screens."""
+    a = w.client('EVE'); w.clients.pop('EVE'); s = new(Thumbnail_Visibility={'': 1}); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5); assert not visible(w.thumbs()[''])
+    s = Gui(w); s.page('Visibility'); assert s.has('(login screens)'); s.click('Toggle(Path(["p", "Thumbnail Settings", "ShowThumbnailsAlwaysOnTop"]))'); s.apply(); assert list(w.profile()['Thumbnail Visibility']) == [''] and not visible(w.thumbs()[''])
+    s.click('Remove(Hidden, 0)'); s.apply(); until(lambda: visible(w.thumbs()['']), 'shown'); s.pick('Add(Hidden)', '(login screens)'); s.apply(); until(lambda: not visible(w.thumbs()['']), 'hidden')
+
 def t_recover(w):
     """Thumbnails from a screen that is gone come back side by side, not behind each other."""
     s = base()
@@ -381,7 +387,7 @@ def t_fleet_kick_and_invite(w):
     s.page('Members'); until(lambda: s.has('2 pilots'), 'invite back'); s.click('Fleet(Command(InviteBack))'); until(lambda: set(game.invites) == {1004, 1005}, 'invited'); until(lambda: 'Elin Marsh' in names_of(s) and s.has('Waiting for Accept'), 'waiting'); time.sleep(1.1); game.accept('Elin Marsh'); until(lambda: s.has('Elin Marsh is in the fleet'), 'accepted', 9)
     s.click(f'Fleet(Kick({pid("Gwen Holt")}))'); until(lambda: 'Gwen Holt' not in game.inside(), 'kicked'); s.type('Edit(Fleet(Invite)', 'pike danner'); until(lambda: pid('Pike Danner') in game.invites and 'Pike Danner' in names_of(s), 'invited by name'); s.type('Edit(Fleet(Invite)', 'Nobody Here'); until(lambda: s.has('no character named Nobody Here'), 'unknown name')
     s.page('Groups'); s.click('Fleet(DeleteGroup("Payout"))', False); w.answer(2); assert s.has('Input("Payout")'); s.click('Fleet(DeleteGroup("Payout"))', False); w.answer(1); until(lambda: s.has('No groups yet'), 'deleted')
-    s.page('History'); assert 'Gwen Holt' in names_of(s); s.type('Edit(Fleet(History)', 'gwen', 0); assert names_of(s)[-1:] == ['Gwen Holt'] and 'Aria Voss' not in names_of(s)
+    s.page('History'); assert 'Gwen Holt' in names_of(s) and not s.find('Fleet(Invite(1000))'); s.type('Edit(Fleet(History)', 'gwen', 0); assert names_of(s)[-1:] == ['Gwen Holt'] and 'Aria Voss' not in names_of(s)
 
 def t_fleet_shortcuts(w):
     s, game = fleet(w, saved=dict(groups={'Out': [1004, 1005], 'One': [1006]}, settings=dict(hotkey_group='One', layout='')))
