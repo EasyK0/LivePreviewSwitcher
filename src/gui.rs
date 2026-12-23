@@ -7,7 +7,7 @@ use crate::extra::GESTURES;
 use crate::hotkeys::{Hotkey, key_name, readable};
 use crate::pages::*;
 use crate::settings::{Settings, convert_to_hex, int, on, parse_color, text};
-use crate::shared::{RECORDING, SETTINGS_WINDOW};
+use crate::shared::{CLIENTS, RECORDING, SETTINGS_WINDOW, lock};
 use crate::win::*;
 use crate::{fleet, net, sound, tray};
 use fleet_pages::{Do, Load, View};
@@ -1283,10 +1283,10 @@ fn end_edit(keep: bool) -> bool {
     if keep && value.trim() != e.before.trim() {
         match ui(|u| e.slot.check(&u.draft, e.kind, &value)) {
             Some(Ok(mut v)) => {
-                if e.kind == Kind::Name
-                    && let Some(mut names) = app::with(|a| a.names())
-                {
+                if e.kind == Kind::Name {
                     // upper and lower case as in EVE, from the clients that were seen; what was typed elsewhere can be wrong
+                    // (not from `app`, which is busy when a click on a thumbnail ends the input)
+                    let mut names: Vec<String> = lock(&CLIENTS).iter().map(|c| c.1.clone()).collect();
                     names.extend(ui(|u| ["Thumbnail Positions", "Client Possitions"].map(|k| u.draft.keys(&["p", k]))).into_iter().flatten().flatten());
                     if let Some(n) = names.into_iter().find(|n| n.to_lowercase() == v.to_lowercase()) {
                         v = n;

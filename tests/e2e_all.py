@@ -109,6 +109,7 @@ def t_rows_that_move(w):
     s.pick('Add(Hidden)', 'Other name, spelled as in EVE\u2026'); s.click('Remove(Hidden, 1)'); assert names('Hidden') == ['Cid Lane'], names('Hidden')
     s.pick('Add(Hidden)', 'Other name, spelled as in EVE\u2026'); s.type('', NAMES[2].lower()); assert NAMES[2] in names('Hidden'), 'spelled as in EVE'
     s.type(f'Edit(Cell(Hidden, {names("Hidden").index("Cid Lane")}, 0)', 'cid LANE'); assert 'cid LANE' in names('Hidden'), 'an unknown name stays as it was typed'
+    s.pick('Add(Hidden)', 'Other name, spelled as in EVE\u2026'); s.type('', NAMES[1].upper(), 0); w.click(NAMES[0]); w.active(NAMES[0]); until(lambda: not s.field(), 'input ended'); assert NAMES[1] in names('Hidden'), f'also when a click on a thumbnail ends it: {names("Hidden")}'
     s.page('Character groups'); s.type('Edit(Cell(Group("Main"), 0', '', 0); s.click('Remove(Group("Main"), 0)'); assert names('Group("Main")') == ['Bob', 'Cid']
     s.click('NewGroup(false)'); s.type('', 'Third', 0); s.pick('Add(Group("New group"))', NAMES[1]); assert names('Group("Third")') == [NAMES[1]], 'the click after a new name counts'
     s.type('Edit(Path(["p", "Hotkey Groups", "Third", "ForwardsHotkey"])', 'nokey', 0); s.click('Apply'); assert s.has('is not a shortcut') and s.find('Apply'), 'the message stays'
