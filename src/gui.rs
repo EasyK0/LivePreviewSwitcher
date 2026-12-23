@@ -821,7 +821,7 @@ impl Ui {
         let news = self.fleet.state.log.first().filter(|_| fleet && (page.name != "Members" || self.fleet.state.data.logins.is_empty()));
         let status = if !self.note.is_empty() {
             Look::Warn(self.note.clone())
-        } else if let (false, Some(e)) = (dirty, news) {
+        } else if let Some(e) = news {
             if e.bad { Look::Warn(e.text.clone()) } else { Look::Muted(e.text.clone()) }
         } else {
             Look::Muted(if dirty { "Changes not applied yet".into() } else { String::new() })
@@ -1125,7 +1125,7 @@ pub fn refresh() {
 /// There is something new about the fleet.
 pub fn fleet_changed() {
     if ui(|u| {
-        u.fleet.update(fleet::state_after(&u.fleet.state));
+        u.fleet.update(fleet::state());
         matches!(PAGES[u.page].more, More::Fleet(_)) && u.search.is_empty()
     }) == Some(true)
     {
@@ -1135,8 +1135,9 @@ pub fn fleet_changed() {
 /// Takes over what the program itself has changed since the last time, for example saved positions.
 fn sync() {
     if let Some(now) = app::with(|a| a.settings.clone()) {
-        ui(|u| {
-            if !now.same(&u.base) {
+        let new = ui(|u| {
+            let new = !now.same(&u.base);
+            if new {
                 let (mut from, mut to) = (u.base.clone(), now.clone());
                 for (old, new) in &u.renamed {
                     from.rename_profile(old, new);
@@ -1145,7 +1146,11 @@ fn sync() {
                 u.draft.take_changes(&from, &to);
                 u.base = now;
             }
+            new
         });
+        if new == Some(true) {
+            show_sample(false);
+        }
     }
 }
 /// Shows the state again.
