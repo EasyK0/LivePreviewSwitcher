@@ -273,7 +273,7 @@ fn single(name: &str) -> Option<char> {
     let mut chars = name.chars();
     chars.next().filter(|_| chars.next().is_none())
 }
-/// The key that types a character, and what must be held for it, as in `Hotkey::any`. Letters mean the key alone.
+/// The key that types a character, and what must be held for it, as in `Hotkey::any`.
 fn scan(c: char) -> Option<(u16, u8)> {
     if c.is_ascii_alphabetic() {
         return Some((c.to_ascii_uppercase() as u16, 0));
@@ -294,7 +294,10 @@ fn scan(c: char) -> Option<(u16, u8)> {
     if scan == -1 {
         return c.is_ascii_digit().then_some((c as u16, 0));
     }
-    let [vk, held] = scan.to_le_bytes();
+    let [vk, mut held] = scan.to_le_bytes();
+    if c.is_alphabetic() {
+        held &= !1; // a capital letter means the same as a small one
+    }
     // Shift, Ctrl, Alt in the order of `any`
     Some((vk as u16, (held & 1) << 2 | (held & 6) >> 1))
 }
@@ -532,6 +535,7 @@ mod tests {
         }
         // a character that needs Shift means the key with Shift, but capital letters do not
         assert!(hk("!").same_keys(&hk("+1")) && hk("~*!").same_keys(&hk("+1")) && hk("A").same_keys(&hk("a")) && !hk("!").same_keys(&hk("1")));
+        assert_eq!((scan('Ą'), scan('Ф'), scan('Ö')), (scan('ą'), scan('ф'), scan('ö')));
         assert_eq!(hk("sc029").key.sc, 0x29);
         for s in ["XButton1 & Up", "Ctrl & up", "XButton1 & Up up"] {
             assert_eq!(hk(s).key.vk, 0x26, "{s}");

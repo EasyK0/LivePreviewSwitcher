@@ -2,7 +2,7 @@
 use crate::settings::on;
 use crate::shared::{ALL_SUSPENDED, APP_TRAY, MAIN, SUSPENDED};
 use crate::win::{cursor, wide};
-use crate::{app, gui};
+use crate::{app, gui, place};
 use std::cell::Cell;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::Ordering::Relaxed;
@@ -112,8 +112,13 @@ pub fn tip(text: &str) {
         i.lpszText = text.as_ptr() as _;
         let p = &i as *const _ as isize;
         SendMessageW(h, TTM_ADDTOOLW, 0, p);
-        SendMessageW(h, TTM_TRACKPOSITION, 0, ((y + 16) << 16 | (x + 16) & 0xFFFF) as isize);
+        // it has a size only when it is shown
         SendMessageW(h, TTM_TRACKACTIVATE, 1, p);
+        let size = SendMessageW(h, TTM_GETBUBBLESIZE, 0, p) as i32;
+        let (left, _, right, bottom) = place::monitor_at(x, y);
+        let x = (x + 16).min(right - (size & 0xFFFF)).max(left);
+        let y = if y + 16 + (size >> 16) > bottom { y - 4 - (size >> 16) } else { y + 16 };
+        SendMessageW(h, TTM_TRACKPOSITION, 0, (y << 16 | x & 0xFFFF) as isize);
         TIP.set(h);
         SetTimer(main_window(), TIMER_TIP, 1500, None);
     }

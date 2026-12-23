@@ -151,6 +151,24 @@ def t_input_next_to_a_box(w):
     s = new(); s['_Profiles']['T']['Hotkeys'] = [{NAMES[0]: 'nonsense'}]; w.start(s); s = Gui(w); s.page('Profile management'); box = next(iter(wins('#32770', w.app.pid)))
     s.type('Edit(Profile', 'Renamed'); assert s.has('Renamed'); s.type('Edit(Profile', 'Unwanted', 0x1B); assert s.has('Renamed') and not s.has('Unwanted') and u.IsWindow(box); w.focus(box); w.answer(2); s.click('Discard')
 
+def t_menu_waits_for_a_choice(w):
+    """With no room below it a menu opens over the mouse. Letting go of the button must not choose something."""
+    w.start(new()); s = Gui(w); s.page('Mouse actions'); w.focus(s.h); x, y, a, b, *_ = s.scroll_to('Choose(Gesture("CloseClient")'); p = W.POINT(int(x) + int(a) // 2, int(y) + int(b) // 2); u.ClientToScreen(s.h, C.byref(p))
+    r = rect(s.h); down = u.GetSystemMetrics(1) - 80 - p.y; u.SetWindowPos(s.h, None, r[0], r[1] + down, 0, 0, 0x15); time.sleep(0.2); move(p.x, p.y + down); mouse(2); time.sleep(0.1); u.mouse_event(1, 4, 0, 0, 0); time.sleep(0.05); mouse(4); time.sleep(0.3)
+    m = [h for h in wins('#32768', w.app.pid) if visible(h)]; assert m, 'the menu is open'; key('esc', True); key('esc', False); until(lambda: not any(map(visible, wins('#32768', w.app.pid))), 'closed'); assert not s.has('Changes not applied yet')
+
+def t_note_stays_on_the_screen(w):
+    w.start(base()); w.focus(w.clients[NAMES[0]]); sw, sh = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+    for at in ((sw - 2, 500), (400, sh - 2), (sw - 2, sh - 2), (400, 500)):
+        move(*at); w.tap('f20'); t = until(lambda: next((h for h in wins('tooltips_class32', w.app.pid) if visible(h)), None), 'note'); x, y, a, b = rect(t); assert a > 40 and b > 10 and 0 <= x and x + a <= sw and 0 <= y and y + b <= sh, (at, (x, y, a, b)); u.ShowWindow(t, 0)
+
+def t_invisible_thumbnails(w):
+    s = base(); ts(s)['ThumbnailOpacity'] = 0; w.start(s); w.focus(w.clients[NAMES[0]]); w.click(NAMES[1]); w.active(NAMES[1])
+
+def t_long_page_menu(w):
+    """A small window shows that the list of pages goes on."""
+    w.start(new()); s = Gui(w); u.SetWindowPos(s.h, None, 0, 0, 900, 1000, 0x16); assert not s.find('Scroll(Menu)'); u.SetWindowPos(s.h, None, 0, 0, 900, 500, 0x16); assert s.find('Scroll(Menu)')
+
 def t_record(w):
     w.start(new()); s = Gui(w); s.page('Keyboard shortcuts'); w.focus(s.h); path = '(Path(["p", "Hotkeys Settings", "SwitchToPreviousWindow_Hotkey"]))'
     for keys, stored in ((('f14',), 'F14'), (('ctrl', 'shift', 'f13'), '^+F13'), (('alt', 'f2'), '!F2'), (('alt',), 'LAlt'), (('lctrl',), 'LCtrl'), (('a',), 'a')):
@@ -303,6 +321,8 @@ def t_hidden_login_screens(w):
     a = w.client('EVE'); w.clients.pop('EVE'); s = new(Thumbnail_Visibility={'': 1}); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5); assert not visible(w.thumbs()[''])
     s = Gui(w); s.page('Visibility'); assert s.has('(login screens)'); s.click('Toggle(Path(["p", "Thumbnail Settings", "ShowThumbnailsAlwaysOnTop"]))'); s.apply(); assert list(w.profile()['Thumbnail Visibility']) == [''] and not visible(w.thumbs()[''])
     s.click('Remove(Hidden, 0)'); s.apply(); until(lambda: visible(w.thumbs()['']), 'shown'); s.pick('Add(Hidden)', '(login screens)'); s.apply(); until(lambda: not visible(w.thumbs()['']), 'hidden')
+    s.page('Character shortcuts'); s.click('Add(Keys)', False); m = until(lambda: next(iter(h for h in wins('#32768', w.app.pid) if visible(h)), None), 'menu'); hm = u.SendMessageW(m, 0x01E1, 0, 0); b = C.create_unicode_buffer(99); names = [u.GetMenuStringW(hm, i, b, 99, 0x400) and b.value for i in range(u.GetMenuItemCount(hm))]; u.PostMessageW(s.h, 0x1F, 0, 0)
+    assert NAMES[0] in names and '(login screens)' not in names, names
 
 def t_recover(w):
     """Thumbnails from a screen that is gone come back side by side, not behind each other."""

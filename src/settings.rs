@@ -627,7 +627,8 @@ impl Cfg {
             highlight_color,
             highlight_width: num(&ts("ClientHighligtBorderthickness"), 1),
             hide_on_lost_focus: on(s.get(&ts("HideThumbnailsOnLostFocus"))),
-            opacity: (num(&ts("ThumbnailOpacity"), 0).min(100) as f64 * 2.55).round() as u8,
+            // Windows sends no clicks to a window with 0
+            opacity: (num(&ts("ThumbnailOpacity"), 0).min(100) as f64 * 2.55).round().max(1.0) as u8,
             topmost: on(s.get(&ts("ShowThumbnailsAlwaysOnTop"))),
             all_borders: on(s.get(&ts("ShowAllColoredBorders"))),
             inactive_color,
@@ -738,7 +739,7 @@ mod tests {
         let mut s = load(&d); // without the global section
         s.set(&["g", "ThumbnailBackgroundColor"], 5722190.into());
         let c = Cfg::new(&s);
-        assert_eq!((c.highlight_width, c.opacity, c.text_size, c.text_color, c.background), (1, 0, 12, 0x111111, 0x4E5057));
+        assert_eq!((c.highlight_width, c.opacity, c.text_size, c.text_color, c.background), (1, 1, 12, 0x111111, 0x4E5057));
         assert!(c.warnings.is_empty());
     }
     #[test]
