@@ -499,11 +499,11 @@ impl App {
         }
     }
     fn follow_foreground(&mut self) {
-        // SAFETY: state queries
-        let fg = unsafe { GetForegroundWindow() };
+        let fg = front();
         if fg.is_null() {
             return;
         }
+        // SAFETY: state query
         let in_game = self.clients.iter().any(|c| c.eve == fg) && unsafe { IsIconic(fg) } == 0;
         if in_game {
             if let Some(s) = self.switch.as_mut().filter(|s| s.to == fg && !s.arrived) {
@@ -545,11 +545,9 @@ impl App {
     }
     /// 500 ms after the game lost the focus.
     pub fn hide_all(&mut self) {
-        // SAFETY: timer on our own window, state queries
-        let fg = unsafe {
-            KillTimer(self.main, TIMER_HIDE);
-            GetForegroundWindow()
-        };
+        // SAFETY: timer on our own window
+        unsafe { KillTimer(self.main, TIMER_HIDE) };
+        let fg = front();
         if self.hiding && fg.is_null() {
             return self.timer(TIMER_HIDE, 500); // no window has the focus for a moment
         }
@@ -644,7 +642,7 @@ impl App {
         if !name.is_empty() {
             if !c.was.is_empty() && c.was != name {
                 // another character, not the one that was chosen
-                (c.excluded, c.quick) = (false, None);
+                (c.excluded, c.quick, c.hidden) = (false, None, false);
             }
             c.was.clone_from(&name);
         }
@@ -800,7 +798,7 @@ impl App {
     }
     fn activate(&mut self, eve: HWND, mask: bool) {
         // SAFETY: state queries
-        let from = unsafe { GetForegroundWindow() };
+        let from = front();
         if from == eve && unsafe { IsIconic(eve) } == 0 {
             // a switch to another client that is still on its way no longer counts
             self.switch.take_if(|s| s.to != eve);
@@ -847,7 +845,7 @@ impl App {
             s.tries += 1;
             // SAFETY: state queries; the restore is asynchronous
             unsafe {
-                let fg = GetForegroundWindow();
+                let fg = front();
                 let elsewhere = !fg.is_null() && fg != s.from && !clients.iter().any(|c| c.eve == fg);
                 if s.tries <= 6 && IsWindow(s.to) != 0 && !elsewhere {
                     done = false;
@@ -873,7 +871,7 @@ impl App {
         // SAFETY: timer on our own window, asynchronous calls on the clients
         unsafe {
             KillTimer(self.main, TIMER_MINIMIZE);
-            let fg = GetForegroundWindow();
+            let fg = front();
             for c in &self.clients {
                 if self.cfg.minimize_inactive && c.eve != self.keep && c.eve != fg && !c.is_program() && !c.name.is_empty() && !self.cfg.dont_minimize.contains(&c.name) && IsIconic(c.eve) == 0 {
                     ShowWindowAsync(c.eve, SW_FORCEMINIMIZE);
@@ -980,8 +978,7 @@ impl App {
                 }
             }
             Action::CloseActive => {
-                // SAFETY: state query
-                let fg = unsafe { GetForegroundWindow() };
+                let fg = front();
                 if self.clients.iter().any(|c| c.eve == fg && !c.is_program()) {
                     close(fg);
                 }
@@ -1290,12 +1287,17 @@ impl App {
             return;
         }
         let taken = self.other_rects(i);
-        let grid = place::Grid { first: self.cfg.start, screen: place::monitor_at(self.cfg.start.0, self.cfg.start.1), direction: x.direction, step: x.step };
+        let grid = self.grid(self.cfg.start.2, self.cfg.start.3);
         let spot = if x.place_free { grid.free(&taken) } else { grid.next(self.next_spot).or_else(|| grid.next(None)) };
         if let Some(s) = spot {
             self.next_spot = Some(s);
             self.place_thumb(i, (s.0, s.1, self.cfg.start.2, self.cfg.start.3));
         }
+    }
+    /// The places for thumbnails of this size.
+    fn grid(&self, w: i32, h: i32) -> place::Grid {
+        let (x, y, ..) = self.cfg.start;
+        place::Grid { first: (x, y, w, h), screen: place::monitor_at(x, y), direction: self.cfg.extra.direction, step: self.cfg.extra.step }
     }
     fn other_rects(&self, i: usize) -> Vec<Rect4> {
         self.clients.iter().enumerate().filter(|(n, _)| *n != i && !self.never_shown(*n)).map(|(_, c)| window_rect(c.thumb)).collect()
@@ -1330,6 +1332,10 @@ impl App {
         for i in 0..self.clients.len() {
             let r = window_rect(self.clients[i].thumb);
             if let Some((x, y)) = place::recover(r, &screens) {
+                // not behind another one, which can have come from the same place outside
+                let taken = self.other_rects(i);
+                let covered = taken.iter().any(|o| place::overlap(&(x + r.2 / 2, y + r.3 / 2, 1, 1), o));
+                let (x, y) = if covered { self.grid(r.2, r.3).free(&taken) } else { None }.unwrap_or((x, y));
                 let to = (x, y, r.2, r.3);
                 self.place_thumb(i, to);
                 let key = self.clients[i].key().to_string();
@@ -1347,8 +1353,7 @@ impl App {
 
     /// The client the next switch starts from. A switch still on its way counts as done, so fast presses move on.
     fn current(&self) -> HWND {
-        // SAFETY: state query
-        let fg = unsafe { GetForegroundWindow() };
+        let fg = front();
         self.switch.as_ref().filter(|s| !s.arrived && (s.from == fg || fg.is_null())).map_or(fg, |s| s.to)
     }
     fn in_groups(&self, h: HWND) -> bool {
@@ -1466,8 +1471,7 @@ impl App {
     /// The log reader found new alerts.
     pub fn new_alerts(&mut self) {
         let mut done: Vec<(usize, usize)> = vec![];
-        // SAFETY: state query
-        let fg = unsafe { GetForegroundWindow() };
+        let fg = front();
         let now = Instant::now();
         for (name, event) in std::mem::take(&mut *lock(&ALERTS)) {
             let Some(i) = self.clients.iter().position(|c| c.name == name && !c.is_program()) else { continue };

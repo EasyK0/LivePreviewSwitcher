@@ -2,12 +2,12 @@
 use crate::alerts::LogCfg;
 use crate::extra::Program;
 use crate::hotkeys::{Action, Hotkey, Scope};
-use crate::tray;
+use crate::{tray, win};
 use std::collections::HashMap;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
-use windows_sys::Win32::UI::WindowsAndMessaging::{GUITHREADINFO, GW_OWNER, GetForegroundWindow, GetGUIThreadInfo, GetWindow, GetWindowThreadProcessId, PostMessageW, WM_APP};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GUITHREADINFO, GW_OWNER, GetGUIThreadInfo, GetWindow, GetWindowThreadProcessId, PostMessageW, WM_APP};
 
 pub const APP_HOTKEY: u32 = WM_APP + 1;
 pub const APP_TEXT: u32 = WM_APP + 2;
@@ -73,8 +73,7 @@ pub fn live(h: &Hotkey) -> bool {
     if !possible || game && !closes && SUSPENDED.load(Relaxed) {
         return false;
     }
-    // SAFETY: no arguments
-    let active = unsafe { GetForegroundWindow() } as isize;
+    let active = win::front() as isize;
     if !game || GLOBAL_HOTKEYS.load(Relaxed) {
         // not while typing in the settings window or in a box that belongs to it
         let own = SETTINGS_WINDOW.load(Relaxed);

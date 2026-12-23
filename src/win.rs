@@ -1,7 +1,9 @@
 //! Small helpers around the Windows API.
 use crate::settings::Rect4;
 use std::ptr::{null, null_mut};
+use std::sync::LazyLock;
 use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -86,6 +88,19 @@ pub fn cursor() -> (i32, i32) {
     // SAFETY: p is valid for writing
     unsafe { GetCursorPos(&mut p) };
     (p.x, p.y)
+}
+/// The window in front. When a program hangs, Windows puts a picture of its window in its place; then the real one counts.
+pub fn front() -> HWND {
+    type Real = unsafe extern "system" fn(HWND) -> HWND;
+    static REAL: LazyLock<Option<Real>> = LazyLock::new(|| {
+        // SAFETY: the function has this signature in every Windows since Vista; it is looked up because it is not documented
+        unsafe { std::mem::transmute(GetProcAddress(GetModuleHandleW(windows_sys::w!("user32.dll")), windows_sys::s!("HungWindowFromGhostWindow"))) }
+    });
+    // SAFETY: state queries
+    unsafe {
+        let fg = GetForegroundWindow();
+        REAL.map(|real| real(fg)).filter(|h| !h.is_null()).unwrap_or(fg)
+    }
 }
 /// Does the window belong to the game (exefile.exe)? None = Windows did not tell.
 pub fn is_game(h: HWND) -> Option<bool> {
