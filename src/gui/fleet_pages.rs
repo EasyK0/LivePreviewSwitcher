@@ -1,6 +1,6 @@
 //! The pages of the fleet and the designer for its layouts. Buttons here act at once, without "Apply".
 use super::*;
-use crate::fleet::{Command, Layout, MAX_PILOTS, MAX_SQUADS, MAX_WINGS, Member, Role, SHORTCUTS, Seat, State, Status, clean_name};
+use crate::fleet::{Command, Data, Layout, MAX_PILOTS, MAX_SQUADS, MAX_WINGS, Member, Role, SHORTCUTS, Seat, State, Status, clean_name};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -684,7 +684,7 @@ impl Page_<'_> {
             } else {
                 self.before(&mut right, y + d(3), Look::Button, "Invite", Do::Invite(**id), s.status != Status::Ok);
             }
-            let info = format!("{}  \u{B7}  last seen {}", count(h.times as usize, "fleet"), net::local_time(h.last));
+            let info = format!("{} in a fleet  \u{B7}  last seen {}", count(h.times as usize, "time"), net::local_time(h.last));
             let w = width(&info, SMALL) + d(4);
             self.put((right - w, y, w, d(ROW)), Look::Side(info), None, false);
             self.put((self.x + d(40), y, right - w - self.x - d(48), d(ROW)), Look::Heading(h.name.clone()), None, false);
@@ -887,15 +887,8 @@ pub fn typed(e: &Entry, text: &str) -> bool {
                 return false;
             }
             if new != *old {
-                // shown at once, and what was clicked is still for this group
+                // what was clicked is still for this group
                 ui(|u| {
-                    let data = &mut Arc::make_mut(&mut u.fleet.state).data;
-                    if let Some(ids) = data.groups.remove(old) {
-                        data.groups.insert(new.clone(), ids);
-                    }
-                    if data.group == *old {
-                        data.group.clone_from(&new);
-                    }
                     for act in [&mut u.focus, &mut u.next].into_iter().flatten() {
                         if let Act::Fleet(Do::KickGroup(g) | Do::InviteGroup(g) | Do::UseGroup(g) | Do::DeleteGroup(g)) | Act::Edit(Slot::Fleet(Entry::GroupName(g)), _) = act
                             && g == old
@@ -905,7 +898,7 @@ pub fn typed(e: &Entry, text: &str) -> bool {
                     }
                 });
                 let old = old.clone();
-                fleet::run(false, move |d| d.rename_group(&old, &new));
+                change(move |d| d.rename_group(&old, &new));
             }
         }
         Entry::FolderName(old) => {
@@ -917,7 +910,7 @@ pub fn typed(e: &Entry, text: &str) -> bool {
             }
             if new != *old {
                 let old = old.clone();
-                fleet::run(false, move |d| d.set_folder(&old, &new));
+                change(move |d| d.set_folder(&old, &new));
             }
         }
         Entry::Design => _ = ui(|u| u.fleet.design.as_mut().map(|d| d.name = name.unwrap_or_default())),
@@ -988,7 +981,7 @@ pub fn drop_at(load: Load, to: Place) {
     match (load, to) {
         (Load::Pilot(id, _), Place::Folder(f)) => {
             design(|d| d.take(id));
-            fleet::run(false, move |d| d.move_to_folder(id, &f));
+            change(move |d| d.move_to_folder(id, &f));
         }
         (Load::Pilot(id, _), to) => {
             if ui(|u| u.fleet.design.as_mut().map(|d| d.put(id, &to))).flatten() == Some(false) {
@@ -1018,6 +1011,11 @@ pub fn load_name(u: &Ui, load: &Load) -> String {
     }
 }
 
+/// Changes the saved lists. The window shows it at once, because the thread of the fleet can be busy.
+fn change(f: impl Fn(&mut Data) + Send + 'static) {
+    ui(|u| f(&mut Arc::make_mut(&mut u.fleet.state).data));
+    fleet::run(false, move |d| d.change(f));
+}
 pub fn run_fleet(act: Do, r: Box4) {
     let Some(state) = ui(|u| u.fleet.state.clone()) else { return };
     match act {
@@ -1063,14 +1061,14 @@ pub fn run_fleet(act: Do, r: Box4) {
                     ids
                 }).unwrap_or_default();
                 let first = state.data.group.is_empty();
-                fleet::run(true, move |d| {
-                    if !ids.is_empty() {
-                        d.set_group(&name, ids);
+                if !ids.is_empty() {
+                    change(move |d| {
+                        d.set_group(&name, ids.clone());
                         if first {
                             d.use_group(&name);
                         }
-                    }
-                });
+                    });
+                }
             }
         }
         Do::KickGroup(g) | Do::InviteGroup(g) if !state.data.groups.contains_key(&g) => {}
@@ -1082,10 +1080,10 @@ pub fn run_fleet(act: Do, r: Box4) {
             let ids = state.data.groups[&g].clone();
             fleet::run(true, move |d| d.invite(&ids));
         }
-        Do::UseGroup(g) => fleet::run(false, move |d| d.use_group(&g)),
+        Do::UseGroup(g) => change(move |d| d.use_group(&g)),
         Do::DeleteGroup(g) => {
             if sure(&format!("Delete the group {g}?")) {
-                fleet::run(false, move |d| d.set_group(&g, vec![]));
+                change(move |d| d.set_group(&g, vec![]));
             }
         }
         Do::SaveFleet => {
@@ -1098,15 +1096,16 @@ pub fn run_fleet(act: Do, r: Box4) {
             (u.scroll, u.fleet.pool.0, u.fleet.renaming) = (0, 0, None);
         }),
         Do::Arrange(name) => fleet::run(true, move |d| d.arrange(&name)),
-        Do::UseLayout(name) => fleet::run(false, move |d| d.use_layout(&name)),
+        Do::UseLayout(name) => change(move |d| d.use_layout(&name)),
         Do::DeleteLayout(name) => {
             if sure(&format!("Delete the layout {name}?")) {
-                fleet::run(false, move |d| d.delete_layout(&name));
+                change(move |d| d.delete_layout(&name));
             }
         }
         Do::ClearHistory => {
             if sure("Clear the whole history?") {
-                fleet::run(false, |d| d.clear_history());
+                let here: Vec<u64> = state.members.iter().map(|m| m.id).collect();
+                change(move |d| d.clear_history(&here));
             }
         }
         Do::AddWing => design(|d| if d.wings.len() < MAX_WINGS { d.wings.push(Wing::new(1)) }),
@@ -1120,7 +1119,7 @@ pub fn run_fleet(act: Do, r: Box4) {
             let target = ui(|u| u.fleet.design.as_ref().map(|d| d.target)).flatten().unwrap_or_default();
             return drop_at(Load::Pilot(id, true), Place::Members(target.0, target.1));
         }
-        Do::Carry(Load::Folder(f)) => fleet::run(false, move |d| d.toggle_folder(&f)),
+        Do::Carry(Load::Folder(f)) => change(move |d| d.toggle_folder(&f)),
         Do::AddFolder(f) => return add_folder(&f, None),
         Do::NewFolder => {
             let name = ui(|u| clean_name(&u.fleet.text(&Entry::Folder))).flatten();
@@ -1128,7 +1127,7 @@ pub fn run_fleet(act: Do, r: Box4) {
                 Some(n) if state.data.folders.contains_key(&n) => return tell(format!("There is a folder with the name {n} already.")),
                 Some(n) => {
                     take_text(Entry::Folder);
-                    fleet::run(false, move |d| d.set_folder("", &n));
+                    change(move |d| d.set_folder("", &n));
                 }
                 None => return start_edit(Slot::Fleet(Entry::Folder), Kind::Text),
             }
@@ -1139,7 +1138,7 @@ pub fn run_fleet(act: Do, r: Box4) {
                 update();
                 return start_edit(Slot::Fleet(Entry::FolderName(f)), Kind::Text);
             }
-            Some(_) if sure(&format!("Delete the folder {f}? Its pilots stay in the list.")) => fleet::run(false, move |d| d.set_folder(&f, "")),
+            Some(_) if sure(&format!("Delete the folder {f}? Its pilots stay in the list.")) => change(move |d| d.set_folder(&f, "")),
             _ => {}
         },
         Do::Find => match take_text(Entry::Find) {
@@ -1161,10 +1160,7 @@ fn save_design(state: &State) {
     }
     ui(|u| {
         u.fleet.design = None;
-        // the thread of the fleet can be busy, so "Edit" must find it here already
-        let layouts = &mut Arc::make_mut(&mut u.fleet.state).data.layouts;
-        layouts.remove(&d.old);
-        layouts.insert(d.name.clone(), d.layout());
+        Arc::make_mut(&mut u.fleet.state).data.set_layout(&d.old, &d.name, d.layout());
     });
     fleet::run(false, move |f| f.set_layout(&d.old, &d.name, d.layout()));
 }

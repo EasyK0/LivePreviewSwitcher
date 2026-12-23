@@ -115,7 +115,7 @@ pub struct Extra {
     pub slow_start: bool,
     pub pause_on_failure: bool,
     pub other_layouts: bool,
-    pub tray: HashSet<String>,
+    pub tray: HashSet<&'static str>,
 }
 
 pub fn gesture_bits(s: &Settings, action: &str) -> u32 {
@@ -237,7 +237,8 @@ impl Extra {
             slow_start: flag("Other", "SlowThumbnailCreation"),
             pause_on_failure: flag("Other", "AutoPauseOnDwmFailure"),
             other_layouts: flag("Other", "SwitchLangOnErr"),
-            tray: s.keys(&["p", "Tray Menu Settings", "TrayMenuShortcuts"]).into_iter().filter(|k| on(s.get(&["p", "Tray Menu Settings", "TrayMenuShortcuts", k]))).collect(),
+            // by name and not by what the profile has: one from an older version has only what was changed
+            tray: crate::tray::OPTIONAL.iter().map(|o| o.0).filter(|k| on(s.get(&["p", "Tray Menu Settings", "TrayMenuShortcuts", k]))).collect(),
             logs: LogCfg {
                 systems: flag(LOGS, "systemTrackingEnabled"),
                 games: logs_on,

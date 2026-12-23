@@ -550,7 +550,10 @@ impl App {
             KillTimer(self.main, TIMER_HIDE);
             GetForegroundWindow()
         };
-        if self.hiding && !fg.is_null() && !self.clients.iter().any(|c| c.eve == fg && unsafe { IsIconic(fg) } == 0) {
+        if self.hiding && fg.is_null() {
+            return self.timer(TIMER_HIDE, 500); // no window has the focus for a moment
+        }
+        if self.hiding && !self.clients.iter().any(|c| c.eve == fg && unsafe { IsIconic(fg) } == 0) {
             for c in &self.clients {
                 // the login screen has no character to switch to, its thumbnail stays
                 let all = c.windows();
@@ -1527,6 +1530,7 @@ impl App {
         }
         let other = |path: &[&str]| old.get(path) != self.settings.get(path);
         let moved = old.profile() != self.settings.profile() || other(&["g", "ThumbnailStartLocation"]);
+        let auto_save = other(&["p", "Thumbnails Behavior", "AutoSaveThumbnailPositions"]);
         if other(&["p", "Thumbnails Visuals", "AnonymousNames"]) {
             self.aliases.clear();
         }
@@ -1537,6 +1541,9 @@ impl App {
         }
         rects.retain(|r| self.clients.iter().any(|c| c.eve == r.0 && old.thumb_pos(c.key()) == self.settings.thumb_pos(c.key())));
         self.put_back(&rects, next);
+        if auto_save && self.cfg.extra.auto_save {
+            self.save_thumb_positions(); // turned on, as in the tray menu
+        }
     }
     /// Thumbnails go back to where they were before a restart. After that the new ones get places that are free.
     fn put_back(&mut self, rects: &[(HWND, Rect4)], next: Option<(i32, i32)>) {
