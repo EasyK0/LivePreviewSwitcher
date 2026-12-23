@@ -83,6 +83,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: usize, l: isize) -> isiz
         WM_DESTROY => {
             app::with(|a| a.save_now());
             tray::remove();
+            show_warnings();
             fleet::finish();
             unsafe { PostQuitMessage(0) };
         }
