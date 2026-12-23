@@ -4,9 +4,10 @@ use crate::extra::Program;
 use crate::hotkeys::{Action, Hotkey, Scope};
 use crate::tray;
 use std::collections::HashMap;
+use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
-use windows_sys::Win32::UI::WindowsAndMessaging::{GW_OWNER, GetForegroundWindow, GetWindow, PostMessageW, WM_APP};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GUITHREADINFO, GW_OWNER, GetForegroundWindow, GetGUIThreadInfo, GetWindow, GetWindowThreadProcessId, PostMessageW, WM_APP};
 
 pub const APP_HOTKEY: u32 = WM_APP + 1;
 pub const APP_TEXT: u32 = WM_APP + 2;
@@ -77,8 +78,15 @@ pub fn live(h: &Hotkey) -> bool {
     if !game || GLOBAL_HOTKEYS.load(Relaxed) {
         // not while typing in the settings window or in a box that belongs to it
         let own = SETTINGS_WINDOW.load(Relaxed);
-        // SAFETY: state query
-        own == 0 || (active != own && unsafe { GetWindow(active as _, GW_OWNER) } as isize != own)
+        // SAFETY: state queries
+        unsafe {
+            if active == own && matches!(h.action, Action::Fleet(_)) {
+                // its page shows these shortcuts, so they work there while no text is typed
+                let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..std::mem::zeroed() };
+                return GetGUIThreadInfo(GetWindowThreadProcessId(own as _, null_mut()), &mut info) != 0 && info.hwndFocus as isize == own;
+            }
+            own == 0 || (active != own && GetWindow(active as _, GW_OWNER) as isize != own)
+        }
     } else {
         clients.iter().any(|(w, _)| *w == active)
     }

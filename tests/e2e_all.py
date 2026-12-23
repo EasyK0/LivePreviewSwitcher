@@ -112,6 +112,12 @@ def t_rows_that_move(w):
     s.type('Edit(Path(["p", "Hotkey Groups", "Third", "ForwardsHotkey"])', 'nokey', 0); s.click('Apply'); assert s.has('is not a shortcut') and s.find('Apply'), 'the message stays'
     u.PostMessageW(s.h, 0x10, 0, 0); w.answer(7); until(lambda: not u.IsWindow(s.h), 'closed')
 
+def t_apply_leaves_the_clients(w):
+    """Saved positions come back after a login, a reload and with another profile, not with every changed setting."""
+    place = dict(x=333, y=222, width=700, height=400, IsMaximized=0); s = new(Client_Possitions={n: place for n in NAMES[:2]}, Client_Settings=dict(TrackClientPossitions=1), Tray_Menu_Settings=dict(TrayMenuShortcuts={'Show Thumbnails Always on Top': 1})); a, b = (w.clients[n] for n in NAMES[:2]); w.start(s); until(lambda: rect(a) == rect(b) == (333, 222, 700, 400), 'restored')
+    u.SetWindowPos(a, None, 500, 500, 640, 360, 0x14); u.ShowWindow(b, 6); g = Gui(w); g.click('Toggle(Path(["p", "Thumbnail Settings", "ShowThumbnailTextOverlay"]))'); g.apply(); w.menu('Show Thumbnails Always on Top'); stays(lambda: rect(a) == (500, 500, 640, 360) and u.IsIconic(b), 'the clients stay', 0.6)
+    w.menu('Reload'); until(lambda: rect(a) == (333, 222, 700, 400) and not u.IsIconic(b), 'restored')
+
 def t_rename_profile(w):
     w.start(new()); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 50, c[1] + 200)); r = rect(w.thumbs()[NAMES[1]]); s = Gui(w); s.page('Profile management'); s.type('Edit(Profile', 'Renamed')
     s.page('Layout'); s.click('Do(SaveThumbs)'); assert s.has('Click Apply first'); w.menu('Save Thumbnail Positions')
@@ -256,6 +262,12 @@ def t_other_programs(w):
 # ---------------------------------------------------------------- alerts
 
 def events(**on): return {k: dict(enabled=1, **v) for k, v in on.items()}
+def t_late_log_folder(w):
+    """EVE makes its log folders with the first log, which can be after the start of the program."""
+    os.rmdir(os.path.join(w.logs, 'Chatlogs')); w.start(new()); w.focus(w.clients[NAMES[0]]); time.sleep(0.5); os.mkdir(os.path.join(w.logs, 'Chatlogs')); l = Log(w, NAMES[1])
+    with open(l.chat, 'a', encoding='utf-16-le', newline='') as f: f.write(f'\ufeff[ {l.now()} ] EVE System > Channel changed to Local : Kino\r\n')
+    until(lambda: white(w, NAMES[1], 2) > 5, 'system name', 7)
+
 def t_alerts(w):
     wav = os.path.join(w.dir, 'a.wav')
     import wave
@@ -310,12 +322,22 @@ def t_fleet_kick_and_invite(w):
     s.page('History'); assert 'Gwen Holt' in names_of(s); s.type('Edit(Fleet(History)', 'gwen', 0); assert names_of(s)[-1:] == ['Gwen Holt'] and 'Aria Voss' not in names_of(s)
 
 def t_fleet_shortcuts(w):
-    s, game = fleet(w, saved=dict(groups={'Out': [1004, 1005]}, settings=dict(hotkey_group='Out', layout=''))); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); w.focus(w.clients[NAMES[0]])
+    s, game = fleet(w, saved=dict(groups={'Out': [1004, 1005], 'One': [1006]}, settings=dict(hotkey_group='Out', layout='')))
+    def press(*keys):
+        assert fg() == s.h
+        for k in keys: key(k, True); time.sleep(0.015)
+        for k in keys[::-1]: key(k, False)
+    s.page('Groups'); s.click('Fleet(UseGroup("One"))'); s.page('Members'); w.focus(s.h); s.click('Edit(Fleet(Invite)'); until(s.field, 'input field'); press('ctrl', 'alt', 'f8'); stays(lambda: len(game.inside()) == 9, 'not while typing', 0.6); u.PostMessageW(s.field(), 0x100, 0x1B, 1); until(lambda: not s.field(), 'input ended')
+    press('ctrl', 'alt', 'f8'); until(lambda: len(game.inside()) == 8, 'also with the settings window in front', 5); game.join(1006, {}); s.page('Groups'); s.click('Fleet(UseGroup("Out"))'); until(lambda: json.load(open(w.fleet, encoding='utf-8'))['settings']['hotkey_group'] == 'Out', 'saved'); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); w.focus(w.clients[NAMES[0]])
     w.tap('ctrl', 'alt', 'f8'); until(lambda: len(game.inside()) == 7, 'group kicked', 5); w.tap('ctrl', 'alt', 'f9'); until(lambda: set(game.invites) == {1004, 1005}, 'invited back', 5); w.tap('ctrl', 'alt', 'f10'); until(lambda: pid(NAMES[3]) in game.invites, 'running clients invited', 5)
     assert game.seat(NAMES[0])[0] == 'wing_commander', 'the boss makes room'; assert not [k for k in w.keys(w.clients[NAMES[0]]) if k.split()[1] in ('77', '78', '79')], 'the game does not see the shortcuts'
 
 def t_fleet_layout(w):
     s, game = fleet(w, saved={}); s.page('Layouts'); s.click('Fleet(Design(""))'); s.type('Edit(Fleet(Design)', 'Site'); s.click('Fleet(AddWing)'); s.click('Fleet(AddSquad(1))'); assert s.has('Wing 2') and s.has('Squad 2')
+    for _ in range(3): s.click('Fleet(AddSquad(0))')
+    for _ in range(2): s.click('Fleet(RemoveSquad(0, 0))')
+    assert s.find('Fleet(RemoveSquad(0, 2))') and not s.find('Fleet(RemoveSquad(0, 3))'), 'a double click removes one'
+    for n in (1, 0): time.sleep(0.6); s.click('Fleet(RemoveSquad(0, 0))'); assert bool(s.find('Fleet(RemoveSquad(0, 1))')) == bool(n)
     P = lambda n, free=True: f'Fleet(Carry(Pilot({pid(n)}, {str(free).lower()})'
     drag_to(s, P(PILOTS[0]), 'Fleet(Spot(Fleet))'); drag_to(s, P(PILOTS[1]), 'Fleet(Spot(Wing(1)))'); drag_to(s, P(PILOTS[2]), 'Fleet(Spot(Squad(1, 1)))'); drag_to(s, P(PILOTS[4]), 'Fleet(Spot(Members(1, 1)))', 40, 75); assert all(s.find(P(PILOTS[i], False)) for i in (0, 1, 2, 4)), 'seats'
     s.click('Fleet(Spot(Members(0, 0)))'); s.click(P(PILOTS[5])); drag_to(s, P(PILOTS[4], False), 'Fleet(Spot(List))', 60, 300); assert s.find(P(PILOTS[4])), 'back in the list'

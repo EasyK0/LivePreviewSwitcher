@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::{Relaxed, SeqCst}};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
@@ -371,6 +371,8 @@ pub struct Desk {
     wings: Option<(i64, Wings)>,
     /// The file is there but could not be read, so it must not be replaced.
     locked: bool,
+    /// The last try to save failed.
+    unsaved: bool,
     offline: bool,
 }
 
@@ -403,6 +405,7 @@ impl Desk {
             names_quiet: 0,
             wings: None,
             locked: false,
+            unsaved: false,
             offline: false,
         };
         let failed = |r: &std::io::Result<Vec<u8>>| r.as_ref().is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound);
@@ -441,8 +444,10 @@ impl Desk {
         if self.locked {
             return;
         }
-        if let Err(e) = replace_file(&self.path, self.data.write().to_string().as_bytes(), false) {
-            self.fail(format!("The fleet file could not be saved: {e}"));
+        let saved = replace_file(&self.path, self.data.write().to_string().as_bytes(), false);
+        let before = std::mem::replace(&mut self.unsaved, saved.is_err());
+        if let (Err(e), false) = (saved, before) {
+            self.fail(format!("The fleet file could not be saved, the program tries again: {e}"));
         }
     }
     fn note(&mut self, text: String, bad: bool) {
@@ -598,17 +603,21 @@ impl Desk {
 
     fn learn_names(&mut self, ids: impl IntoIterator<Item = u64>) {
         let missing: BTreeSet<u64> = ids.into_iter().filter(|id| *id != 0 && !self.data.names.contains_key(id)).collect();
-        if missing.is_empty() {
+        if missing.is_empty() || self.now() < self.names_quiet {
             return;
         }
-        if let Ok(found) = self.look_up("/universe/names", json!(missing)) {
-            for r in found.as_array().into_iter().flatten() {
-                if let (Some(id), Some(name)) = (r["id"].as_u64(), r["name"].as_str()) {
-                    self.data.names.insert(id, name.into());
-                }
+        let Ok(found) = self.look_up("/universe/names", json!(missing)) else {
+            self.names_quiet = self.now() + 15;
+            return;
+        };
+        for r in found.as_array().into_iter().flatten() {
+            if let (Some(id), Some(name)) = (r["id"].as_u64(), r["name"].as_str()) {
+                self.data.names.insert(id, name.into());
+                // joined while the name could not be read
+                self.data.history.entry(id).and_modify(|h| h.name = name.into());
             }
-            self.save();
         }
+        self.save();
     }
     /// Characters by name. ESI takes any upper and lower case and answers with the real spelling.
     /// `fresh` asks again for names that were unknown before.
@@ -675,6 +684,7 @@ impl Desk {
         self.boss = None;
         self.fleet = 0;
         self.members.clear();
+        self.pending.clear();
     }
     /// The fleet a character is in, and its boss.
     fn fleet_of(&mut self, id: u64) -> Answer<Option<(u64, u64)>> {
@@ -692,6 +702,10 @@ impl Desk {
     }
     /// The full look: running clients, which of the logged-in characters is the boss, and the members.
     pub fn refresh(&mut self) {
+        self.search(true);
+    }
+    /// `all`: also with logins that have ended. Without it the program looks by itself.
+    fn search(&mut self, all: bool) {
         self.looked = self.now();
         if self.data.logins.is_empty() {
             self.no_fleet();
@@ -702,7 +716,7 @@ impl Desk {
         self.look_at_clients();
         let mut status = Status::NoFleet;
         let mut offline = false;
-        let mut ids: Vec<u64> = self.data.logins.keys().copied().collect();
+        let mut ids: Vec<u64> = self.data.logins.keys().copied().filter(|id| all || !self.expired.contains(id)).collect();
         ids.sort_by_key(|id| Some(*id) != self.boss);
         for id in ids {
             let read = match self.fleet_of(id) {
@@ -725,7 +739,8 @@ impl Desk {
                 Ok((fleet, members)) => return self.loaded(id, fleet, members),
                 Err(e) => {
                     offline |= e.temporary();
-                    if e.status == 0 {
+                    // the known fleet stays, also when another character has one
+                    if e.stops() || e.temporary() && self.boss == Some(id) {
                         break;
                     }
                 }
@@ -752,14 +767,14 @@ impl Desk {
         if self.boss.is_some() && now >= self.next_poll {
             self.fetch();
         } else if self.boss.is_none() && WATCHED.load(Relaxed) && now >= self.looked + 30 {
-            self.refresh();
+            self.search(false);
         }
     }
     /// The window shows the fleet again.
     fn look(&mut self) {
         let now = self.now();
         if self.boss.is_none() && !self.data.logins.is_empty() && now >= self.looked + 10 {
-            self.refresh();
+            self.search(false);
         } else if now >= self.quiet {
             self.next_poll = self.next_poll.min(self.loaded + 5);
             self.poll();
@@ -790,6 +805,8 @@ impl Desk {
             self.kicked.retain(|_, t| now - *t <= KICKED);
             // an old copy of the list: joined before the kick. Who accepted a new invite has a later time.
             members.retain(|m| self.kicked.get(&m.id).is_none_or(|t| m.joined.is_some_and(|j| j > *t)));
+        } else {
+            self.seen(); // the fleet before
         }
         let before: BTreeSet<u64> = if new { BTreeSet::new() } else { self.members.iter().map(|m| m.id).collect() };
         let ids: BTreeSet<u64> = members.iter().map(|m| m.id).collect();
@@ -1032,6 +1049,11 @@ impl Desk {
             }
         }
         if !gone.is_empty() {
+            for id in &gone {
+                let now = self.now();
+                self.data.history.entry(*id).and_modify(|h| h.last = now);
+            }
+            self.save();
             self.members.retain(|m| !gone.contains(&m.id));
             self.say(format!("Kicked {}", self.who(&gone)));
             self.last_kicked = gone;
@@ -1150,11 +1172,18 @@ impl Desk {
         self.save();
     }
     pub fn save_layout(&mut self, name: &str) {
+        if self.now() - self.loaded > 5 && self.now() >= self.quiet {
+            self.fetch();
+        }
         let Some(token) = self.act() else { return };
         let wings = match self.wings(&token) {
             Ok(w) => w,
             Err(e) => return self.fail(format!("The layout could not be saved: {}", e.text)),
         };
+        let known = |m: &Member| (m.wing <= 0 || wings.iter().any(|w| w.0 == m.wing)) && (m.squad <= 0 || wings.iter().any(|w| w.1.contains(&m.squad)));
+        if !self.members.iter().all(known) {
+            return self.fail("The layout could not be saved: the EVE servers do not know the newest squads yet. Try again in some seconds".into());
+        }
         let seats = self.members.iter().map(|m| Seat {
             id: m.id,
             role: m.role,
@@ -1194,7 +1223,10 @@ impl Desk {
     pub fn take_over(&mut self, from: &Value) {
         let d = Data::read(from);
         let n = d.logins.len();
-        self.data.logins.extend(d.logins);
+        for (id, login) in d.logins {
+            // a login that is here already can have a newer token
+            self.data.logins.entry(id).or_insert(login);
+        }
         self.data.history.extend(d.history);
         self.data.groups.extend(d.groups);
         self.data.folders.extend(d.folders);
@@ -1236,7 +1268,7 @@ impl Desk {
             None if watched => 5,
             None => 3600,
         };
-        Duration::from_secs(s.clamp(1, 3600) as u64)
+        Duration::from_secs(s.clamp(1, if self.unsaved { 5 } else { 3600 }) as u64)
     }
 
     // --- login in the browser ---
@@ -1360,6 +1392,8 @@ static JOBS: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
 static STATE: LazyLock<Mutex<Arc<State>>> = LazyLock::new(Default::default);
 /// Jobs with requests that are not finished.
 static BUSY: AtomicUsize = AtomicUsize::new(0);
+/// Changes of the window that are not in `STATE` yet.
+static CHANGES: AtomicUsize = AtomicUsize::new(0);
 /// The program is about to end: only save what is waiting.
 static ENDING: AtomicBool = AtomicBool::new(false);
 /// The window shows the fleet, so it has to be up to date.
@@ -1376,10 +1410,15 @@ pub fn start(dir: &Path) {
     std::thread::spawn(move || loop {
         match from.recv_timeout(desk.rest()) {
             Ok(job) => job(&mut desk),
-            Err(mpsc::RecvTimeoutError::Timeout) => desk.poll(),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if desk.unsaved {
+                    desk.save();
+                }
+                desk.poll();
+                show(&desk);
+            }
             Err(_) => return,
         }
-        show(&desk);
     });
 }
 /// The program ends: waits a moment until everything is saved.
@@ -1388,6 +1427,9 @@ pub fn finish() {
     let (to, from) = mpsc::channel();
     run(false, move |d| {
         d.seen();
+        if d.unsaved {
+            d.save();
+        }
         _ = to.send(());
     });
     _ = from.recv_timeout(Duration::from_millis(1500));
@@ -1407,18 +1449,26 @@ pub fn state() -> Arc<State> {
 /// Runs something on the thread of the fleet. `slow` = it needs the internet, the window shows that it is working.
 pub fn run(slow: bool, job: impl FnOnce(&mut Desk) + Send + 'static) {
     let Some(jobs) = JOBS.get() else { return };
-    BUSY.fetch_add(slow as usize, Relaxed);
+    let waiting = if slow { &BUSY } else { &CHANGES };
+    waiting.fetch_add(1, SeqCst);
     let job = move |d: &mut Desk| {
         job(d);
-        if slow {
-            BUSY.fetch_sub(1, Relaxed);
-            show(d);
-            post(APP_FLEET, 0, 0);
-        }
+        show(d);
+        waiting.fetch_sub(1, SeqCst);
+        post(APP_FLEET, 0, 0);
     };
     if jobs.send(Box::new(job)).is_err() {
-        BUSY.store(0, Relaxed);
+        waiting.store(0, SeqCst);
     }
+}
+/// The state for the window. Its own changes, which it shows at once, stay until they are in the state.
+pub fn state_after(shown: &State) -> Arc<State> {
+    let waits = CHANGES.load(SeqCst) > 0;
+    let mut state = state();
+    if waits {
+        Arc::make_mut(&mut state).data.clone_from(&shown.data);
+    }
+    state
 }
 pub fn busy() -> bool {
     BUSY.load(Relaxed) > 0
@@ -1837,7 +1887,7 @@ mod tests {
         t.game().broken = Some(("/universe", 0));
         t.later(60);
         t.d.command(Command::KickGroup);
-        assert_eq!((t.d.loaded, t.d.data.history[&1004].last), (NEW + 60, NEW));
+        assert_eq!((t.d.loaded, t.inside()), (NEW + 60, (1000..1004).collect()));
         t.d.invite_name("Pilot 13x");
         assert!(t.d.log[0].text.contains("do not answer"));
     }
@@ -2016,8 +2066,112 @@ mod tests {
         // a fleet without wings
         let mut t = Test::new("bare");
         t.game().wings.clear();
+        t.game().rows.truncate(1);
+        t.d.refresh();
         t.d.save_layout("Bare");
         assert_eq!(t.d.data.layouts["Bare"].squads, [1]);
+    }
+    #[test]
+    fn known_fleet_stays_when_a_request_fails() {
+        let mut t = Test::new("known");
+        t.d.data.logins.insert(1001, Login { name: "Pilot 1".into(), refresh: net::protect("token 1001").unwrap() });
+        t.game().boss = 1001; // the other one leads a fleet, too
+        for status in [503, 429, 0] {
+            t.game().broken = Some(("/characters/1000/fleet", status));
+            t.d.refresh();
+            assert_eq!((t.d.boss, t.d.status), (Some(1000), Status::Ok), "{status}");
+        }
+        t.game().broken = None;
+        t.d.refresh();
+        assert_eq!(t.d.boss, Some(1001));
+    }
+    #[test]
+    fn ended_logins_are_not_asked_all_the_time() {
+        let mut t = Test::new("ended");
+        let asked = |t: &Test| t.game().calls.iter().filter(|c| c.ends_with("/token")).count();
+        t.d.tokens.clear();
+        t.game().broken = Some(("/token", 400));
+        t.poll();
+        let before = asked(&t);
+        assert_eq!((t.d.boss, t.d.expired.len(), t.d.status), (None, 1, Status::NoFleet));
+        t.d.search(false);
+        assert_eq!((asked(&t), t.d.status), (before, Status::NoFleet));
+        t.d.command(Command::KickGroup);
+        assert_eq!(asked(&t), before + 1);
+    }
+    #[test]
+    fn last_seen_and_names() {
+        let mut t = Test::new("last");
+        t.later(100);
+        t.d.kick(&[1001]);
+        assert_eq!((t.d.data.history[&1001].last, t.d.data.history[&1002].last), (NEW + 100, NEW));
+        // another fleet: the ones of the fleet before were seen at the last look
+        t.poll();
+        t.d.loaded(1000, 78, vec![]);
+        assert_eq!((t.d.data.history[&1001].last, t.d.data.history[&1002].last), (NEW + 100, NEW + 100));
+        t.d.refresh();
+        // a name that cannot be read is asked for again, but not all the time
+        t.d.data.names.remove(&1012);
+        t.d.invite(&[1012]);
+        t.d.data.names.remove(&1012);
+        t.game().accept(1012);
+        t.game().broken = Some(("/universe/names", 500));
+        let asked = |t: &Test| t.game().calls.iter().filter(|c| c.ends_with("/universe/names")).count();
+        t.poll();
+        let before = asked(&t);
+        t.later(5);
+        t.poll();
+        assert_eq!((asked(&t), t.d.data.history[&1012].name.as_str()), (before, "#1012"));
+        t.game().broken = None;
+        t.later(15);
+        t.poll();
+        assert_eq!((asked(&t), t.d.data.history[&1012].name.as_str()), (before + 1, "Pilot 12"));
+        // nobody waits for a fleet that has ended
+        t.d.invite(&[1013]);
+        assert_eq!(t.d.pending.len(), 1);
+        t.game().rows.clear();
+        t.d.refresh();
+        assert!(t.d.pending.is_empty());
+    }
+    #[test]
+    fn saves_again() {
+        let mut t = Test::new("again");
+        let path = std::mem::replace(&mut t.d.path, PathBuf::from("no such folder/x.json"));
+        t.d.use_group("");
+        t.d.save();
+        assert_eq!((t.d.unsaved, t.fails(), t.d.rest() <= Duration::from_secs(5)), (true, 1, true));
+        t.d.path = path;
+        t.d.save();
+        assert!(!t.d.unsaved && Data::read(&serde_json::from_slice(&std::fs::read(&t.d.path).unwrap()).unwrap()).group.is_empty());
+    }
+    #[test]
+    fn takes_over_twice() {
+        let mut t = Test::new("twice");
+        let mine = t.d.data.logins[&1000].refresh.clone();
+        let old = json!({"chars": {"1000": {"name": "Pilot 0", "refresh": "old"}, "1002": {"name": "Pilot 2", "refresh": net::protect("token 1002").unwrap()}}});
+        t.d.take_over(&old);
+        t.d.take_over(&old);
+        assert_eq!((t.d.data.logins.len(), &t.d.data.logins[&1000].refresh), (2, &mine));
+    }
+    #[test]
+    fn saves_the_seats_of_this_moment() {
+        let mut t = Test::new("moment");
+        t.game().rows[1]["squad_id"] = 101.into(); // moved in the game, into a squad made just now
+        t.later(10);
+        t.d.save_layout("Now");
+        assert!(t.d.log[0].bad && t.d.data.layouts.is_empty());
+        t.game().wings[0].1.push(101);
+        t.d.save_layout("Now");
+        assert_eq!(t.d.data.layouts["Now"].pilots[1], member(1001, Role::Member, 0, 1));
+    }
+    #[test]
+    fn changes_of_the_window_stay() {
+        let mut shown = State::default();
+        shown.data.groups.insert("New".into(), vec![1]);
+        CHANGES.store(1, SeqCst);
+        assert_eq!(state_after(&shown).data, shown.data);
+        CHANGES.store(0, SeqCst);
+        assert!(state_after(&shown).data.groups.is_empty());
     }
     #[test]
     fn groups_and_folders() {

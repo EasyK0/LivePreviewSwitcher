@@ -138,6 +138,8 @@ pub struct App {
     quick_count: u32,
     colors: SystemColors,
     next_spot: Option<(i32, i32)>,
+    /// Client windows that must not be moved to their saved positions.
+    stay: Vec<(HWND, String)>,
     /// Windows of other programs and when they were last looked for.
     programs: (Vec<(HWND, String)>, Option<Instant>),
     /// A character is logged in for the fleet, so its shortcuts count.
@@ -185,6 +187,7 @@ pub fn init(main: HWND, settings: Settings) {
         quick_count: 0,
         colors: SystemColors::default(),
         next_spot: None,
+        stay: vec![],
         programs: (vec![], None),
         fleet: false,
     };
@@ -210,12 +213,14 @@ impl App {
     /// Applies all settings by starting over with new thumbnails, like a program restart.
     pub fn rebuild(&mut self) {
         self.aliases.clear();
-        self.restart(false);
+        self.restart(false, false);
     }
-    /// `keep`: thumbnails hidden with the mouse stay hidden.
-    fn restart(&mut self, keep: bool) {
+    /// `keep`: thumbnails hidden with the mouse stay hidden. `stay`: the client windows stay where they are.
+    fn restart(&mut self, keep: bool, stay: bool) {
         self.stop_drag();
         let old = std::mem::take(&mut self.clients);
+        self.stay = old.iter().filter(|_| stay).map(|c| (c.eve, c.name.clone())).collect();
+        self.next_spot = None;
         for c in &old {
             destroy(c);
         }
@@ -238,6 +243,7 @@ impl App {
         }
         self.update_hotkeys();
         self.tick();
+        self.stay.clear();
         // the Quick Group and the like belong to the windows, not to the settings
         for o in old {
             if let Some(i) = self.clients.iter().position(|c| c.eve == o.eve) {
@@ -598,7 +604,9 @@ impl App {
         }
         self.set_text(i);
         self.fit_thumb(i);
-        self.restore_client(i);
+        if !self.stay.contains(&(eve, name.clone())) {
+            self.restore_client(i);
+        }
         self.shape_border(i);
         // the login screen has no character to switch to by hotkey, so it always shows
         if !self.cfg.hide_on_lost_focus || name.is_empty() {
@@ -1257,7 +1265,7 @@ impl App {
         }
         let taken = self.other_rects(i);
         let grid = place::Grid { first: self.cfg.start, screen: place::monitor_at(self.cfg.start.0, self.cfg.start.1), direction: x.direction, step: x.step };
-        let spot = if x.place_free { grid.free(&taken) } else { grid.next(self.next_spot) };
+        let spot = if x.place_free { grid.free(&taken) } else { grid.next(self.next_spot).or_else(|| grid.next(None)) };
         if let Some(s) = spot {
             self.next_spot = Some(s);
             self.place_thumb(i, (s.0, s.1, self.cfg.start.2, self.cfg.start.3));
@@ -1488,7 +1496,7 @@ impl App {
             self.aliases.clear();
         }
         self.changed();
-        self.restart(true);
+        self.restart(true, old.profile() == self.settings.profile());
         if moved {
             return;
         }
@@ -1530,7 +1538,7 @@ impl App {
             "AutoSaveThumbnailPositions" if on => self.save_thumb_positions(),
             "ShowThumbnailsAlwaysOnTop" => {
                 let rects = self.places();
-                self.restart(true);
+                self.restart(true, true);
                 for (eve, r) in rects {
                     if let Some(i) = self.clients.iter().position(|c| c.eve == eve) {
                         self.place_thumb(i, r);

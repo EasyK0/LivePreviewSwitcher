@@ -135,7 +135,7 @@ pub fn logs_dir(sub: &str) -> Option<std::path::PathBuf> {
     if cfg!(debug_assertions)
         && let Some(d) = std::env::var_os("LPS_TEST_LOGS")
     {
-        return Some(PathBuf::from(d).join(sub));
+        return Some(PathBuf::from(d).join(sub)).filter(|d| d.is_dir());
     }
     // SAFETY: the returned text is copied and then freed
     let documents = unsafe {
