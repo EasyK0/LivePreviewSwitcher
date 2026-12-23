@@ -334,7 +334,7 @@ pub fn replace_file(path: &Path, content: &[u8], backup: bool) -> io::Result<()>
     f.sync_all()?;
     drop(f);
     if backup && path.exists() {
-        fs::copy(path, path.with_extension("json.bak"))?;
+        _ = fs::copy(path, path.with_extension("json.bak")); // it can be read-only, that must not keep the settings from being saved
     }
     fs::rename(&tmp, path)
 }
@@ -770,6 +770,12 @@ mod tests {
         assert_eq!(fs::read(d.join("EVE-X-Preview.json.bak")).unwrap(), before);
         assert!(!d.join("EVE-X-Preview.json.tmp").exists());
         assert_eq!(Cfg::new(&load(&d)).minimize_delay, 70);
+        // a backup that cannot be written does not stop it
+        fs::remove_file(d.join("EVE-X-Preview.json.bak")).unwrap();
+        fs::create_dir(d.join("EVE-X-Preview.json.bak")).unwrap();
+        s.set(&["g", "Minimize_Delay"], 80.into());
+        s.save().unwrap();
+        assert_eq!(Cfg::new(&load(&d)).minimize_delay, 80);
     }
     #[test]
     fn profiles_do_not_share_settings() {

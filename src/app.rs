@@ -886,9 +886,11 @@ impl App {
             unsafe {
                 let fg = front();
                 let elsewhere = !fg.is_null() && fg != s.from && !clients.iter().any(|c| c.eve == fg);
-                if s.tries <= 6 && IsWindow(s.to) != 0 && !elsewhere {
+                // no window is in front until a client that is loading takes the switch, which can last seconds
+                let loading = fg.is_null() && !s.arrived;
+                if (s.tries <= 6 || loading) && IsWindow(s.to) != 0 && !elsewhere {
                     done = false;
-                    if IsIconic(s.to) != 0 {
+                    if s.tries <= 6 && IsIconic(s.to) != 0 {
                         restore(&mut self.restoring, s.to, maximize);
                     } else if fg != s.to && !s.retried && (s.tries == 1 || !s.arrived) {
                         (s.retried, s.waiting, press) = (true, true, true);

@@ -550,7 +550,7 @@ impl Desk {
         self.log.insert(0, Entry { time: self.now(), text, bad });
         self.log.truncate(LOG_SIZE);
     }
-    pub fn say(&mut self, text: String) {
+    fn say(&mut self, text: String) {
         self.note(text, false);
     }
     fn fail(&mut self, text: String) {
@@ -1238,7 +1238,7 @@ impl Desk {
             let reason = match self.status {
                 Status::NotBoss => "Your logged-in character is not the boss of its fleet. EVE reports a new boss up to a minute late",
                 Status::Offline => "The EVE servers do not answer",
-                _ => "No fleet found. Form a fleet in the game first",
+                _ => "No fleet found. Form a fleet in the game first. EVE reports a new one up to a minute late",
             };
             return self.fail(match ended {
                 Some(e) if self.expired.len() == self.data.logins.len() => e,
@@ -1310,7 +1310,14 @@ impl Desk {
     pub fn set_layout(&mut self, old: &str, name: &str, layout: Layout) {
         self.data.set_layout(old, name, layout);
         self.save();
-        self.say(format!("Layout {name} saved"));
+        self.layout_saved(name);
+    }
+    pub fn layout_saved(&mut self, name: &str) {
+        if self.unsaved || self.locked {
+            self.fail(format!("The layout {name} is not on the disk yet: the fleet file cannot be saved"));
+        } else {
+            self.say(format!("Layout {name} saved"));
+        }
     }
     /// Takes over everything that PochvenFleetMaker has saved. What is here already can be newer and stays.
     pub fn take_over(&mut self, from: &Value) {
@@ -2046,7 +2053,7 @@ mod tests {
         t.game().broken = Some(("/members", 404));
         t.later(60);
         t.d.command(Command::InviteAll);
-        assert_eq!((t.d.log[0].text.as_str(), t.d.boss), ("No fleet found. Form a fleet in the game first", None));
+        assert_eq!((t.d.log[0].text.as_str(), t.d.boss), ("No fleet found. Form a fleet in the game first. EVE reports a new one up to a minute late", None));
         t.game().broken = Some(("/token", 400));
         t.d.tokens.clear();
         t.d.command(Command::InviteAll);
@@ -2313,6 +2320,8 @@ mod tests {
         t.d.data.use_group("");
         t.d.save();
         assert_eq!((t.d.unsaved, t.fails(), t.d.rest() <= Duration::from_secs(5)), (true, 1, true));
+        t.d.set_layout("", "L", Layout::new(vec![1], vec![]));
+        assert!(t.d.log[0].bad && t.d.log[0].text.contains("not on the disk"));
         t.d.path = path;
         t.d.save();
         assert!(!t.d.unsaved && Data::read(&serde_json::from_slice(&std::fs::read(&t.d.path).unwrap()).unwrap()).group.is_empty());
@@ -2354,7 +2363,7 @@ mod tests {
         t.game().rows.clear();
         t.d.refresh();
         t.d.command(Command::KickGroup);
-        assert_eq!(t.d.log[0].text, "No fleet found. Form a fleet in the game first. The login of Pilot 1 has ended. Log this character in again");
+        assert_eq!(t.d.log[0].text, "No fleet found. Form a fleet in the game first. EVE reports a new one up to a minute late. The login of Pilot 1 has ended. Log this character in again");
         t.d.tokens.clear();
         t.game().broken = Some(("/", 0));
         t.d.command(Command::KickGroup);

@@ -390,7 +390,7 @@ impl Page_<'_> {
             }
             Status::Looking => self.message("Looking for your fleet\u{2026}", ""),
             Status::NoFleet if all_ended => {}
-            Status::NoFleet => self.message("None of your logged-in characters is in a fleet", "Form a fleet in the game, then press Refresh."),
+            Status::NoFleet => self.message("None of your logged-in characters is in a fleet", "Form a fleet in the game, then press Refresh. EVE reports a new one up to a minute late."),
             Status::NotBoss => self.message("Your logged-in character is in a fleet, but is not the boss", "Log in the boss on the page Characters and shortcuts, or become the boss in the game. EVE reports that up to a minute late."),
             Status::Offline => self.message("The EVE servers do not answer", "Press Refresh in a moment."),
             Status::Ok => {}
@@ -1167,7 +1167,7 @@ fn save_design(state: &State) {
     ui(|u| u.fleet.design = None);
     let name = d.name.clone();
     change(move |f| f.set_layout(&d.old, &d.name, d.layout()));
-    fleet::run(false, move |f| f.say(format!("Layout {name} saved")));
+    fleet::run(false, move |f| f.layout_saved(&name));
 }
 /// Logins, groups, layouts and the settings of PochvenFleetMaker.
 fn take_over() {
