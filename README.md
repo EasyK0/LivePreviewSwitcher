@@ -67,6 +67,7 @@ For players who lead a fleet of their own characters. It does what [PochvenFleet
 - **Layouts**: who sits in which wing and squad. Drag the pilots into their seats, or save a fleet as it is. Pilots are invited straight into their seat, and the ones who are there already are moved.
 - **History** of everybody the program has seen in your fleets.
 - **Shortcuts**, as soon as a character is logged in: Ctrl+Alt+F8 kick the group, F9 invite back, F10 invite all, F11 arrange the fleet. You can change them.
+- **Buttons on the screen** for the same four things, if you turn them on (page "Characters and shortcuts", switch "On screen"). They stay in front of the game, never take the focus from it and are the same in all profiles. Put them in a row, in a column, two by two or each at its own place, and move them with the right mouse button. "Kick" asks for a second click.
 
 To start, open the settings, choose "Members" and log in the character that leads the fleet. The login opens the EVE website in your browser; it shows the application name PochvenFleetMaker, because both programs use the same registration. The other characters need no login. If you use PochvenFleetMaker on this PC, one button takes over its logins, groups and layouts. Use only one of the two programs at a time.
 

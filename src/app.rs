@@ -8,6 +8,7 @@ use crate::overlay::{self, Text};
 use crate::settings::{Cfg, Rect4, Settings, clean_title};
 use crate::shared::*;
 use crate::win::*;
+use crate::gui::buttons;
 use crate::{diag, fleet, place, sound, tray};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -171,6 +172,7 @@ pub fn init(main: HWND, settings: Settings) {
     register_class("LpsThumb", thumb_proc, null_mut());
     register_class("LpsText", overlay_proc, null_mut());
     register_class("LpsBorder", border_proc, null_mut());
+    register_class("LpsButtons", buttons::proc, null_mut());
     let app = App {
         cfg: Cfg::default(),
         settings,
@@ -244,6 +246,7 @@ impl App {
         for c in &old {
             destroy(c);
         }
+        buttons::update(&self.settings, false, false); // they are made again too
         // messages of the settings before that are not shown yet
         let warned = std::mem::take(&mut self.warned);
         self.warnings.retain(|w| !warned.contains(w));
@@ -537,10 +540,18 @@ impl App {
             self.link(i);
         }
         self.follow_foreground();
+        self.update_buttons();
         let ms = start.elapsed().as_secs_f64() * 1000.0;
         if ms > 15.0 {
             diag::log(&format!("SLOW tick {ms:.1} ms"));
         }
+    }
+    /// The buttons of the fleet are there while a client is open and hide together with the thumbnails,
+    /// but not in front of the settings window, where they are turned on.
+    pub fn update_buttons(&self) {
+        let hidden = self.cfg.hide_on_lost_focus && (self.away || self.active.is_null()) && front() as isize != SETTINGS_WINDOW.load(Relaxed);
+        let shown = self.fleet && !hidden && self.clients.iter().any(|c| !c.is_program());
+        buttons::update(&self.settings, shown, self.cfg.extra.no_capture);
     }
     fn follow_foreground(&mut self) {
         let fg = front();
@@ -1943,7 +1954,7 @@ pub fn toggle_suspend() {
     tray::suspended(on);
 }
 /// Nearest position where a corner meets a corner of another thumbnail.
-fn snap(r: Rect4, others: &[Rect4], range: i32) -> Option<Rect4> {
+pub fn snap(r: Rect4, others: &[Rect4], range: i32) -> Option<Rect4> {
     let corners = |r: &Rect4| [(r.0, r.1), (r.0 + r.2, r.1), (r.0, r.1 + r.3), (r.0 + r.2, r.1 + r.3)];
     let mut best = None;
     for other in others {

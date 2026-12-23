@@ -12,6 +12,12 @@
             "InviteBackHotkey": "^!F9",
             "InviteAllHotkey": "^!F10",
             "ArrangeHotkey": "^!F11",
+            "KickGroupButton": 0,
+            "InviteBackButton": 0,
+            "InviteAllButton": 0,
+            "ArrangeButton": 0,
+            "ButtonLayout": "bar",
+            "ButtonPlaces": {},
             "BossPosition": "wing",
             "ClientID": ""
         }
