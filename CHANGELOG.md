@@ -42,6 +42,7 @@ Changed:
 
 - Snapping picks the nearest corner, and a right click without moving no longer moves the thumbnail.
 - An invalid hotkey or colour gives one clear message, and the rest keeps working.
+- The border of the active client goes away one second after another program comes to the front; the time is a setting.
 - The DPS are the average of the last 10 seconds instead of the whole fight; the time is a setting.
 - High, Systems and Ultimate end with 1.5.2. Their AutoHotkey scripts are in `legacy/` and get no more changes. The repository builds with `build.ps1` (Rust), the tests are new, and a release is built and tested before it is published.
 

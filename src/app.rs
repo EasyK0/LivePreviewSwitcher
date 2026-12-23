@@ -875,7 +875,7 @@ impl App {
             KillTimer(self.main, TIMER_MINIMIZE);
             let fg = GetForegroundWindow();
             for c in &self.clients {
-                if c.eve != self.keep && c.eve != fg && !c.is_program() && !c.name.is_empty() && !self.cfg.dont_minimize.contains(&c.name) && IsIconic(c.eve) == 0 {
+                if self.cfg.minimize_inactive && c.eve != self.keep && c.eve != fg && !c.is_program() && !c.name.is_empty() && !self.cfg.dont_minimize.contains(&c.name) && IsIconic(c.eve) == 0 {
                     ShowWindowAsync(c.eve, SW_FORCEMINIMIZE);
                 }
             }
