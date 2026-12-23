@@ -1249,7 +1249,7 @@ impl App {
             let old = lock(&PROGRAMS).clone();
             let windows = program_windows();
             for p in wanted {
-                let fits = |w: &&(HWND, String, String)| w.1.eq_ignore_ascii_case(&p.0) && w.2.contains(&p.1) && !self.clients.iter().any(|c| c.eve == w.0 && !c.is_program());
+                let fits = |w: &&(HWND, String, String)| w.1 == p.0.to_lowercase() && w.2.contains(&p.1) && !self.clients.iter().any(|c| c.eve == w.0 && !c.is_program());
                 // the same window as before, the one with exactly this title, or the top one
                 let same = old.iter().find(|o| o.0 == *p).and_then(|o| windows.iter().filter(fits).find(|w| w.0 as isize == o.1));
                 let free = |w: &&(HWND, String, String)| !open.iter().any(|o| o.1 == w.0 as isize);
@@ -1766,7 +1766,9 @@ fn new_windows(cfg: &Cfg, main: HWND, name: &str, rect: Rect4) -> [HWND; 3] {
         SetLayeredWindowAttributes(thumb, 0, cfg.opacity, LWA_ALPHA);
         let overlay = new(windows_sys::w!("LpsText"), WS_EX_LAYERED | WS_EX_TRANSPARENT | top, thumb, "");
         SetLayeredWindowAttributes(overlay, overlay::KEY, 0, LWA_COLORKEY);
-        let border = new(windows_sys::w!("LpsBorder"), WS_EX_TRANSPARENT | top, thumb, "");
+        // only a layered window lets clicks through to another program
+        let border = new(windows_sys::w!("LpsBorder"), WS_EX_LAYERED | WS_EX_TRANSPARENT | top, thumb, "");
+        SetLayeredWindowAttributes(border, 0, 255, LWA_ALPHA);
         SetWindowRgn(border, CreateRectRgn(0, 0, 0, 0), 0);
         if cfg.extra.no_capture {
             for w in [thumb, overlay, border] {
@@ -1998,7 +2000,6 @@ unsafe extern "system" fn border_proc(h: HWND, m: u32, w: usize, l: isize) -> is
             }
             1
         },
-        WM_NCHITTEST => HTTRANSPARENT as isize,
         _ => unsafe { DefWindowProcW(h, m, w, l) },
     }
 }

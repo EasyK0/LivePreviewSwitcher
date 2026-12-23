@@ -369,16 +369,26 @@ pub fn parse(bytes: &[u8]) -> Option<Value> {
     serde_json::from_slice(json).ok().filter(|v: &Value| v["_Profiles"].is_object())
 }
 
+/// Often another program only has the file open for a moment.
+pub fn patient<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for _ in 0..10 {
+        match f() {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => std::thread::sleep(std::time::Duration::from_millis(50)),
+            r => return r,
+        }
+    }
+    f()
+}
 impl Settings {
     pub fn new(dir: &Path) -> Self {
         Settings { root: defaults(), default: defaults(), path: dir.join(FILE) }
     }
     pub fn load(dir: &Path) -> Result<Self, LoadError> {
         let mut s = Self::new(dir);
-        let bytes = match fs::read(&s.path) {
+        let bytes = match patient(|| fs::read(&s.path)) {
             Ok(b) => b,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                s.save().map_err(LoadError::Io)?;
+                patient(|| s.save()).map_err(LoadError::Io)?;
                 return Ok(s);
             }
             Err(e) => return Err(LoadError::Io(e)),
@@ -398,7 +408,7 @@ impl Settings {
             fs::copy(&s.path, s.path.with_extension("json.original")).map_err(LoadError::Io)?;
         }
         if s.root != read {
-            s.save().map_err(LoadError::Io)?;
+            patient(|| s.save()).map_err(LoadError::Io)?;
         }
         Ok(s)
     }
@@ -789,6 +799,21 @@ mod tests {
             assert_eq!(s.keys(&["p", "Hotkey Groups"]), ["G"]);
             assert_eq!(text(s.get(&["p", "Custom_Colors", "Zed"])), "x");
         }
+    }
+    #[test]
+    fn waits_for_a_file_in_use() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = dir("in-use");
+        let mut s = load(&d);
+        s.set(&["g", "Minimize_Delay"], 70.into());
+        s.save().unwrap();
+        let other = fs::OpenOptions::new().read(true).share_mode(0).open(d.join(FILE)).unwrap();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            drop(other);
+        });
+        assert_eq!(Cfg::new(&load(&d)).minimize_delay, 70);
+        t.join().unwrap();
     }
     #[test]
     fn save_keeps_previous_file() {

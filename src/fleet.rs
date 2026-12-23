@@ -501,14 +501,7 @@ impl Desk {
             offline: false,
         };
         let failed = |r: &std::io::Result<Vec<u8>>| r.as_ref().is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound);
-        let mut bytes = std::fs::read(&d.path);
-        for _ in 0..10 {
-            // often another program only has the file open for a moment
-            if failed(&bytes) {
-                std::thread::sleep(Duration::from_millis(50));
-                bytes = std::fs::read(&d.path);
-            }
-        }
+        let bytes = crate::settings::patient(|| std::fs::read(&d.path));
         d.locked = failed(&bytes);
         if d.locked {
             d.fail(format!("The fleet file {FILE} cannot be read. Nothing is saved in it until the next start."));

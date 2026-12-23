@@ -20,7 +20,29 @@ const OWN_RELEASE: usize = 0x4C50_5358;
 const NOT_PRESSED: [u32; 3] = [0x21D, 0x22A, 0x236];
 static THREAD: AtomicU32 = AtomicU32::new(0);
 
-thread_local!(static ENGINE: RefCell<Engine> = RefCell::default());
+thread_local! {
+    static ENGINE: RefCell<Engine> = RefCell::default();
+    static NOTCH: RefCell<Notch> = RefCell::default();
+}
+
+/// A smooth wheel or a touchpad sends one notch in small parts. The first part counts as the press,
+/// the others go the same way.
+#[derive(Default)]
+struct Notch {
+    vk: u16,
+    sum: i32,
+    time: u32,
+    swallowed: bool,
+}
+impl Notch {
+    /// True = the notch goes on, false = a new one.
+    fn goes_on(&mut self, vk: u16, size: i32, time: u32) -> bool {
+        let same = vk == self.vk && time.wrapping_sub(self.time) < 300 && self.sum + size <= WHEEL_DELTA as i32;
+        self.sum = if same { self.sum + size } else { size };
+        (self.vk, self.time) = (vk, time);
+        same
+    }
+}
 
 fn mods() -> u8 {
     [0xA2, 0xA3, 0xA4, 0xA5, 0xA0, 0xA1, 0x5B, 0x5C]
@@ -83,10 +105,16 @@ unsafe extern "system" fn mouse(code: i32, w: usize, l: isize) -> isize {
             WM_MOUSEHWHEEL => Some((if high > 0 { WHEEL_RIGHT } else { WHEEL_LEFT }, true)),
             _ => None,
         };
-        if let Some((vk, down)) = key
-            && handle(Event { vk, sc: 0, down, time: m.time })
-        {
-            return 1;
+        let wheel = matches!(w as u32, WM_MOUSEWHEEL | WM_MOUSEHWHEEL);
+        if let Some((vk, down)) = key {
+            let part = wheel && NOTCH.with_borrow_mut(|n| n.goes_on(vk, i32::from(high).abs(), m.time));
+            let swallow = if part { NOTCH.with_borrow(|n| n.swallowed) } else { handle(Event { vk, sc: 0, down, time: m.time }) };
+            if wheel {
+                NOTCH.with_borrow_mut(|n| n.swallowed = swallow);
+            }
+            if swallow {
+                return 1;
+            }
         }
     }
     unsafe { CallNextHookEx(null_mut(), code, w, l) }
@@ -127,4 +155,22 @@ pub fn start() {
             set(&mut ms, keys().any(|k| k.is_mouse()) || list.iter().any(|h| h.is_modifier_alone()), WH_MOUSE_LL, mouse);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Notch, WHEEL_DOWN, WHEEL_UP};
+
+    #[test]
+    fn one_press_for_each_notch() {
+        let presses = |parts: &[(u16, i32, u32)]| {
+            let mut n = Notch::default();
+            parts.iter().filter(|p| !n.goes_on(p.0, p.1, p.2)).count()
+        };
+        let smooth: Vec<_> = (0..24).map(|i| (WHEEL_DOWN, 15, 1000 + i * 8)).collect();
+        assert_eq!(presses(&smooth), 3);
+        assert_eq!(presses(&[(WHEEL_DOWN, 120, 5), (WHEEL_DOWN, 120, 6), (WHEEL_DOWN, 240, 7), (WHEEL_DOWN, 120, 8)]), 4);
+        // another direction, and a pause
+        assert_eq!(presses(&[(WHEEL_DOWN, 30, 5), (WHEEL_UP, 30, 6), (WHEEL_UP, 30, 7), (WHEEL_UP, 30, 400)]), 3);
+    }
 }
