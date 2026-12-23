@@ -71,7 +71,7 @@ class World:
         self.exe_src, self.fake_src = exe, fake
         self.dir = tempfile.mkdtemp(prefix='lps-e2e-')
         self.exe = shutil.copy(exe, os.path.join(self.dir, 'EVE-X-Preview-Test.exe'))
-        self.fake = shutil.copy(fake, os.path.join(self.dir, 'exefile.exe'))
+        self.fake = shutil.copy(fake, os.path.join(self.dir, 'testgame.exe' if 'debug' in os.path.normpath(exe).split(os.sep) else 'exefile.exe'))
         self.other = shutil.copy(fake, os.path.join(self.dir, 'other.exe'))
         self.logs = os.path.join(self.dir, 'logs')
         for d in ('Chatlogs', 'Gamelogs'): os.makedirs(os.path.join(self.logs, d))
