@@ -76,7 +76,6 @@ pub enum Scope {
     Suspend,
     /// While one of these characters is logged in (and a client is active, unless hotkeys are global).
     Names(Vec<String>),
-    // variant New
     Always,
     /// While a client is on the login screen, while any client runs, while the Quick Group has members.
     Login,
@@ -90,7 +89,6 @@ pub enum Action {
     Suspend,
     Switch(String),
     Cycle { names: Vec<String>, step: i32 },
-    // variant New
     First(Vec<String>),
     Quick,
     Previous,
@@ -164,7 +162,6 @@ impl Hotkey {
         Ok(h)
     }
     /// The same key press, whatever it does.
-    #[cfg(feature = "new")]
     pub fn same_keys(&self, o: &Hotkey) -> bool {
         (self.key, self.prefix, self.any, self.side, self.up) == (o.key, o.prefix, o.any, o.side, o.up)
     }
@@ -205,7 +202,6 @@ const PAD: [(&str, u16); 6] = [
     ("dot", 0x6E), ("div", 0x6F), ("mult", 0x6A), ("add", 0x6B), ("sub", 0x6D), ("clear", 0x0C),
 ];
 /// Name of a key that was pressed.
-#[cfg(feature = "new")]
 pub fn key_name(vk: u16, ext: bool) -> String {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_CHAR, MapVirtualKeyW};
     let capital = |s: &str| s[..1].to_uppercase() + &s[1..];
@@ -238,7 +234,6 @@ pub fn key_name(vk: u16, ext: bool) -> String {
     }
 }
 /// The hotkey text in words.
-#[cfg(feature = "new")]
 pub fn readable(text: &str) -> String {
     let t = text.trim();
     if let Some((a, b)) = t.split_once(" & ") {

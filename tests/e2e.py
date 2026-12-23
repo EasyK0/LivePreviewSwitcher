@@ -1,10 +1,9 @@
-"""End-to-end test: starts the program with made-up game windows and uses it like a player would.
+"""End-to-end tests of thumbnails, switching and the settings file, and what e2e_all.py needs to run all tests:
+the program is started with made-up game windows and used like a player would.
 
-  cargo build && cargo build --example fake_client && python tests/e2e.py [exe] [-k part_of_a_test_name] [-not part_of_a_test_name] [-from test_name]
+  cargo build && cargo build --example fake_client && python tests/e2e_all.py [exe] [-k part_of_a_test_name] [-not part_of_a_test_name] [-from test_name]
 
-The log texts are only tested in Ultimate: use -not system_and_dps for the other variants
-
-Takes over the screen, mouse and keyboard for about a minute. Close the game first.
+Takes over the screen, mouse and keyboard for a few minutes. Close the game first.
 Keys are only sent while a made-up window is active, so nothing is typed into other programs.
 """
 import contextlib, ctypes as C, json, os, shutil, subprocess, sys, tempfile, time, traceback
@@ -78,7 +77,6 @@ class World:
         for d in ('Chatlogs', 'Gamelogs'): os.makedirs(os.path.join(self.logs, d))
         self.json = os.path.join(self.dir, 'EVE-X-Preview.json')
         self.clients, self.app, self.procs = {}, None, []
-        self.new = f'{os.sep}new{os.sep}' in os.path.abspath(exe) or exe.endswith('-New.exe') # another settings window and more settings
     def client(self, title, exe=None):
         log = os.path.join(self.dir, f'keys-{len(self.procs)}.txt')
         p = subprocess.Popen([exe or self.fake, title, str(len(self.procs) % 12), log]); self.procs.append(p)
@@ -163,26 +161,11 @@ class World:
     def settings(self):
         u.PostMessageW(self.main(), APP_TRAY, 0, 0x203)
         return until(lambda: next((h for h in wins('LpsSettings', self.app.pid) if visible(h)), None), 'settings window')
-    def push(self, w, id, wait=True):
-        h = u.GetDlgItem(w, id); assert h and u.IsWindowEnabled(h) and visible(h), f'button {id} cannot be used: exists {bool(h)}, enabled {bool(h and u.IsWindowEnabled(h))}, visible {bool(h and visible(h))}, window visible {visible(w)}, exists {bool(u.IsWindow(w))}'
-        (u.SendMessageW if wait else u.PostMessageW)(h, 0xF5, 0, 0)
-    def type(self, w, id, text):
-        h = u.GetDlgItem(w, id); assert u.IsWindowEnabled(h) and visible(h), f'field {id} cannot be used'
-        b = C.create_unicode_buffer(text.replace('\n', '\r\n'))
-        u.SendMessageW(h, 0xB1, 0, -1); u.SendMessageW(h, 0xC2, 1, C.addressof(b))
-    def choose(self, w, id, text):
-        h = u.GetDlgItem(w, id); b = C.create_unicode_buffer(text)
-        i = u.SendMessageW(h, 0x158, C.c_size_t(-1).value, C.addressof(b)); assert i >= 0, f'{text} not in list {id}'
-        u.SendMessageW(h, 0x14E, i, 0); u.SendMessageW(w, 0x111, id | 1 << 16, h)
-    def answer(self, button, text=None):
-        """Answers a message box or the name prompt."""
-        def find():
-            for cls in ('#32770', 'LpsPrompt'):
-                for h in wins(cls, self.app.pid):
-                    if visible(h) and u.GetDlgItem(h, button): return h
+    def answer(self, button):
+        """Answers a message box."""
+        def find(): return next((h for h in wins('#32770', self.app.pid) if visible(h) and u.GetDlgItem(h, button)), None)
         d = until(find, 'message box')
         said = ' '.join(ctext(c) for i in (99, 0xFFFF) if (c := u.GetDlgItem(d, i)))
-        if text is not None: self.type(d, 10, text)
         u.PostMessageW(u.GetDlgItem(d, button), 0xF5, 0, 0); until(lambda: not u.IsWindow(d), 'box closed'); time.sleep(0.08); return said
 
 h_log = {}
@@ -299,10 +282,9 @@ def t_late_login_hotkey(w):
 
 def drag(w, frm, to, ctrl=False, both=False):
     move(*frm)
-    if ctrl and (w.new or not both): key('lctrl', True)
+    if ctrl: key('lctrl', True)
     mouse(8)
     if both: mouse(2)
-    if ctrl and both and not w.new: key('lctrl', True)
     for i in range(1, 6): move(frm[0] + (to[0]-frm[0])*i/5, frm[1] + (to[1]-frm[1])*i/5)
     if both: mouse(4)
     mouse(0x10)
@@ -368,7 +350,6 @@ def t_warnings_of_the_shown_profile(w):
     s = base(); s['_Profiles']['T']['Hotkeys'][0] = {NAMES[0]: 'nonsense'}; s['_Profiles']['Two'] = json.loads(json.dumps(s['_Profiles']['T'])); s['_Profiles']['Two']['Hotkeys'][0] = {NAMES[0]: 'rubbish'}
     w.start(s, wait=False); assert 'nonsense' in w.answer(2); until(lambda: len(w.thumbs()) == 4, 'thumbnails')
     for path, word, not_word in ((('Reload',), 'nonsense', 'rubbish'), (('Profiles', 'Two'), 'rubbish', 'nonsense')):
-        g_ = w.settings(); w.type(g_, 103, '#11223' + str(len(path))); until(lambda: w.saved()['global_Settings']['ThumbnailBackgroundColor'] == '11223' + str(len(path)), 'saved')
         w.menu(*path); said = w.answer(2); assert word in said and said.count('Invalid hotkey') == 1 and not_word not in said, said
 
 def t_all_borders(w):
@@ -387,12 +368,12 @@ def t_close_all(w):
     w.start(base()); w.menu('Close all EVE Clients'); until(lambda: not any(u.IsWindow(h) for h in w.clients.values()), 'clients closed'); w.clients = {}; until(lambda: not w.thumbs(), 'no thumbnails')
     assert w.app.poll() is None
 
-def has(now, old, more):
-    """The same settings; `more` = there can be additional ones."""
-    return all(k in now and has(now[k], v, more) for k, v in old.items()) and (more or len(now) == len(old)) if isinstance(old, dict) and isinstance(now, dict) else now == old
+def has(now, old):
+    """All of the old settings, unchanged; there can be additional ones."""
+    return all(k in now and has(now[k], v) for k, v in old.items()) if isinstance(old, dict) and isinstance(now, dict) else now == old
 
 def t_first_start(w):
-    w.start(None); assert has(w.saved(), json.load(open(os.path.join(ROOT, 'src', 'default.json'), encoding='utf-8')), w.new);
+    w.start(None); assert has(w.saved(), json.load(open(os.path.join(ROOT, 'src', 'default.json'), encoding='utf-8')))
 
 def t_import_old_settings(w):
     old = os.path.join(w.dir, 'old version'); os.makedirs(old); f = os.path.join(old, 'EVE-X-Preview.json'); s = base(); s['global_Settings']['Unknown setting'] = 'kept'
@@ -402,7 +383,7 @@ def t_import_old_settings(w):
         d = until(lambda: next((h for h in wins('#32770', w.app.pid) if visible(h) and u.GetDlgItem(h, 0x47C)), None), 'file dialog', 8); time.sleep(0.5)
         b = C.create_unicode_buffer(f); u.SendMessageW(u.GetDlgItem(d, 0x47C), 0xC, 0, C.addressof(b)); time.sleep(0.2); u.PostMessageW(u.GetDlgItem(d, 1), 0xF5, 0, 0); until(lambda: not u.IsWindow(d), 'dialog closed')
     wrong = os.path.join(old, 'other.json'); open(wrong, 'w').write('{"a": 1}'); pick(wrong); assert 'not an EVE-X-Preview settings file' in w.answer(2); assert not os.path.exists(w.json); w.answer(6); pick(f)
-    until(lambda: w.main() and len(w.thumbs()) == 4, 'started', 5); assert has(w.saved(), s, w.new) and open(f, 'rb').read() == before; w.focus(w.clients[NAMES[0]]); w.tap('f14'); w.active(NAMES[1])
+    until(lambda: w.main() and len(w.thumbs()) == 4, 'started', 5); assert has(w.saved(), s) and open(f, 'rb').read() == before; w.focus(w.clients[NAMES[0]]); w.tap('f14'); w.active(NAMES[1])
 
 def t_broken_file(w):
     open(w.json, 'w').write('{"_Profiles": {'); w.start(keep=True, wait=False); w.answer(2); assert w.app.wait(2) == 0 and open(w.json).read() == '{"_Profiles": {', 'Cancel must keep the file'
@@ -413,7 +394,7 @@ def t_reload_reads_the_file(w):
     w.start(None); s = base()
     with open(w.json, 'w', encoding='utf-8') as f: json.dump(s, f)
     w.menu('Reload'); until(lambda: NAMES[1] in w.thumbs() and rect(w.thumbs()[NAMES[1]])[:2] == (320, 20), 'new positions'); w.focus(w.clients[NAMES[0]]); w.tap('f14'); w.active(NAMES[1])
-    w.menu('Save Thumbnail Positions'); time.sleep(0.4); assert has(w.saved(), s, w.new)
+    w.menu('Save Thumbnail Positions'); time.sleep(0.4); assert has(w.saved(), s)
 
 def t_file_in_use(w):
     """Another program has the settings file open for a moment."""
@@ -428,78 +409,16 @@ def t_no_pull_back(w):
         w.tap('f14'); w.active(NAMES[1]); time.sleep(0.09); u.keybd_event(0xE7, 0, 0, 0); u.keybd_event(0xE7, 0, 2, 0); u.SetForegroundWindow(w.clients[back])
         until(lambda: fg() == w.clients[back], 'third client'); stays(lambda: fg() == w.clients[back], 'pulled back', 0.6)
 
-def focused(h):
-    info = (C.c_size_t * 9)(); C.cast(info, C.POINTER(W.DWORD))[0] = 72; u.GetGUIThreadInfo(u.GetWindowThreadProcessId(h, None), info); return info[2]
-def t_gui_focus(w):
-    w.start(base())
-    for _ in range(2):
-        w.menu('Open'); g_ = until(lambda: next(iter(wins('LpsSettings', w.app.pid)), None), 'settings'); until(lambda: fg() == g_, 'settings active'); until(lambda: focused(g_) == u.GetDlgItem(g_, 3), 'first button has the focus'); until(lambda: visible(g_), 'settings visible')
-        w.push(g_, 4); w.push(g_, 203, wait=False); d = until(lambda: next(iter(wins('LpsPrompt', w.app.pid)), None), 'prompt'); until(lambda: focused(d) == u.GetDlgItem(d, 10), 'field has the focus')
-        w.focus(w.clients[NAMES[0]]); u.keybd_event(0xE7, 0, 0, 0); u.keybd_event(0xE7, 0, 2, 0); u.SetForegroundWindow(d); until(lambda: fg() == d and focused(d) == u.GetDlgItem(d, 10), 'field has the focus again'); w.answer(2)
-        u.PostMessageW(g_, 0x10, 0, 0); until(lambda: not u.IsWindow(g_), 'closed')
-
-def t_gui_tab_enter_and_esc(w):
-    w.start(base()); g_ = w.settings(); u.SetForegroundWindow(g_); f = u.GetDlgItem(g_, 101); x, y, ww, h = rect(f); u.SetWindowPos(g_, -1, 0, 0, 0, 0, 0x13); move(x + ww // 2, y + h // 2); mouse(2); mouse(4); until(lambda: fg() == g_, 'settings active')
-    w.push(g_, 4); w.choose(g_, 204, 'Hotkeys'); x, y, ww, h = rect(u.GetDlgItem(g_, 601)); move(x + 40, y + 40); mouse(2); mouse(4)
-    u.keybd_event(0x1B, 0, 0, 0); u.keybd_event(0x1B, 0, 2, 0); time.sleep(0.2); assert u.IsWindow(g_), 'Esc in a list must not close the settings'; u.keybd_event(9, 0, 0, 0); u.keybd_event(9, 0, 2, 0); time.sleep(0.1)
-    assert focused(g_) == u.GetDlgItem(g_, 602), 'Tab goes to the next list'; w.push(g_, 3); u.PostMessageW(g_, 0x28, f, 1); time.sleep(0.1)
-    for vk in (0x0D, 0x1B): u.keybd_event(vk, 0, 0, 0); u.keybd_event(vk, 0, 2, 0); time.sleep(0.1); assert visible(f) and not wins('#32770', w.app.pid)
-
 def t_bad_hotkey_warning(w):
     s = base(); s['_Profiles']['T']['Hotkeys'][0] = {NAMES[0]: 'nonsense'}; w.start(s); said = w.answer(1) if u.GetDlgItem(next(iter(wins('#32770', w.app.pid)), 0) or 0, 1) else w.answer(2); assert 'nonsense' in said and NAMES[0] in said, said
     w.focus(w.clients[NAMES[0]]); w.tap('f14'); w.active(NAMES[1])
-
-def t_gui_global(w):
-    w.start(base()); g_ = w.settings(); w.type(g_, 101, 'F21'); w.type(g_, 103, '#112233'); w.type(g_, 104, '77'); w.type(g_, 113, '10'); w.push(g_, 111); w.choose(g_, 102, 'If an EVE window is Active')
-    s = until(lambda: (s := w.saved()['global_Settings'])['Global_Hotkeys'] == 0 and s, 'saved')
-    assert s['Suspend_Hotkeys_Hotkey'] == 'F21' and s['ThumbnailBackgroundColor'] == '112233' and str(s['ThumbnailStartLocation']['x']) == '77' and s['ThumbnailSnap'] == 0
-    u.PostMessageW(g_, 0x10, 0, 0); until(lambda: not u.IsWindow(g_), 'closed'); time.sleep(0.2); w.focus(w.clients[NAMES[0]]); w.tap('f21'); time.sleep(0.1); w.tap('f14'); stays(lambda: fg() == w.clients[NAMES[0]], 'suspended by the new hotkey')
-
-def t_gui_profiles(w):
-    w.start(None); g_ = w.settings(); w.push(g_, 4, wait=False); assert 'create a profile' in w.answer(2)
-    assert not u.IsWindowEnabled(u.GetDlgItem(g_, 301))
-    w.push(g_, 203, wait=False); w.answer(1, '  '); assert list(w.saved()['_Profiles']) == ['Default']
-    w.push(g_, 203, wait=False); w.answer(2, 'cancelled'); w.push(g_, 203, wait=False); w.answer(1, 'One'); until(lambda: 'One' in w.saved()['_Profiles'], 'created'); assert u.IsWindowEnabled(u.GetDlgItem(g_, 301))
-    w.push(g_, 301); until(lambda: w.saved()['_Profiles']['One']['Client Settings']['MinimizeInactiveClients'] == 1, 'saved'); assert int(w.saved()['_Profiles']['Default']['Client Settings']['MinimizeInactiveClients']) == 0
-    w.push(g_, 203, wait=False); w.answer(1, 'One'); w.answer(2)
-    w.push(g_, 203, wait=False); w.answer(1, 'Copy'); w.answer(6); until(lambda: w.saved()['_Profiles'].get('Copy', {}).get('Client Settings', {}).get('MinimizeInactiveClients') == 1, 'copied')
-    w.push(g_, 203, wait=False); w.answer(1, 'Fresh'); w.answer(7); until(lambda: int(w.saved()['_Profiles'].get('Fresh', {}).get('Client Settings', {}).get('MinimizeInactiveClients', 9)) == 0, 'fresh')
-    w.push(g_, 202); until(lambda: (s := w.saved())['global_Settings']['LastUsedProfile'] == 'Default' and 'Fresh' not in s['_Profiles'], 'deleted')
-    w.push(g_, 202, wait=False); assert 'cannot delete' in w.answer(2); w.choose(g_, 201, 'Copy'); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'Copy', 'chosen'); assert u.SendMessageW(u.GetDlgItem(g_, 301), 0xF0, 0, 0) == 1
-
-def t_gui_copy_of_changed_default(w):
-    s = base(); s['_Profiles']['Default']['Client Settings']['AlwaysMaximize'] = 1; s['global_Settings']['LastUsedProfile'] = 'Default'; w.start(s); g_ = w.settings()
-    w.push(g_, 4); w.push(g_, 203, wait=False); w.answer(1, 'Mine'); w.answer(6); until(lambda: int(w.saved()['_Profiles'].get('Mine', {}).get('Client Settings', {}).get('AlwaysMaximize', 0)) == 1, 'copied')
-
-def t_gui_hotkeys_and_groups(w):
-    w.start(base()); g_ = w.settings(); w.push(g_, 4); w.choose(g_, 204, 'Hotkeys'); assert ctext(u.GetDlgItem(g_, 601)) == '\n'.join(NAMES)
-    w.type(g_, 601, f'{NAMES[0]}\n\n{NAMES[2]}'); w.type(g_, 602, 'F16\nF17\nF18'); until(lambda: w.profile()['Hotkeys'] == [{NAMES[0]: 'F16'}, {NAMES[2]: 'F18'}], lambda: str(w.profile()['Hotkeys']))
-    w.choose(g_, 204, 'Hotkey Groups'); assert not u.IsWindowEnabled(u.GetDlgItem(g_, 504)); w.push(g_, 503, wait=False); w.answer(1, 'New one'); assert u.IsWindowEnabled(u.GetDlgItem(g_, 504))
-    w.type(g_, 504, f'{NAMES[3]}\n{NAMES[1]}\n'); w.type(g_, 505, 'F19'); until(lambda: w.profile()['Hotkey Groups'].get('New one') == {'Characters': [NAMES[3], NAMES[1]], 'ForwardsHotkey': 'F19', 'BackwardsHotkey': ''}, 'saved')
-    w.choose(g_, 501, 'Main'); assert ctext(u.GetDlgItem(g_, 505)) == '^F13'; w.push(g_, 502); until(lambda: list(w.profile()['Hotkey Groups']) == ['New one'], 'deleted'); assert not u.IsWindowEnabled(u.GetDlgItem(g_, 504))
-    u.PostMessageW(g_, 0x10, 0, 0); until(lambda: not u.IsWindow(g_), 'closed'); time.sleep(0.2); w.focus(w.clients[NAMES[0]])
-    for k, n in (('f19', 3), ('f19', 1), ('f18', 2), ('f16', 0)): w.tap(k); w.active(NAMES[n])
-
-def t_gui_colors(w):
-    w.start(base()); g_ = w.settings(); w.push(g_, 4); w.choose(g_, 204, 'Custom Colors'); w.push(g_, 401); w.type(g_, 402, f'1: {NAMES[0]}\n2: {NAMES[1]}\nEVE - {NAMES[2]}')
-    assert ctext(u.GetDlgItem(g_, 402)) == f'1: {NAMES[0]}\n2: {NAMES[1]}\n3: {NAMES[2]}', ctext(u.GetDlgItem(g_, 402))
-    w.type(g_, 403, '#FF0000\n0x00FF00\n0, 0, 255'); w.type(g_, 405, '1: 111111\n'); c = until(lambda: (c := w.profile()['Custom Colors'])['cColors']['IABordercolor'] == ['111111', ''] and c, lambda: str(w.profile()['Custom Colors']))
-    assert c['cColorActive'] == 1 and c['cColors']['CharNames'] == NAMES[:3] and [x.lower() for x in c['cColors']['Bordercolor']] == ['ff0000', '00ff00', '0000ff'], c
-
-def t_gui_thumbnails(w):
-    w.start(base()); g_ = w.settings(); w.push(g_, 4); w.choose(g_, 204, 'Thumbnail Settings'); assert not u.IsWindowEnabled(u.GetDlgItem(g_, 713)); w.push(g_, 712); assert u.IsWindowEnabled(u.GetDlgItem(g_, 713))
-    for i, v in ((713, '7'), (714, 'red'), (707, '1,2,3'), (708, '9'), (703, '20'), (705, '3'), (711, '50')): w.type(g_, i, v)
-    t = until(lambda: str((t := w.profile()['Thumbnail Settings'])['ThumbnailOpacity']) == '50' and t, 'saved'); assert t['ClientHighligtColor'] == '010203' and str(t['InactiveClientBorderthickness']) == '7' and t['ShowAllColoredBorders'] == 1
-    w.choose(g_, 204, 'Thumbnail Visibility'); lv = u.GetDlgItem(g_, 801); assert u.SendMessageW(lv, 0x1004, 0, 0) == 4
-    x, y, _, _ = rect(lv); u.SetWindowPos(g_, -1, 0, 0, 0, 0, 0x13); hh = 0x101F; hd = u.SendMessageW(lv, hh, 0, 0); hy = rect(hd)[3]; move(x + 11, y + hy + 12); mouse(2); mouse(4); until(lambda: len(w.profile()['Thumbnail Visibility']) == 1, 'hidden saved')
-    name = list(w.profile()['Thumbnail Visibility'])[0]; u.PostMessageW(g_, 0x10, 0, 0); until(lambda: not u.IsWindow(g_), 'closed'); time.sleep(0.2); w.focus(w.clients[NAMES[0]]); until(lambda: [n for n, h in w.thumbs().items() if not visible(h)] == [name], 'only this one hidden')
 
 def t_garbage_settings(w):
     s = base(); t = ts(s)
     for k in t: t[k] = {'a': 1} if k.startswith('Show') else 'garbage'
     s['global_Settings'].update(ThumbnailMinimumSize=5, ThumbnailStartLocation=[], ThumbnailSnap_Distance=99999999999, Minimize_Delay='x', ThumbnailBackgroundColor=None)
     s['_Profiles']['T'].update({'Hotkeys': {NAMES[0]: 'F13'}, 'Hotkey Groups': [1], 'Custom Colors': 'x', 'Thumbnail Positions': {NAMES[0]: {'x': 'a'}}, 'Client Possitions': 3, 'Thumbnail Visibility': []})
-    w.start(s); w.answer(2) if not u.GetDlgItem(next(iter(wins('#32770', w.app.pid)), 0) or 0, 1) else w.answer(1); c = w.center(NAMES[1]); drag(w, c, (c[0] + 90, c[1] + 90)); g_ = w.settings(); w.new or w.push(g_, 4); assert w.app.poll() is None
+    w.start(s); w.answer(2) if not u.GetDlgItem(next(iter(wins('#32770', w.app.pid)), 0) or 0, 1) else w.answer(1); c = w.center(NAMES[1]); drag(w, c, (c[0] + 90, c[1] + 90)); w.settings(); assert w.app.poll() is None
 
 def white(w, name, part):
     """White text pixels in the lower, middle or upper third of a thumbnail."""
@@ -539,7 +458,7 @@ def t_random_actions(w):
         elif a == 'new' and len(w.clients) < 8: extra += 1; w.client(f'EVE - Extra {extra}')
         elif a == 'close' and n not in NAMES: u.PostMessageW(h, 0x10, 0, 0); del w.clients[n]
         elif a == 'other': w.focus(o); time.sleep(r.random())
-        elif a == 'settings': g_ = w.settings(); w.new or (w.push(g_, 4), w.choose(g_, 204, r.choice(['Hotkeys', 'Thumbnail Settings', 'Custom Colors']))); u.PostMessageW(g_, 0x10, 0, 0); until(lambda: not u.IsWindow(g_), 'closed')
+        elif a == 'settings': g_ = w.settings(); u.PostMessageW(g_, 0x10, 0, 0); until(lambda: not u.IsWindow(g_), 'closed')
         elif a == 'profile': w.menu('Profiles', r.choice(['T', 'Two']))
         elif a == 'reload': w.menu('Reload')
         elif a == 'save': w.menu(r.choice(['Save Thumbnail Positions', 'Save Client Positions']))
@@ -554,10 +473,9 @@ def t_random_actions(w):
         except Exception as e: raise AssertionError(f'{e!r} after {done[-6:]} (seed {seed})') from e
     assert len(done) > 20 and set(w.saved()['_Profiles']) == {'Default', 'T', 'Two'}
 
-def main(tests=None, build='debug'):
-    tests = tests or globals()
+def main(tests):
     args = sys.argv[1:]; opt = lambda o: args.pop(args.index(o) + 1) if o in args else ''; pick, skip, first = opt('-k'), opt('-not'), opt('-from'); args = [a for a in args if a not in ('-k', '-not', '-from')]
-    exe = args[0] if args else os.path.join(ROOT, 'target', *build.split('/'), 'EVE-X-Preview.exe'); fake = os.path.join(ROOT, 'target', 'debug', 'examples', 'fake_client.exe')
+    exe = args[0] if args else os.path.join(ROOT, 'target', 'debug', 'EVE-X-Preview.exe'); fake = os.path.join(ROOT, 'target', 'debug', 'examples', 'fake_client.exe')
     busy = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True).stdout.lower()
     if '"exefile.exe"' in busy or '"eve-x' in busy: sys.exit('Close the game and EVE-X-Preview first.')
     tests = [(n, f) for n, f in tests.items() if n.startswith('t_') and pick in n and not (skip and skip in n)]; failed = []; tests = tests[[n for n, _ in tests].index(first) if first else 0:]
@@ -573,5 +491,3 @@ def main(tests=None, build='debug'):
             for k in ('ctrl', 'lctrl', 'alt', 'shift'): key(k, False)
             w.close()
     print(f'{len(tests) - len(failed)} of {len(tests)} passed'); sys.exit(bool(failed))
-
-if __name__ == '__main__': main()

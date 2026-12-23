@@ -9,12 +9,10 @@ pub const FILE: &str = "EVE-X-Preview.json";
 
 pub fn defaults() -> Value {
     let mut v = serde_json::from_str(include_str!("default.json")).expect("default.json is valid");
-    if cfg!(feature = "new") {
-        merge_missing(&new_defaults(), &mut v);
-    }
+    merge_missing(&new_defaults(), &mut v);
     v
 }
-/// Settings only the variant New uses, with the names of the EVE-X-Preview by khivus.
+/// The settings that came with version 2, with the names of the EVE-X-Preview by khivus.
 fn new_defaults() -> Value {
     serde_json::from_str(include_str!("new.json")).expect("new.json is valid")
 }
@@ -48,7 +46,6 @@ pub fn stored_color(v: &Value) -> Option<u32> {
     parse_color(&text(v)).or_else(number)
 }
 /// Text of a color, also when it is stored as a plain number.
-#[cfg(feature = "new")]
 pub fn color_text(v: &Value) -> String {
     let t = text(v);
     match v.as_u64() {
@@ -196,7 +193,7 @@ fn convert(root: &Value, default: &Value) -> Value {
             }
     };
     let source = |profile: &str, group: &str, section: &str| &profiles[if inherited(profile, group, section) { "Default" } else { profile }];
-    // the place of the settings that only the variant New uses
+    // the place of the settings that came with version 2
     let place = |section: &'static str, key: &str| match (section, key) {
         (BEHAVIOR, "HideThumbnails" | "HideThumbForActiveWin" | "ExcludeThumbnailsFromCapture" | "PreserveCharNameOnLogout") => (section, "visibility"),
         (BEHAVIOR, "ClickThroughActive") => (section, "mouse-actions"),
@@ -256,7 +253,7 @@ fn convert(root: &Value, default: &Value) -> Value {
         for key in ["Thumbnail Positions", "Client Possitions", "ActivationHotkey"] {
             put(&["_Profiles", name, key], &profiles[name][key]);
         }
-        // where the variant New starts with another value than that version
+        // where this program starts with another value than that version
         for (path, v) in [
             (["Thumbnail Settings", "FitText"], 0),
             ([KEYS, "AutoWildcardWindowHotkeys"], 1),
@@ -315,32 +312,6 @@ fn convert(root: &Value, default: &Value) -> Value {
         put(&["global_Settings", key], &root[key]);
     }
     new["global_Settings"]["LastUsedProfile"] = active.into();
-    if cfg!(feature = "new") {
-        return new; // it has this as a setting
-    }
-    // its hotkeys also work while other modifier keys are held, unless that is switched off
-    for (name, p) in new["_Profiles"].as_object_mut().into_iter().flatten() {
-        if source(name, "Hotkey Groups", "shortcuts")[KEYS].get("AutoWildcardWindowHotkeys").is_some_and(|v| !on(v)) {
-            continue;
-        }
-        let mut keys: Vec<&mut Value> = vec![];
-        for (section, v) in p.as_object_mut().into_iter().flatten() {
-            match (section.as_str(), v) {
-                ("Hotkeys", Value::Array(a)) => keys.extend(a.iter_mut().filter_map(Value::as_object_mut).flat_map(Map::values_mut)),
-                ("Hotkey Groups", Value::Object(g)) => {
-                    let values = g.values_mut().filter_map(Value::as_object_mut).flatten();
-                    keys.extend(values.filter(|(k, _)| k.ends_with("wardsHotkey")).map(|(_, v)| v));
-                }
-                _ => {}
-            }
-        }
-        for v in keys {
-            let key = text(v);
-            if !key.trim().is_empty() && !key.contains('*') && !key.contains(" & ") {
-                *v = format!("*{}", key.trim()).into();
-            }
-        }
-    }
     new
 }
 
@@ -458,11 +429,6 @@ impl Settings {
             self.set(path, parent);
         }
     }
-    /// The profile "Default" has other settings than a new installation, so copying it makes sense.
-    #[cfg(any(test, not(feature = "new")))]
-    pub fn default_changed(&self) -> bool {
-        self.root["_Profiles"]["Default"] != self.default["_Profiles"]["Default"]
-    }
     pub fn profile_hotkey(&self, name: &str) -> String {
         text(&self.root["_Profiles"][name]["ActivationHotkey"])
     }
@@ -475,8 +441,7 @@ impl Settings {
         self.root["_Profiles"][name] = from;
         self.set(&["g", "LastUsedProfile"], name.into());
     }
-    /// Settings from "Default" that a new profile of the variant New shares.
-    #[cfg(feature = "new")]
+    /// Adds a profile that shares the chosen settings with "Default".
     pub fn new_profile(&mut self, name: &str, copy_current: bool) {
         let shared = self.get(&["g", "NewProfileShared"]).clone();
         self.add_profile(name, copy_current);
@@ -488,7 +453,6 @@ impl Settings {
             p["SharedSections"] = Value::Array(vec![]);
         }
     }
-    #[cfg(feature = "new")]
     pub fn rename_profile(&mut self, from: &str, to: &str) {
         if let Some(p) = self.root["_Profiles"].as_object_mut().and_then(|m| m.remove(from)) {
             self.root["_Profiles"][to] = p;
@@ -497,17 +461,14 @@ impl Settings {
             self.set(&["g", "LastUsedProfile"], to.into());
         }
     }
-    #[cfg(feature = "new")]
     pub fn is_shared(&self, section: &str) -> bool {
         let name = self.profile();
         owner(&self.root, &name, section) != name
     }
-    #[cfg(feature = "new")]
     pub fn same(&self, other: &Self) -> bool {
         self.root == other.root
     }
     /// Takes over what changed from `base` to `now`, except where this copy has a change of its own.
-    #[cfg(feature = "new")]
     pub fn take_changes(&mut self, base: &Self, now: &Self) {
         fn merge(base: Option<&Value>, own: Option<&Value>, now: Option<&Value>) -> Option<Value> {
             if own == base || own == now {
@@ -844,18 +805,16 @@ mod tests {
                 "Hotkey Groups": {"main": {"Characters": [], "ForwardsHotkey": "XButton1 & 1", "BackwardsHotkey": ""}}},
             "Exact": {"Hotkeys Settings": {"AutoWildcardWindowHotkeys": 0}, "Hotkey Groups": {"main": {"Characters": [], "ForwardsHotkey": "F1", "BackwardsHotkey": ""}}}}}"#;
         fs::write(d.join(FILE), file).unwrap();
-        let star = if cfg!(feature = "new") { "" } else { "*" }; // New has a switch for it
         let mut s = load(&d);
         let c = Cfg::new(&s);
         assert!(c.warnings.is_empty() && s.profile() == "Pack" && s.profiles().len() == 4);
         assert_eq!((c.start, c.snap, c.minimize_delay, c.global_hotkeys), ((5, 6, 70, 80), None, 200, false));
         assert_eq!((c.text_size, c.background, c.hide_on_lost_focus, c.always_maximize), (9, 0x332211, true, false));
         assert_eq!((s.thumb_pos("Bob"), s.client_pos("Bob")), (Some((1, 2, 3, 4)), Some(((0, 0, 800, 600), false))));
-        assert_eq!(s.hotkeys(), [("Eve Two".to_string(), format!("{star}F1"))]);
+        assert_eq!(s.hotkeys(), [("Eve Two".to_string(), "F1".to_string())]);
         assert_eq!(s.list(&["p", "Hotkey Groups", "main", "Characters"]), ["Bob", "Eve Two"]);
         let forward = |s: &Settings| text(s.get(&["p", "Hotkey Groups", "main", "ForwardsHotkey"]));
-        assert_eq!((text(s.get(&["g", "Suspend_Hotkeys_Hotkey"])), forward(&s)), ("F9".into(), format!("{star}LAlt")));
-        assert!(s.default_changed() && !Settings::new(Path::new(".")).default_changed());
+        assert_eq!((text(s.get(&["g", "Suspend_Hotkeys_Hotkey"])), forward(&s)), ("F9".into(), "LAlt".into()));
         assert!(c.custom("Bob").border == Some(0xFF) && c.hidden.contains("Zed"));
         s.set(&["g", "LastUsedProfile"], "New".into());
         assert_eq!((Cfg::new(&s).text_size, forward(&s)), (9, "XButton1 & 1".into()));
@@ -865,7 +824,7 @@ mod tests {
         assert_eq!(fs::read_to_string(d.join("EVE-X-Preview.json.original")).unwrap(), file);
         assert!(load(&d).root == load(&d).root && load(&d).root["settings_version"].is_null());
     }
-    /// Every setting of that version is taken over, the ones only the variant New uses as well.
+    /// Every setting of that version is taken over.
     #[test]
     fn all_settings_of_the_khivus_version() {
         let d = dir("khivus-all");
@@ -903,14 +862,12 @@ mod tests {
         s.set(&["p", "DPS Monitoring", "dpsAverageSeconds"], 5.into());
         s.set(&["g", "LastUsedProfile"], "Default".into());
         assert_eq!(text(s.get(&["p", "DPS Monitoring", "dpsAverageSeconds"])), "5");
-        if cfg!(feature = "new") {
-            let c = Cfg::new(&s);
-            assert!(c.warnings.is_empty(), "{:?}", c.warnings);
-            let x = c.extra;
-            assert_eq!((x.direction, x.gestures.get(&7), x.alert_time, x.master_volume), (7, Some(&crate::extra::Gesture::Hide), 3000, 150));
-            assert!(x.dont_close.contains("bob") && x.logs.on[5] && !x.logs.on[0] && x.logs.games);
-            assert_eq!(x.programs, [(("notes.exe".to_string(), String::new()), "F7".to_string())]);
-        }
+        let c = Cfg::new(&s);
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        let x = c.extra;
+        assert_eq!((x.direction, x.gestures.get(&7), x.alert_time, x.master_volume), (7, Some(&crate::extra::Gesture::Hide), 3000, 150));
+        assert!(x.dont_close.contains("bob") && x.logs.on[5] && !x.logs.on[0] && x.logs.games);
+        assert_eq!(x.programs, [(("notes.exe".to_string(), String::new()), "F7".to_string())]);
     }
     #[test]
     fn custom_colors_by_line() {

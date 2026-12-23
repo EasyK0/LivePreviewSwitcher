@@ -1,4 +1,4 @@
-//! Sounds of the alerts (variant New): every file Windows itself can play, several at once, each with its own
+//! Sounds of the alerts: every file Windows itself can play, several at once, each with its own
 //! volume. Media Foundation is loaded only when needed, because Windows N does not have it.
 use crate::extra::Extra;
 use crate::shared::lock;

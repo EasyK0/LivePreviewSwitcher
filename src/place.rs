@@ -1,4 +1,4 @@
-//! Where thumbnails go on their own (variant New).
+//! Where thumbnails go on their own.
 use crate::settings::Rect4;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::*;

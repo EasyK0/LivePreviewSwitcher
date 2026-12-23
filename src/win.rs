@@ -34,7 +34,6 @@ pub fn pick_file(owner: HWND, filter: &str, title: &str) -> Option<std::path::Pa
     let len = file.iter().position(|c| *c == 0)?;
     Some(String::from_utf16_lossy(&file[..len]).into())
 }
-#[cfg(feature = "new")]
 pub fn pick_folder(owner: HWND) -> Option<String> {
     use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree};
     use windows_sys::Win32::UI::Shell::*;
@@ -128,7 +127,6 @@ pub fn program_windows() -> Vec<(HWND, String, String)> {
     list.into_iter().filter_map(|h| Some((h, exe_name(h)?, window_text(h)))).collect()
 }
 /// `sub` in the EVE logs folder, in Documents or, when that was moved, in the user folder.
-#[cfg(feature = "systems")]
 pub fn logs_dir(sub: &str) -> Option<std::path::PathBuf> {
     use std::path::PathBuf;
     use windows_sys::Win32::System::Com::CoTaskMemFree;

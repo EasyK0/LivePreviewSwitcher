@@ -1,28 +1,20 @@
 #![windows_subsystem = "windows"]
 //! EVE-X-Preview: live previews of all EVE Online clients and fast switching between them.
 //! Based on EVE-X-Preview for AutoHotkey by g0nzo83.
-#[cfg_attr(not(feature = "new"), allow(dead_code))]
 mod alerts;
 mod app;
-#[cfg(feature = "new")]
 mod canvas;
 mod diag;
-#[cfg_attr(not(feature = "new"), allow(dead_code))]
 mod extra;
-#[cfg_attr(feature = "new", path = "gui_new.rs")]
 mod gui;
 mod hook;
 mod hotkeys;
-#[cfg_attr(any(feature = "new", not(feature = "dps")), allow(dead_code))]
 mod logs;
 mod overlay;
-#[cfg(feature = "new")]
 mod pages;
-#[cfg_attr(not(feature = "new"), allow(dead_code))]
 mod place;
 mod settings;
 mod shared;
-#[cfg_attr(not(feature = "new"), allow(dead_code))]
 mod sound;
 mod tray;
 mod win;
@@ -69,8 +61,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: usize, l: isize) -> isiz
             _ => {}
         },
         WM_ENDSESSION if w != 0 => _ = app::with(|a| a.save_now()),
-        // the settings window of New can have changes that are not applied yet
-        #[cfg(feature = "new")]
+        // the settings window can have changes that are not applied yet
         WM_CLOSE if !gui::close() => {}
         WM_CLOSE => _ = unsafe { DestroyWindow(h) },
         WM_DESTROY => {
@@ -99,38 +90,7 @@ unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i3
     }
 }
 
-/// Reads the game logs for all shown characters, each about once a second.
-#[cfg(all(feature = "systems", not(feature = "new")))]
-fn read_logs() {
-    let mut systems = logs::Systems::new(win::logs_dir("Chatlogs"));
-    let mut damage = logs::Damage::new(if cfg!(feature = "dps") { win::logs_dir("Gamelogs") } else { None });
-    let mut round = 0usize;
-    loop {
-        let now = logs::now_utc();
-        if round.is_multiple_of(20) {
-            systems.scan(now);
-            damage.scan(now);
-        }
-        let names: Vec<String> = lock(&CLIENTS).iter().map(|c| c.1.clone()).collect();
-        let mut changed = false;
-        for name in names.iter().skip(round % 4).step_by(4).filter(|n| !n.is_empty()) {
-            let new = Info { system: systems.get(name), dps: damage.get(name, now), ..Info::default() };
-            let mut texts = lock(&TEXTS);
-            if texts.get(name) != Some(&new) {
-                texts.insert(name.clone(), new);
-                changed = true;
-            }
-        }
-        if changed {
-            post(APP_TEXT, 0, 0);
-        }
-        round += 1;
-        std::thread::sleep(std::time::Duration::from_millis(250));
-    }
-}
-
-/// The same with alerts and the settings of the variant New.
-#[cfg(feature = "new")]
+/// Reads the game logs for all shown characters: systems, DPS and alerts.
 fn read_logs() {
     use std::time::{Duration, Instant};
     let folder = |own: &str, other: &str, sub: &str| {
@@ -255,7 +215,6 @@ fn main() {
         tray::add();
         hook::start();
         app::init(main, settings);
-        #[cfg(feature = "systems")]
         std::thread::spawn(read_logs);
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
         let mut msg = std::mem::zeroed();

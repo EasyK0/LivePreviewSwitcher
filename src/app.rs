@@ -18,7 +18,6 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::*;
 use windows_sys::Win32::Graphics::Gdi::*;
-use windows_sys::Win32::System::SystemServices::{MK_CONTROL, MK_LBUTTON, MK_RBUTTON};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -48,7 +47,6 @@ struct Client {
     /// The border and the window size they were last shaped for.
     frame: Option<(Border, i32, i32)>,
     missing: Option<Instant>,
-    // variant New
     /// Name in the settings of another program that has a thumbnail; "" for a client.
     program: String,
     /// The last character that was logged in here.
@@ -87,7 +85,7 @@ struct Drag {
     rects: Vec<(HWND, Rect4)>, // client windows and their thumbnail rectangles at the start
     resizing: bool,
     moved: bool,
-    buttons: u32, // variant New
+    buttons: u32,
 }
 struct Switch {
     to: HWND,
@@ -120,7 +118,6 @@ pub struct App {
     warned: HashSet<String>,
     pub warnings: Vec<String>,
     save_errors: u32,
-    // variant New
     /// The client with the active border; the border goes some time after the game lost the focus.
     lit: HWND,
     unfocused: Option<Instant>,
@@ -329,46 +326,35 @@ impl App {
         // the first hotkey in the list wins when several ones have the same key
         let any = |text: &str| if x.any_modifiers { with_any_modifiers(text) } else { text.to_string() };
         let keys = s.hotkeys();
-        let mut characters = vec![];
-        if cfg!(feature = "new") {
-            // all rows count, the first one first
-            characters.extend(keys.iter().filter_map(|(n, text)| Some((any(text), self.names.iter().find(|name| *name == n)?))));
-        } else {
-            for name in &self.names {
-                if let Some((_, text)) = keys.iter().find(|(n, _)| n == name) {
-                    characters.push((any(text), name));
-                }
-            }
-        }
+        // all rows count, the first one first
+        let characters: Vec<_> = keys.iter().filter_map(|(n, text)| Some((any(text), self.names.iter().find(|name| *name == n)?))).collect();
         add(&crate::settings::text(s.get(&["g", "Suspend_Hotkeys_Hotkey"])), "Suspend Hotkeys", Scope::Suspend, Action::Suspend);
-        if cfg!(feature = "new") {
-            let key = |k: &str| crate::settings::text(s.get(&["p", "Hotkeys Settings", k]));
-            for (k, place, scope, action) in [
-                ("Suspend_All_Hotkeys_Hotkey", "Pause all hotkeys", Scope::Always, Action::Command(tray::SUSPEND_ALL)),
-                ("HideThumbnailsHotkey", "Hide thumbnails", Scope::Always, Action::Command(tray::HIDE)),
-                ("ToggleLivePreviewsHotkey", "Pause live previews", Scope::Always, Action::Command(tray::PAUSE)),
-                ("ClickThroughHotkey", "Click through thumbnails", Scope::Always, Action::Command(tray::CLICK_THROUGH)),
-                ("Reload_Program_Hotkey", "Reload", Scope::Always, Action::Command(tray::RELOAD)),
-                ("Exit_Program_Hotkey", "Exit", Scope::Always, Action::Command(tray::EXIT)),
-                ("Close_All_EVE_Win_Hotkey", "Close all clients", Scope::Clients, Action::Command(tray::CLOSE_ALL)),
-                ("Close_Active_EVE_Win_Hotkey", "Close the active client", Scope::Clients, Action::CloseActive),
-            ] {
-                add(&key(k), place, scope, action);
-            }
-            for p in s.profiles() {
-                add(&s.profile_hotkey(&p), &format!("profile {p}"), Scope::Always, Action::Profile(p.clone()));
-            }
-            for (k, place, scope, action) in [
-                ("QuickGroupHotkey", "Quick Group", Scope::Quick, Action::Quick),
-                ("SwitchToPreviousWindow_Hotkey", "Previous window", Scope::Clients, Action::Previous),
-                ("CycleEveryLoggedIn_Hotkey", "Logged-in characters", Scope::Clients, Action::LoggedIn),
-                ("Login_Screen_Cycle_Hotkey", "Login screens", Scope::Login, Action::Login),
-            ] {
-                add(&any(&key(k)), place, scope, action);
-            }
-            for (text, name) in &characters {
-                add(text, name, Scope::Names(vec![name.to_string()]), Action::Switch(name.to_string()));
-            }
+        let key = |k: &str| crate::settings::text(s.get(&["p", "Hotkeys Settings", k]));
+        for (k, place, scope, action) in [
+            ("Suspend_All_Hotkeys_Hotkey", "Pause all hotkeys", Scope::Always, Action::Command(tray::SUSPEND_ALL)),
+            ("HideThumbnailsHotkey", "Hide thumbnails", Scope::Always, Action::Command(tray::HIDE)),
+            ("ToggleLivePreviewsHotkey", "Pause live previews", Scope::Always, Action::Command(tray::PAUSE)),
+            ("ClickThroughHotkey", "Click through thumbnails", Scope::Always, Action::Command(tray::CLICK_THROUGH)),
+            ("Reload_Program_Hotkey", "Reload", Scope::Always, Action::Command(tray::RELOAD)),
+            ("Exit_Program_Hotkey", "Exit", Scope::Always, Action::Command(tray::EXIT)),
+            ("Close_All_EVE_Win_Hotkey", "Close all clients", Scope::Clients, Action::Command(tray::CLOSE_ALL)),
+            ("Close_Active_EVE_Win_Hotkey", "Close the active client", Scope::Clients, Action::CloseActive),
+        ] {
+            add(&key(k), place, scope, action);
+        }
+        for p in s.profiles() {
+            add(&s.profile_hotkey(&p), &format!("profile {p}"), Scope::Always, Action::Profile(p.clone()));
+        }
+        for (k, place, scope, action) in [
+            ("QuickGroupHotkey", "Quick Group", Scope::Quick, Action::Quick),
+            ("SwitchToPreviousWindow_Hotkey", "Previous window", Scope::Clients, Action::Previous),
+            ("CycleEveryLoggedIn_Hotkey", "Logged-in characters", Scope::Clients, Action::LoggedIn),
+            ("Login_Screen_Cycle_Hotkey", "Login screens", Scope::Login, Action::Login),
+        ] {
+            add(&any(&key(k)), place, scope, action);
+        }
+        for (text, name) in &characters {
+            add(text, name, Scope::Names(vec![name.to_string()]), Action::Switch(name.to_string()));
         }
         for g in s.keys(&["p", "Hotkey Groups"]) {
             let names: Vec<String> = s.list(&["p", "Hotkey Groups", &g, "Characters"]).iter().map(|n| clean_title(n).to_string()).collect();
@@ -377,25 +363,19 @@ impl App {
                 add(&text, &format!("group {g}"), Scope::Names(names.clone()), Action::Cycle { names: names.clone(), step });
             }
         }
-        if cfg!(feature = "new") {
-            for g in s.keys(&["p", "Hotkey Groups"]) {
-                let names: Vec<String> = s.list(&["p", "Hotkey Groups", &g, "Characters"]).iter().map(|n| clean_title(n).to_string()).collect();
-                let text = any(&crate::settings::text(s.get(&["p", "Hotkey Groups", &g, "FirstCharHotkey"])));
-                add(&text, &format!("group {g}"), Scope::Names(names.clone()), Action::First(names));
-            }
-            for (p, key) in &x.programs {
-                let list = vec![p.clone()];
-                add(&any(key), &p.0, Scope::Programs(list.clone()), Action::Programs { id: String::new(), programs: list, step: 1 });
-            }
-            for g in &x.program_groups {
-                for (key, step) in [(&g.next, 1), (&g.previous, -1)] {
-                    let action = Action::Programs { id: g.name.clone(), programs: g.programs.clone(), step };
-                    add(&any(key), &format!("group {}", g.name), Scope::Programs(g.programs.clone()), action);
-                }
-            }
-        } else {
-            for (text, name) in &characters {
-                add(text, name, Scope::Names(vec![name.to_string()]), Action::Switch(name.to_string()));
+        for g in s.keys(&["p", "Hotkey Groups"]) {
+            let names: Vec<String> = s.list(&["p", "Hotkey Groups", &g, "Characters"]).iter().map(|n| clean_title(n).to_string()).collect();
+            let text = any(&crate::settings::text(s.get(&["p", "Hotkey Groups", &g, "FirstCharHotkey"])));
+            add(&text, &format!("group {g}"), Scope::Names(names.clone()), Action::First(names));
+        }
+        for (p, key) in &x.programs {
+            let list = vec![p.clone()];
+            add(&any(key), &p.0, Scope::Programs(list.clone()), Action::Programs { id: String::new(), programs: list, step: 1 });
+        }
+        for g in &x.program_groups {
+            for (key, step) in [(&g.next, 1), (&g.previous, -1)] {
+                let action = Action::Programs { id: g.name.clone(), programs: g.programs.clone(), step };
+                add(&any(key), &format!("group {}", g.name), Scope::Programs(g.programs.clone()), action);
             }
         }
         *lock(&HOTKEYS) = Arc::new(list);
@@ -983,48 +963,8 @@ impl App {
     fn index(&self, thumb: HWND) -> Option<usize> {
         self.clients.iter().position(|c| c.thumb == thumb)
     }
-    fn click(&mut self, thumb: HWND, keys: u32) {
-        let Some(eve) = self.index(thumb).map(|i| self.clients[i].eve) else { return };
-        if keys == MK_LBUTTON {
-            self.activate(eve, false);
-        } else if keys == MK_LBUTTON | MK_CONTROL {
-            // SAFETY: asks the client to minimize itself
-            unsafe { PostMessageW(eve, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) };
-        }
-    }
-    fn start_drag(&mut self, thumb: HWND, keys: u32) {
-        if self.index(thumb).is_none() {
-            return;
-        }
-        self.drag = Some(Drag { thumb, all: keys & MK_CONTROL != 0, from: cursor(), rects: self.rects(), resizing: false, moved: false, buttons: 0 });
-        // SAFETY: our own window
-        unsafe { SetCapture(thumb) };
-    }
     fn rects(&self) -> Vec<(HWND, Rect4)> {
         self.clients.iter().map(|c| (c.thumb, window_rect(c.thumb))).collect()
-    }
-    /// Right button held: move. Both buttons: resize all, or with Ctrl only this one.
-    fn drag_to(&mut self, keys: u32) {
-        if cfg!(feature = "new") {
-            self.gesture_to(keys);
-            return;
-        }
-        let now = cursor();
-        let Some(d) = &mut self.drag else { return };
-        if keys & MK_RBUTTON == 0 {
-            self.end_drag();
-            return;
-        }
-        let resizing = keys & MK_LBUTTON != 0;
-        if resizing != d.resizing {
-            d.resizing = resizing;
-            d.from = now;
-            let rects = self.rects();
-            self.drag.as_mut().unwrap().rects = rects;
-            return;
-        }
-        let all = if resizing { keys & MK_CONTROL == 0 } else { d.all };
-        self.move_drag(all);
     }
     /// Moves or resizes to the mouse.
     fn move_drag(&mut self, all: bool) {
@@ -1155,7 +1095,7 @@ impl App {
         self.changed();
     }
 
-    // --- variant New ---
+    // --- groups, alerts and the other functions of version 2 ---
 
     /// Tells the keyboard hook and the log reader about the clients.
     fn share_clients(&self) {
@@ -1516,7 +1456,6 @@ impl App {
     // switches in the tray menu
 
     /// Settings from the settings window. Thumbnails stay where they are, unless their place was changed there.
-    #[cfg(feature = "new")]
     pub fn apply(&mut self, s: Settings, renamed: &[(String, String)]) {
         let rects = self.places();
         let mut old = std::mem::replace(&mut self.settings, s);
@@ -1640,7 +1579,6 @@ fn shape(border: HWND, frame: Option<Border>, w: i32, h: i32) {
 }
 /// The test thumbnail of the settings window: the active client with these settings, next to that window.
 /// Returns the window to destroy.
-#[cfg(feature = "new")]
 pub fn sample(s: &Settings, beside: HWND) -> HWND {
     let cfg = Cfg::new(s);
     let x = &cfg.extra;
@@ -1775,10 +1713,8 @@ unsafe extern "system" fn thumb_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
         WM_ERASEBKGND => return unsafe { fill(h, w as HDC) },
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
         WM_CLOSE => return 0,
-        WM_LBUTTONDOWN | WM_RBUTTONDOWN if cfg!(feature = "new") => _ = with(|a| a.gesture(h, keys)),
-        WM_LBUTTONDOWN => _ = with(|a| if a.drag.is_none() { a.click(h, keys) } else { a.drag_to(keys) }),
-        WM_RBUTTONDOWN => _ = with(|a| a.start_drag(h, keys)),
-        WM_MOUSEMOVE | WM_LBUTTONUP | WM_RBUTTONUP => _ = with(|a| a.drag_to(keys)),
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN => _ = with(|a| a.gesture(h, keys)),
+        WM_MOUSEMOVE | WM_LBUTTONUP | WM_RBUTTONUP => _ = with(|a| a.gesture_to(keys)),
         WM_CAPTURECHANGED => _ = with(|a| a.drag = None),
         WM_DESTROY => {}
         _ => return unsafe { DefWindowProcW(h, m, w, l) },

@@ -19,7 +19,7 @@ pub const APP_ALERT: u32 = WM_APP + 6;
 pub static MAIN: AtomicIsize = AtomicIsize::new(0);
 pub static SETTINGS_WINDOW: AtomicIsize = AtomicIsize::new(0);
 pub static SUSPENDED: AtomicBool = AtomicBool::new(false);
-/// Variant New: every hotkey except the one that turns them on again.
+/// Every hotkey except the one that turns them on again.
 pub static ALL_SUSPENDED: AtomicBool = AtomicBool::new(false);
 /// The settings window waits for a new shortcut, which must not do anything else.
 pub static RECORDING: AtomicBool = AtomicBool::new(false);

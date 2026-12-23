@@ -1,5 +1,4 @@
-//! Settings only the variant New has, in ready-to-use form. The other variants use the default value of
-//! everything here, which changes nothing.
+//! The settings that came with version 2, in ready-to-use form.
 use crate::alerts::{Dps, EVENTS, LogCfg};
 use crate::settings::{Settings, clean_title, int, on, parse_color, stored_color, text};
 use std::collections::{HashMap, HashSet};
@@ -139,9 +138,6 @@ pub fn program_rows(s: &Settings) -> Vec<(Program, String)> {
 
 impl Extra {
     pub fn new(s: &Settings, warnings: &mut Vec<String>) -> Self {
-        if !cfg!(feature = "new") {
-            return Self::default();
-        }
         const BEHAVIOR: &str = "Thumbnails Behavior";
         const LOOK: &str = "Thumbnails Visuals";
         const KEYS: &str = "Hotkeys Settings";

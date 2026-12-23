@@ -1,4 +1,4 @@
-//! Solar system and damage per second of every character, read from the game's own log files.
+//! The game's own log files by character, and the solar system from the Local chat. DPS and alerts: `alerts`.
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -148,17 +148,6 @@ impl Systems {
     }
 }
 
-/// A gap in hits longer than this many seconds starts a new fight.
-const FIGHT_GAP: i64 = 20;
-
-#[derive(Default)]
-struct Fight {
-    start: i64,
-    last: i64,
-    total: u64,
-    hits: u32,
-    ticks: i64, // distinct seconds with hits: several weapon groups firing together are one volley
-}
 /// EVE time of a log line, in seconds.
 pub fn log_time(line: &str) -> Option<i64> {
     let at = line.find(" ] (")?;
@@ -166,68 +155,6 @@ pub fn log_time(line: &str) -> Option<i64> {
     let n = |r: std::ops::Range<usize>| time.get(r)?.parse::<i64>().ok();
     Some(days(n(0..4)?, n(5..7)?, n(8..10)?) * 86_400 + n(11..13)? * 3600 + n(14..16)? * 60 + n(17..19)?)
 }
-/// Outgoing hit in a combat log line: (time, damage).
-fn hit_in(line: &str) -> Option<(i64, u64)> {
-    let at = line.find(" ] (combat) <color=0x")?;
-    let ts = log_time(line)?;
-    let rest = &line[at + 21..];
-    let (color, rest) = rest.split_once("><b>")?;
-    if color.is_empty() || !color.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let (damage, rest) = rest.split_once("</b>")?;
-    rest.starts_with(" <color=0x77ffffff><font size=10>to</font>").then_some(())?;
-    Some((ts, damage.parse().ok()?))
-}
-
-pub struct Damage {
-    logs: Folder<Fight>,
-    skew: Option<i64>, // EVE time minus PC clock; lines can be late, never early
-}
-impl Damage {
-    pub fn new(dir: Option<PathBuf>) -> Self {
-        Damage { logs: Folder::new(dir, "", false), skew: None }
-    }
-    pub fn scan(&mut self, now: i64) {
-        self.logs.scan(now);
-    }
-    /// Average over the current fight, e.g. "745 DPS"; empty when there is none.
-    pub fn get(&mut self, name: &str, now: i64) -> String {
-        let Some((tail, f)) = self.logs.chars.get_mut(name) else { return String::new() };
-        match tail.read_new(true, 1) {
-            Ok(new) => {
-                let mut last_ts = None;
-                for (ts, damage) in String::from_utf8_lossy(&new).lines().filter_map(hit_in) {
-                    last_ts = Some(ts);
-                    if f.hits > 0 && ts < f.start {
-                        continue;
-                    }
-                    if f.hits == 0 || ts - f.last > FIGHT_GAP {
-                        *f = Fight { start: ts, last: ts, total: 0, hits: 0, ticks: 1 };
-                    } else if ts > f.last {
-                        f.ticks += 1;
-                    }
-                    f.total += damage;
-                    f.hits += 1;
-                    f.last = f.last.max(ts);
-                }
-                if let Some(ts) = last_ts {
-                    self.skew = Some(self.skew.map_or(ts - now, |s| s.max(ts - now)));
-                }
-            }
-            Err(_) => tail.lost(),
-        }
-        // fight over, or only one volley so far
-        if f.ticks < 2 || now + self.skew.unwrap_or(0) - f.last > FIGHT_GAP {
-            return String::new();
-        }
-        // first to last volley plus one average cycle, from log times, so late writes have no effect
-        let span = (f.last - f.start) as f64;
-        let time = span + span / (f.ticks - 1) as f64;
-        format!("{} DPS", (f.total as f64 / time.max(1.0)).round())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,90 +171,12 @@ mod tests {
         let (d, s) = (date(t.div_euclid(86_400)), t.rem_euclid(86_400));
         format!("{}.{}.{} {:02}:{:02}:{:02}", &d[..4], &d[4..6], &d[6..], s / 3600, s / 60 % 60, s % 60)
     }
-    fn hit(dmg: u32, off: i64) -> String {
-        format!("[ {} ] (combat) <color=0xff00ffff><b>{dmg}</b> <color=0x77ffffff><font size=10>to</font> <b><color=0xffffffff>Target</b><font size=10><color=0x77ffffff> - Missile - Hits\r\n", stamp(NOW + off))
-    }
-    fn open(d: &Path, name: &str, id: u32) -> File {
-        let mut f = File::create(d.join(format!("20261010_120000_{id}.txt"))).unwrap();
-        write!(f, "-----\r\n  Gamelog\r\n  Listener: {name}\r\n  Session Started: x\r\n-----\r\n").unwrap();
-        f
-    }
-
     #[test]
     fn dates() {
         assert_eq!(date(days(2026, 10, 10)), "20261010");
         assert_eq!(date(days(2028, 2, 29) + 1), "20280301");
         assert_eq!(date(days(2027, 1, 1) - 1), "20261231");
         assert_eq!(stamp(NOW), "2026.10.10 12:00:00");
-    }
-    /// The 13 cases of the AutoHotkey test (legacy/tests/dps/gamesim2.ahk).
-    #[test]
-    fn dps_cases() {
-        let d = dir("dps");
-        let mut g = Damage::new(Some(d.clone()));
-        let mut a = open(&d, "Pilot A", 1);
-        write!(a, "{}{}", hit(9999, -3), hit(9999, -1)).unwrap();
-        g.scan(NOW);
-        assert_eq!(g.get("Pilot A", NOW), "", "history skipped");
-        a.write_all(hit(1490, -12).as_bytes()).unwrap();
-        assert_eq!(g.get("Pilot A", NOW), "", "single volley");
-        for off in [-10, -8, -6, -4] {
-            a.write_all(hit(1490, off).as_bytes()).unwrap();
-        }
-        assert_eq!(g.get("Pilot A", NOW), "745 DPS", "five volleys");
-        write!(a, "[ {} ] (combat) <color=0xffcc0000><b>400</b> <color=0x77ffffff><font size=10>from</font> <b>Rat</b> - Hits\r\n", stamp(NOW - 3)).unwrap();
-        write!(a, "[ {} ] (combat) Your Missile misses Rat completely\r\n", stamp(NOW - 3)).unwrap();
-        assert_eq!(g.get("Pilot A", NOW), "745 DPS", "incoming and misses");
-        let half = hit(1490, -2);
-        a.write_all(&half.as_bytes()[..60]).unwrap();
-        assert_eq!(g.get("Pilot A", NOW), "745 DPS", "half a line");
-        a.write_all(&half.as_bytes()[60..]).unwrap();
-        assert_eq!(g.get("Pilot A", NOW), "745 DPS", "line completed");
-        a.write_all(hit(50_000, -40).as_bytes()).unwrap();
-        assert_eq!(g.get("Pilot A", NOW), "745 DPS", "old hit out of order");
-        a.write_all(hit(745, 0).as_bytes()).unwrap();
-        assert_eq!(g.get("Pilot A", NOW), "692 DPS", "weaker volley");
-        let mut b = open(&d, "Pilot B", 2);
-        let mut c = open(&d, "Pilot C", 3);
-        let mut e = open(&d, "Pilot D", 4);
-        g.scan(NOW);
-        for p in ["Pilot B", "Pilot C", "Pilot D"] {
-            assert_eq!(g.get(p, NOW), "");
-        }
-        for (dmg, off) in [(5000, -60), (5000, -58), (1000, -15), (1000, -13), (1000, -11)] {
-            b.write_all(hit(dmg, off).as_bytes()).unwrap();
-        }
-        assert_eq!(g.get("Pilot B", NOW), "500 DPS", "gap starts a new fight");
-        write!(c, "{}{}", hit(3000, -40), hit(3000, -38)).unwrap();
-        assert_eq!(g.get("Pilot C", NOW), "", "fight ended");
-        assert_eq!(g.get("Nobody", NOW), "");
-        for _ in 0..3 {
-            e.write_all(hit(1000, -6).as_bytes()).unwrap();
-        }
-        assert_eq!(g.get("Pilot D", NOW), "", "one second only");
-        for off in [-5, -4, -3] {
-            for _ in 0..3 {
-                e.write_all(hit(1000, off).as_bytes()).unwrap();
-            }
-        }
-        assert_eq!(g.get("Pilot D", NOW), "3000 DPS", "three groups every second");
-        assert_eq!(g.get("Pilot D", NOW + 60), "", "hidden after the fight");
-    }
-    /// The recorded fight must end at the same value as in the AutoHotkey version (last number in
-    /// legacy/tests/dps/fixtures/replay/replay.txt).
-    #[test]
-    fn recorded_fight() {
-        let d = dir("replay");
-        let src = include_str!("../tests/fixtures/gamelog.txt");
-        let (head, hits) = src.split_at(src.find("[ ").unwrap());
-        let mut f = File::create(d.join("20261010_120000_1.txt")).unwrap();
-        f.write_all(head.as_bytes()).unwrap();
-        let mut g = Damage::new(Some(d));
-        g.scan(NOW);
-        g.get("Pilot A", NOW);
-        f.write_all(hits.as_bytes()).unwrap();
-        let last = hits.lines().filter_map(hit_in).next_back().unwrap().0;
-        assert_eq!(g.get("Pilot A", last), "688 DPS");
     }
     #[test]
     fn system_lines() {

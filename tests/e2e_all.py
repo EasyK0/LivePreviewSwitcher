@@ -1,8 +1,6 @@
-"""End-to-end test of the functions only the variant New has, and of its settings window.
+"""Runs all end-to-end tests: the ones here (settings window, alerts, groups, mouse actions) and the ones of e2e.py.
 
-  cargo build --features new --target-dir target/new && cargo build --example fake_client && python tests/e2e_new.py [exe] [-k ...] [-not ...] [-from ...]
-
-Runs the tests of e2e.py as well, except the ones for the other settings window.
+  cargo build && cargo build --example fake_client && python tests/e2e_all.py [exe] [-k ...] [-not ...] [-from ...]
 """
 import e2e
 from e2e import *
@@ -173,6 +171,8 @@ def t_every_page(w):
     for p in pages:
         s.click(p); acts = {i[6] for i in s.items() if 'Toggle(' in i[6]}
         for a in sorted(acts): s.click(a[5:-1]); s.click(a[5:-1])
+        if any('Share(' in a for a in acts): s.click('Discard') # these can end in another order
+        assert not s.find('Apply'), f'{p}: on and off again is no change'
     s.click('Test'); t = until(lambda: next(iter(h for h in wins('LpsThumb', w.app.pid) if title(h) == 'Test thumbnail'), None), 'test thumbnail'); assert visible(t)
     s.page('Appearance'); s.click('Slide('); s.click('Test'); until(lambda: 'Test thumbnail' not in w.thumbs(), 'closed'); s.click('Discard'); u.SetWindowPos(s.h, None, 0, 0, 500, 300, 6); time.sleep(0.1); assert rect(s.h)[2] >= 780
 
@@ -263,6 +263,6 @@ def t_alert_and_active_border(w):
     log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[0], 5) == '2196F3', 'inside'); assert edge(w, NAMES[0]) == 'E36A0D'
 
 def main():
-    old = {n: f for n, f in vars(e2e).items() if 'gui' not in n and n != 't_warnings_of_the_shown_profile'} # for the other settings window
-    e2e.main({n: f for n, f in globals().items() if getattr(f, '__module__', '') == __name__} | old, 'new/debug')
+    here = {n: f for n, f in globals().items() if getattr(f, '__module__', '') == __name__}
+    e2e.main(here | {n: f for n, f in vars(e2e).items() if n not in here})
 if __name__ == '__main__': main()

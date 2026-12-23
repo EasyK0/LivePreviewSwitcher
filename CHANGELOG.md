@@ -6,17 +6,18 @@ All notable changes to LivePreviewSwitcher. Adding a new version at the top publ
 
 ## [2.0.0] - 2026-12-22
 
-The whole program is rewritten in Rust. It looks and works like 1.5.2 and uses the same settings file.
+The whole program is rewritten in Rust, with many new functions. There is one version now instead of High, Systems and Ultimate, and it uses the same settings file.
 
 **Updating:** close the old program and put the new exe into its folder, or start the new exe anywhere, answer "Yes" to the question about older settings and choose your old `EVE-X-Preview.json`. Profiles, hotkeys, colours and positions are kept, also from the original EVE-X-Preview.
 
 New:
 
-- One small exe (about 750 KB instead of 1.5 MB) that no longer contains AutoHotkey. Less than half the memory, and the border of the active client appears a little sooner. Switching itself takes the same time as before.
+- One small exe that no longer contains AutoHotkey. Less than half the memory, and the border of the active client appears a little sooner. Switching itself takes the same time as before.
 - On the first start in a folder without settings the program offers to take over the settings of an older version.
-- A fourth variant, **New**: Ultimate plus the functions of the EVE-X-Preview by khivus. Alerts with text, flashing border and sound; incoming DPS with damage types; hotkeys for the previous client, login screens, all logged-in characters and more; Quick Group; mouse actions of your choice; automatic placement; own or random names; other programs; profiles that share settings. It has a new settings window with search, light and dark. No update check and no network. High, Systems and Ultimate do not change.
-- Settings files of the EVE-X-Preview by khivus are converted; New keeps all of them that it has functions for. Before, their profile names were kept but positions, looks and character hotkeys were lost. The README lists what is not taken over.
-- `--diag` writes a diagnostic log in every variant; it replaces the Test variant.
+- Everything Ultimate had, plus the functions of the EVE-X-Preview by khivus: alerts with text, flashing border and sound; incoming DPS with damage types; hotkeys for the previous client, login screens, all logged-in characters and more; Quick Group; mouse actions of your choice; automatic placement; own or random names; other programs; profiles that share settings. No update check and no network.
+- A new settings window with search, light and dark. Changes count after "Apply".
+- Settings files of the EVE-X-Preview by khivus are converted, except for the things this program does not have. Before, their profile names were kept but positions, looks and character hotkeys were lost. The README lists what is not taken over.
+- `--diag` writes a diagnostic log; it replaces the Test variant.
 
 Fixed:
 
@@ -40,7 +41,8 @@ Changed:
 
 - Snapping picks the nearest corner, and a right click without moving no longer moves the thumbnail.
 - An invalid hotkey or colour gives one clear message, and the rest keeps working.
-- The AutoHotkey version is in `legacy/` and gets no more changes. The repository builds with `build.ps1` (Rust), the tests are new, and a release is built and tested before it is published.
+- The DPS are the average of the last 10 seconds instead of the whole fight; the time is a setting.
+- High, Systems and Ultimate end with 1.5.2. Their AutoHotkey scripts are in `legacy/` and get no more changes. The repository builds with `build.ps1` (Rust), the tests are new, and a release is built and tested before it is published.
 
 ## [1.5.2] - 2026-12-22
 

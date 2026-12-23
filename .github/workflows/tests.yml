@@ -22,25 +22,17 @@ jobs:
         run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
 
       - name: Unit tests
-        shell: bash
-        run: |
-          cargo test --locked
-          cargo test --locked --features new
+        run: cargo test --locked
 
-      - name: Lint all variants
-        shell: bash
-        run: |
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --all-targets --no-default-features --features systems -- -D warnings
-          cargo clippy --locked --all-targets --no-default-features -- -D warnings
-          cargo clippy --locked --all-targets --features new -- -D warnings
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
 
-      - name: Build the exes
+      - name: Build the exe
         shell: pwsh
         run: .\build.ps1
 
       - uses: actions/upload-artifact@v4
         with:
-          name: exes
+          name: exe
           path: dist/*.exe
           retention-days: 7

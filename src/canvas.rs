@@ -1,5 +1,4 @@
-//! A picture in memory to draw a window in: smooth rounded boxes and text. For the settings window of the
-//! variant New.
+//! A picture in memory to draw a window in: smooth rounded boxes and text. For the settings window.
 use crate::win::wide;
 use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::*;

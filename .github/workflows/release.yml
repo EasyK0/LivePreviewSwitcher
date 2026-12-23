@@ -1,7 +1,7 @@
 name: Release
 
 # Publishes a GitHub release (and its tag) for the newest version in CHANGELOG.md,
-# with the High, Systems, Ultimate and New exes attached. A version that is already released is left alone.
+# with the exe attached. A version that is already released is left alone.
 on:
   push:
     branches: [main]
@@ -31,7 +31,7 @@ jobs:
           awk -v v="$ver" '/^## /{ if (f) exit; if (index($0, "[" v "]")) { f=1; next } } f' CHANGELOG.md > notes.md
           echo "tag=v$ver" >> "$GITHUB_OUTPUT"
 
-      - name: Test and build the exes
+      - name: Test and build the exe
         if: steps.version.outputs.tag
         shell: pwsh
         run: |
@@ -39,11 +39,9 @@ jobs:
           rustup default stable
           cargo test --locked
           if ($LASTEXITCODE) { exit 1 }
-          cargo test --locked --features new
-          if ($LASTEXITCODE) { exit 1 }
           .\build.ps1
 
       - name: Publish the release
         if: steps.version.outputs.tag
         shell: bash
-        run: gh release create "${{ steps.version.outputs.tag }}" --target "$GITHUB_SHA" --title "${{ steps.version.outputs.tag }}" --notes-file notes.md dist/EVE-X-Preview-High.exe dist/EVE-X-Preview-Systems.exe dist/EVE-X-Preview-Ultimate.exe dist/EVE-X-Preview-New.exe
+        run: gh release create "${{ steps.version.outputs.tag }}" --target "$GITHUB_SHA" --title "${{ steps.version.outputs.tag }}" --notes-file notes.md dist/EVE-X-Preview.exe
