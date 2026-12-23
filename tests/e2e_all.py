@@ -264,6 +264,12 @@ def t_quick_group(w):
     shift_click(w, NAMES[2], True); shift_click(w, NAMES[0], True); shift_click(w, NAMES[2]); until(lambda: edge(w, NAMES[2]) == 'FF00FF', 'excluded'); w.tap('ctrl', 'f13'); w.active(NAMES[0]); w.tap('ctrl', 'f13'); w.active(NAMES[1])
     w.tap('f15'); w.active(NAMES[2]); time.sleep(0.5); h = w.clients.pop(NAMES[2]); w.focus(w.clients[NAMES[0]]); rename(h, 'EVE'); rename(h, 'EVE - ' + NAMES[2]); w.clients[NAMES[2]] = h; until(lambda: edge(w, NAMES[2]) == 'FF00FF', 'still excluded after a logout'); rename(h, 'EVE - Finn Tarrow'); w.clients['Finn Tarrow'] = w.clients.pop(NAMES[2]); until(lambda: 'Finn Tarrow' in w.thumbs() and edge(w, 'Finn Tarrow') != 'FF00FF', 'another character is not')
 
+def t_quick_group_keeps_places(w):
+    """After the Quick Group a group goes on where it was, but not after a click on another client."""
+    w.start(new(Hotkeys_Settings=dict(QuickGroupHotkey='F17', QuickGroupResetsPosition=0))); w.focus(w.clients[NAMES[0]]); shift_click(w, NAMES[3], True)
+    w.tap('ctrl', 'f13'); w.active(NAMES[1]); w.tap('f17'); w.active(NAMES[3]); w.tap('ctrl', 'f13'); w.active(NAMES[2]); w.tap('ctrl', 'f14'); w.active(NAMES[1])
+    w.tap('f17'); w.active(NAMES[3]); w.click(NAMES[2]); w.active(NAMES[2]); w.tap('ctrl', 'f13'); w.active(NAMES[0])
+
 def t_more_switching(w):
     s = new(Hotkeys_Settings=dict(SwitchToPreviousWindow_Hotkey='F17', CycleEveryLoggedIn_Hotkey='F18', Login_Screen_Cycle_Hotkey='F19', Close_Active_EVE_Win_Hotkey='F21')); s['_Profiles']['T']['Hotkey Groups']['Main']['FirstCharHotkey'] = 'F22'
     w.start(s); w.focus(w.clients[NAMES[0]]); w.tap('f15'); w.active(NAMES[2]); w.tap('f17'); w.active(NAMES[0]); w.tap('f17'); w.active(NAMES[2]); w.tap('f22'); w.active(NAMES[0])
@@ -403,6 +409,19 @@ def t_hidden_active_thumbnail(w):
     other = w.client('Other program', w.other); log = Log(w, NAMES[0]); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 4, 'thumbnails'); a = w.clients[NAMES[0]]; w.focus(a); until(lambda: not visible(w.thumbs()[NAMES[0]]), 'hidden')
     w.focus(other); until(lambda: visible(w.thumbs()[NAMES[0]]), 'shown again'); log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[0]) == '2196F3', 'alert border')
     w.focus(a); until(lambda: not visible(w.thumbs()[NAMES[0]]), 'hidden again'); w.click(NAMES[1]); w.active(NAMES[1]); until(lambda: visible(w.thumbs()[NAMES[0]]) and not visible(w.thumbs()[NAMES[1]]), 'the other one')
+
+def t_alert_ends_on_return(w):
+    """Also when the client was the one used last. An alert nobody saw does not hold back the next one."""
+    s = new(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3'), warpDisrupted=dict(color='F2FF00')), flashBorderInterval=60000, eventDisplayDuration=20000, monitoringInterval=100, lastEventPriority=0, suppressFocusedEventSounds=0))
+    other = w.client('Other program', w.other); log = Log(w, NAMES[0]); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 4, 'thumbnails'); a = w.clients[NAMES[0]]; w.focus(a); time.sleep(0.5)
+    w.focus(other); log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[0]) == '2196F3', 'alert border'); w.focus(a); until(lambda: edge(w, NAMES[0]) == 'E36A0D', 'active'); w.focus(other); time.sleep(1.5); assert edge(w, NAMES[0]) not in ('2196F3', 'E36A0D'), 'the alert has ended'
+    w.focus(a); log.write('(None) Jumping from Kino to Archee'); time.sleep(0.4); w.click(NAMES[1]); w.active(NAMES[1]); log.write('(combat) <b>Warp scramble attempt</b> from <b>Test Pilot</b> to <b>you!</b>'); until(lambda: edge(w, NAMES[0]) == 'F2FF00', 'second alert')
+
+def t_alert_of_two_windows(w):
+    """A disconnected client and a new one of the same character: both show the alert."""
+    w.client('EVE - ' + NAMES[1]); s = new(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), flashBorderInterval=60000, eventDisplayDuration=3000, monitoringInterval=100)); log = Log(w, NAMES[1]); w.start(s, wait=False)
+    mine = lambda: [h for h in wins('LpsBorder', w.app.pid) if title(u.GetWindow(h, 4)) == NAMES[1]]; until(lambda: w.app and len(mine()) == 2, 'two windows'); w.focus(w.clients[NAMES[0]]); time.sleep(0.5); there = lambda: [u.GetWindowRgnBox(h, W.RECT()) > 1 for h in mine()]; assert there() == [False, False]
+    log.write('(None) Jumping from Kino to Archee'); until(lambda: there() == [True, True], 'both')
 
 def t_alert_and_active_border(w):
     s = new(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), flashBorderInterval=60000, eventDisplayDuration=3000, monitoringInterval=100, supressForFocused=0)); log = Log(w, NAMES[0]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5)

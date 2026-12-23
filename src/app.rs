@@ -525,8 +525,8 @@ impl App {
                 s.arrived = true;
                 diag::log(&format!("switch {:.1} ms", s.started.elapsed().as_secs_f64() * 1000.0));
             }
-            self.unfocused = None;
-            let back = std::mem::take(&mut self.away);
+            let back = self.unfocused.take().is_some();
+            self.away = false;
             let changed = fg != self.active;
             if changed || self.lit != fg {
                 (self.active, self.lit) = (fg, fg);
@@ -540,6 +540,11 @@ impl App {
                 self.update_borders();
             }
             if back {
+                if self.cfg.extra.clear_on_switch
+                    && let Some(c) = self.clients.iter_mut().find(|c| c.eve == fg)
+                {
+                    c.alert = None;
+                }
                 self.active_shown();
             }
             if self.show_pending || self.hiding {
@@ -570,8 +575,8 @@ impl App {
     /// Shows or hides what is hidden only for the active client.
     fn active_shown(&mut self) {
         let Some(i) = self.clients.iter().position(|c| c.eve == self.active) else { return };
-        if !self.hiding && !self.show_pending {
-            self.show(i);
+        if !self.show_pending {
+            self.refresh(i);
         }
         self.set_text(i);
         self.shape_border(i);
@@ -1280,6 +1285,8 @@ impl App {
     fn activated(&mut self, fg: HWND) {
         self.history.retain(|h| *h != fg);
         self.history.insert(0, fg);
+        // a group goes on from here, not from its place before the Quick Group
+        self.after_quick.take_if(|keep| *keep && self.clients.iter().any(|c| c.eve == fg && c.quick.is_none()));
         let x = &self.cfg.extra;
         let (hide_active, texts) = (x.hide_active, x.hide_focused_dps || x.hide_focused_alert || x.clear_on_switch);
         if x.clear_on_switch
@@ -1494,21 +1501,24 @@ impl App {
         let fg = front();
         let now = Instant::now();
         for (name, event) in std::mem::take(&mut *lock(&ALERTS)) {
-            let Some(i) = self.clients.iter().position(|c| c.name == name && !c.is_program()) else { continue };
+            // a character can have two windows, for example a disconnected one
+            let mine: Vec<usize> = (0..self.clients.len()).filter(|i| self.clients[*i].name == name && !self.clients[*i].is_program()).collect();
+            let Some(first) = mine.first().copied() else { continue };
             let x: &Extra = &self.cfg.extra;
-            let c = &mut self.clients[i];
-            let focused = c.eve == fg;
+            let focused = mine.iter().any(|i| self.clients[*i].eve == fg);
             let (hide, mute) = (focused && (x.hide_focused_alert || x.hide_active), focused && x.mute_focused);
-            if hide && mute || c.alert.is_some() && !x.latest_alert {
+            if hide && mute || !x.latest_alert && self.clients[first].alert.as_ref().is_some_and(|a| a.visible) {
                 continue;
             }
             let after = |ms: u32| now + Duration::from_millis(ms as u64);
-            c.alert = Some(Shown { event, until: after(x.alert_time), visible: !hide, on: true, next: after(x.flash.unwrap_or(0)) });
             // each kind has its own sound, also when several come at once
-            if !mute && !done.contains(&(i, event)) {
+            if !mute && !done.contains(&(first, event)) {
                 sound::play_alert(x, event);
             }
-            done.push((i, event));
+            for i in mine {
+                self.clients[i].alert = Some(Shown { event, until: after(x.alert_time), visible: !hide, on: true, next: after(x.flash.unwrap_or(0)) });
+                done.push((i, event));
+            }
         }
         done.sort_unstable();
         done.dedup_by_key(|d| d.0);
