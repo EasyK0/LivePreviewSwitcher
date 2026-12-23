@@ -609,7 +609,7 @@ impl Desk {
             let v = v.unwrap_or_default();
             let text = v["error_description"].as_str().or(v["error"].as_str()).map(String::from);
             let text = text.unwrap_or_else(|| String::from_utf8_lossy(&r.body).trim().chars().take(200).collect());
-            return Err(Fail { status: r.status, text: if text.is_empty() { format!("error {}", r.status) } else { text } });
+            return Err(Fail { status: r.status, text: if text.is_empty() || text.starts_with('<') { format!("error {}", r.status) } else { text } });
         }
         let v = v.ok_or(Fail { status: 0, text: "the answer cannot be read".into() })?;
         if list && let Some(tag) = r.header("ETag") {
@@ -858,6 +858,9 @@ impl Desk {
         if !offline {
             self.no_fleet();
             self.status = status;
+            if std::mem::take(&mut self.offline) {
+                self.say("The EVE servers answer again, the fleet has ended".into());
+            }
         } else if self.boss.is_none() {
             self.status = Status::Offline; // else the known fleet stays
         }
@@ -1041,6 +1044,7 @@ impl Desk {
         if !self.data.layouts.contains_key(name) {
             return;
         }
+        let before = self.told;
         let Some(token) = self.act() else { return };
         let positions = match self.positions(name, &token) {
             Ok(p) => p,
@@ -1082,6 +1086,7 @@ impl Desk {
         if left > 0 && (!moved.is_empty() || self.told != told) {
             self.done("Moved", &moved, "", left);
         }
+        self.idle(before, "Everybody has the right seat");
     }
     pub fn invite(&mut self, ids: &[u64]) {
         self.invite_to(ids, None);
@@ -1237,28 +1242,36 @@ impl Desk {
                 _ => reason.into(),
             });
         }
-        let told = self.told;
         match command {
             Command::KickGroup if self.hotkey_group().is_empty() => self.fail("Choose the group for the shortcuts first, on the page Groups".into()),
             Command::KickGroup => {
                 let ids = self.hotkey_group().to_vec();
-                self.kick(&ids);
+                self.kick_group(&ids);
             }
-            Command::InviteBack => self.invite(&self.back().into_iter().filter(|id| !self.pending.contains_key(id)).collect::<Vec<_>>()),
-            Command::InviteAll => self.invite(&self.outside().into_iter().filter(|o| !o.1).map(|o| o.0).collect::<Vec<_>>()),
+            Command::InviteBack => self.invite_group(&self.back()),
+            Command::InviteAll => self.invite_group(&self.outside().iter().map(|o| o.0).collect::<Vec<_>>()),
             Command::Arrange if self.data.layout.is_empty() => self.fail("Choose the layout for the invites first, on the page Layouts".into()),
             Command::Arrange => self.arrange(&self.data.layout.clone()),
         }
+    }
+    pub fn kick_group(&mut self, ids: &[u64]) {
+        let told = self.told;
+        self.kick(ids);
         if self.told == told {
-            let mut text = match command {
-                Command::KickGroup => "There is nobody to kick",
-                Command::Arrange => "Everybody has the right seat",
-                _ => "There is nobody to invite",
-            }.to_string();
-            if command != Command::KickGroup && !self.pending.is_empty() {
-                text += &format!(", {} must still accept", self.pending.len());
-            }
-            self.say(text);
+            self.say("There is nobody to kick".into());
+        }
+    }
+    /// Who must still accept an invite gets no second one.
+    pub fn invite_group(&mut self, ids: &[u64]) {
+        let told = self.told;
+        self.invite(&ids.iter().copied().filter(|id| !self.pending.contains_key(id)).collect::<Vec<_>>());
+        self.idle(told, "There is nobody to invite");
+    }
+    /// Says it when nothing had to be done.
+    fn idle(&mut self, told: u64, text: &str) {
+        if self.told == told {
+            let waiting = if self.pending.is_empty() { String::new() } else { format!(", {} must still accept", self.pending.len()) };
+            self.say(format!("{text}{waiting}"));
         }
     }
 
@@ -1893,6 +1906,9 @@ mod tests {
         t.d.command(Command::InviteBack);
         t.d.command(Command::InviteBack); // sends nothing twice
         assert_eq!((t.invited(), t.d.log[0].text.as_str()), ((1004..1012).collect::<Vec<_>>(), "There is nobody to invite, 8 must still accept"));
+        t.d.invite_group(&[1000, 1004]);
+        t.d.kick_group(&[1004]);
+        assert_eq!((t.invited().len(), t.d.log[1].text.as_str(), t.d.log[0].text.as_str()), (8, "There is nobody to invite, 8 must still accept", "There is nobody to kick"));
         t.d.command(Command::InviteAll);
         // 1019 is refused
         assert_eq!(t.invited()[8..], [1001, 1012, 1013, 1014, 1015, 1016, 1017, 1018]);
@@ -1962,7 +1978,14 @@ mod tests {
         t.poll();
         t.poll();
         assert_eq!((t.d.log[0].text.as_str(), t.d.log.iter().filter(|e| e.text.contains("answer again")).count()), ("The EVE servers answer again", 1));
-        t.d.no_fleet();
+        // the fleet ended while nobody answered
+        t.game().broken = Some(("/members", 0));
+        t.poll();
+        let rows = std::mem::take(&mut t.game().rows);
+        t.game().broken = Some(("/members", 404));
+        t.poll();
+        assert_eq!((t.d.boss, t.d.offline, t.d.log[0].text.as_str()), (None, false, "The EVE servers answer again, the fleet has ended"));
+        t.game().rows = rows;
         t.game().broken = Some(("/fleet", 503));
         t.d.refresh();
         assert_eq!(t.d.status, Status::Offline);

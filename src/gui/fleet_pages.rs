@@ -672,7 +672,7 @@ impl Page_<'_> {
         self.y += d(LINE + 10);
         let wanted = self.ui.fleet.text(&Entry::History).to_lowercase();
         let mut list: Vec<_> = s.data.history.iter().filter(|h| h.1.name.to_lowercase().contains(&wanted)).collect();
-        list.sort_by_key(|h| std::cmp::Reverse(h.1.last));
+        list.sort_by_key(|h| (!s.inside(*h.0), std::cmp::Reverse(h.1.last)));
         for (id, h) in &list {
             let (mut right, y) = (self.x + self.w - d(8), self.y);
             self.put((self.x, y, self.w, d(ROW)), Look::Row(false), None, false);
@@ -684,7 +684,8 @@ impl Page_<'_> {
             } else {
                 self.before(&mut right, y + d(3), Look::Button, "Invite", Do::Invite(**id), s.status != Status::Ok);
             }
-            let info = format!("{} in a fleet  \u{B7}  last seen {}", count(h.times as usize, "time"), net::local_time(h.last));
+            let last = if s.inside(**id) { String::new() } else { format!("  \u{B7}  last seen {}", net::local_time(h.last)) };
+            let info = format!("{} in a fleet{last}", count(h.times as usize, "time"));
             let w = width(&info, SMALL) + d(4);
             self.put((right - w, y, w, d(ROW)), Look::Side(info), None, false);
             self.put((self.x + d(40), y, right - w - self.x - d(48), d(ROW)), Look::Heading(h.name.clone()), None, false);
@@ -1074,11 +1075,11 @@ pub fn run_fleet(act: Do, r: Box4) {
         Do::KickGroup(g) | Do::InviteGroup(g) if !state.data.groups.contains_key(&g) => {}
         Do::KickGroup(g) => {
             let ids = state.data.groups[&g].clone();
-            fleet::run(true, move |d| d.kick(&ids));
+            fleet::run(true, move |d| d.kick_group(&ids));
         }
         Do::InviteGroup(g) => {
             let ids = state.data.groups[&g].clone();
-            fleet::run(true, move |d| d.invite(&ids));
+            fleet::run(true, move |d| d.invite_group(&ids));
         }
         Do::UseGroup(g) => change(move |d| d.use_group(&g)),
         Do::DeleteGroup(g) => {
