@@ -248,6 +248,7 @@ def t_switches_by_hotkey(w):
 def t_mouse_actions(w):
     w.start(new(Thumbnails_Interactions=dict(ActivateThumbnail=gesture(lmb=1, ctrl=1), HideThumbnail=gesture(lmb=1), MinimizeClient=gesture(), CloseClient=gesture(lmb=1, ctrl=1, shift=1)))); w.focus(w.clients[NAMES[0]]); move(*w.center(NAMES[1])); key('lctrl', True); mouse(2); mouse(4); key('lctrl', False); w.active(NAMES[1])
     t = w.thumbs()[NAMES[2]]; w.click(NAMES[2]); until(lambda: not visible(t), 'hidden'); assert fg() == w.clients[NAMES[1]]; w.menu('Hide Thumbnails'); w.menu('Hide Thumbnails'); until(lambda: visible(t), 'back')
+    w.click(NAMES[2]); until(lambda: not visible(t), 'hidden again'); h = w.clients[NAMES[2]]; rename(h, 'EVE'); rename(h, 'EVE - Another Pilot'); until(lambda: visible(w.thumbs().get('Another Pilot', 0)), 'the next character has a thumbnail'); rename(h, 'EVE - ' + NAMES[2])
     w.click(NAMES[2]); until(lambda: not visible(t), 'hidden'); g_ = Gui(w); g_.page('Visibility'); b = 'Toggle(Path(["p", "Thumbnails Behavior", "HideThumbnails"]))'; g_.click(b); g_.apply(); g_.click(b); g_.apply(); until(lambda: visible(w.thumbs()[NAMES[2]]), 'back by the settings window'); u.PostMessageW(g_.h, 0x10, 0, 0); until(lambda: not u.IsWindow(g_.h), 'closed'); w.focus(w.clients[NAMES[1]])
     move(*w.center(NAMES[3])); key('lctrl', True); key('shift', True); mouse(2); mouse(4); key('shift', False); key('lctrl', False); until(lambda: not u.IsWindow(w.clients[NAMES[3]]), 'closed'); w.clients.pop(NAMES[3])
 
@@ -288,6 +289,21 @@ def t_logout(w):
 def t_close_protection(w):
     a = w.client('EVE'); w.clients.pop('EVE'); w.start(new(Client_Settings=dict(DontCloseClients=[NAMES[2]], DontCloseOnLoginScreen=1, dontCloseActiveClient=1)), wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5); w.focus(w.clients[NAMES[0]])
     w.menu('Close all EVE Clients'); until(lambda: not u.IsWindow(w.clients[NAMES[1]]) and not u.IsWindow(w.clients[NAMES[3]]), 'closed'); time.sleep(0.2); assert all(map(u.IsWindow, (a, w.clients[NAMES[0]], w.clients[NAMES[2]])))
+
+def t_hung_client(w):
+    """Windows puts its own window over a client that does not answer. The client still counts as the one in front.
+    Keys and clicks from a test do not get through while that window is there."""
+    s = base(); ts(s)['HideThumbnailsOnLostFocus'] = 1; w.start(s); h = w.clients[NAMES[1]]; w.focus(h); u.PostMessageW(h, 0x8001, 12000, 0); time.sleep(0.2); x, y, a, b = rect(h); move(x + a // 2, y + b // 2)
+    def ghost(): mouse(2); mouse(4); time.sleep(0.2); c = C.create_unicode_buffer(20); u.GetClassNameW(fg(), c, 20); return c.value == 'Ghost'
+    until(ghost, 'the window of Windows', 10); time.sleep(1.5); assert w.border(NAMES[1]) and all(map(visible, w.thumbs().values())), 'nothing changes'
+    until(lambda: fg() == h, 'it answers again', 12); assert w.border(NAMES[1]) and len(w.thumbs()) == 4; w.tap('ctrl', 'f13'); w.active(NAMES[2])
+
+def t_recover(w):
+    """Thumbnails from a screen that is gone come back side by side, not behind each other."""
+    s = base()
+    for i, n in enumerate(NAMES): s['_Profiles']['T']['Thumbnail Positions'][n].update(x=9000 + 300 * (i % 2), y=100 + 160 * (i // 2))
+    w.start(s); w.focus(w.clients[NAMES[0]]); w.menu('Recover Off-Screen Thumbnails'); r = until(lambda: (r := [rect(h) for h in w.thumbs().values()]) and all(q[0] < 9000 for q in r) and r, 'back')
+    assert not any(p[0] < q[0] + q[2] and q[0] < p[0] + p[2] and p[1] < q[1] + q[3] and q[1] < p[1] + p[3] for i, p in enumerate(r) for q in r[:i]), r; until(lambda: w.profile()['Thumbnail Positions'][NAMES[0]]['x'] < 9000, 'saved')
 
 def t_other_programs(w):
     o = w.client('My notes', w.other); p = w.client('Second notes', w.other); s = new(); s['_Profiles']['T']['Non-EVE Applications'] = dict(NonEVEHotkeys=dict(exe=['other.exe'], title=['My'], hotkey=['F17']), NonEVEGroups=dict(G=dict(exe=['other.exe', 'other.exe'], title=['My', 'Second'], fkey='F18', bkey='')))

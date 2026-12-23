@@ -8,8 +8,10 @@ use std::sync::Mutex;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::Sleep;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+const HANG: u32 = WM_APP + 1;
 static LOG: Mutex<Option<std::fs::File>> = Mutex::new(None);
 
 fn wide(s: &str) -> Vec<u16> {
@@ -50,6 +52,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             WM_SETTEXT => {
                 InvalidateRect(h, null(), 1);
                 DefWindowProcW(h, m, w, l)
+            }
+            // hangs for a while
+            HANG => {
+                Sleep(w as u32);
+                0
             }
             WM_DESTROY => {
                 PostQuitMessage(0);
