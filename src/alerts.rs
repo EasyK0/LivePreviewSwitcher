@@ -121,7 +121,10 @@ fn damage_in(text: &str) -> Option<(bool, f64, &str, &str)> {
         "to" => false,
         _ => return None,
     };
-    let (name, weapon) = rest.split_once(" - ").unwrap_or((rest, ""));
+    // some NPC names have the separator in them
+    let cuts = || rest.match_indices(" - ").map(|(i, _)| i);
+    let cut = cuts().filter(|i| NPCS.general.contains(&rest[..*i].trim().to_lowercase())).last().or_else(|| cuts().next());
+    let (name, weapon) = cut.map_or((rest, ""), |i| (&rest[..i], &rest[i + 3..]));
     Some((incoming, damage, name.trim(), weapon.split(" - ").next()?.trim()))
 }
 /// Player names come with corporation and ship: `Name[CORP](Ship)`.
@@ -416,6 +419,11 @@ mod tests {
         assert_eq!(name(&PLAYER_HIT.replace("Test Pilot[CORP](Proteus)", "angel Warlord"), &c), "underAttackByNPC");
         assert_eq!(name(&PLAYER_HIT.replace("Test Pilot[CORP](Proteus)", "Domination Warlord"), &c), "engagedWithFactionBSNPC");
         assert_eq!(name(&PLAYER_HIT.replace(">from<", ">to<").replace("Test Pilot[CORP](Proteus)", "Estamel Tharchon"), &c), "engagedWithOfficerNPC");
+        // names with the separator in them
+        let drone = PLAYER_HIT.replace("Test Pilot[CORP](Proteus)", "Metadrones - LM-A-1 - B");
+        assert_eq!(name(&drone, &c), "underAttackByNPC");
+        assert_eq!(damage_in(&plain(&drone)), Some((true, 209.0, "Metadrones - LM-A-1 - B", "Heavy Pulse Laser II")));
+        assert_eq!(damage_in(&plain(PLAYER_HIT)), Some((true, 209.0, "Test Pilot[CORP](Proteus)", "Heavy Pulse Laser II")));
         let bomb = PLAYER_HIT.replace("Heavy Pulse Laser II", "Large Plasma Smartbomb");
         assert_eq!(name(&bomb, &c), "");
         assert_eq!(name(&bomb.replace("Test Pilot[CORP](Proteus)", "Guristas Pirates Stronghold"), &c), "underAttackByNPC");

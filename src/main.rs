@@ -99,6 +99,14 @@ fn show_warnings() {
     }
     OPEN.set(false);
 }
+/// Message boxes have their own loop, the settings window can be open next to them.
+unsafe extern "system" fn on_box_message(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // SAFETY: Windows passes a message here
+    if code == MSGF_DIALOGBOX as i32 && gui::is_dialog_message(unsafe { &*(l as *const MSG) }) {
+        return 1;
+    }
+    unsafe { CallNextHookEx(null_mut(), code, w, l) }
+}
 unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
     if app::with(|a| a.tick()).is_none() {
         post(APP_TICK, 0, 0);
@@ -217,12 +225,22 @@ fn main() {
         // a new start replaces the running program
         let old = FindWindowW(CLASS, null());
         if !old.is_null() {
+            let id = win::process_of(old);
+            AllowSetForegroundWindow(id);
             PostMessageW(old, WM_CLOSE, 0, 0);
-            for _ in 0..60 {
-                if IsWindow(old) == 0 {
-                    break;
+            // it can ask about changes that are not applied yet
+            let (mut left, mut asked) = (60, false);
+            while IsWindow(old) != 0 && left > 0 {
+                let mut question = FindWindowExW(null_mut(), null_mut(), windows_sys::w!("#32770"), null());
+                while !question.is_null() && win::process_of(question) != id {
+                    question = FindWindowExW(null_mut(), question, windows_sys::w!("#32770"), null());
                 }
+                asked |= !question.is_null();
+                left = if question.is_null() { left - 1 } else { 60 };
                 Sleep(50);
+            }
+            if asked && IsWindow(old) != 0 {
+                return; // the answer was Cancel
             }
         }
         SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
@@ -244,6 +262,7 @@ fn main() {
         // after the settings, which have the application ID
         fleet::run(true, |d| d.refresh());
         std::thread::spawn(read_logs);
+        SetWindowsHookExW(WH_MSGFILTER, Some(on_box_message), null_mut(), GetCurrentThreadId());
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
         let mut msg = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {

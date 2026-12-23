@@ -1891,7 +1891,7 @@ fn mouse_down(p: (i32, i32)) {
     let double = unsafe { GetDoubleClickTime() } as u128;
     let last = ui(|u| u.pressed.replace((Instant::now(), p))).flatten();
     let again = last.is_some_and(|(t, q)| t.elapsed().as_millis() < double && (p.0 - q.0).abs().max((p.1 - q.1).abs()) <= d(4));
-    if again && matches!(act, Act::Fleet(Do::Kick(_) | Do::RemoveWing(_) | Do::RemoveSquad(..))) {
+    if again && matches!(act, Act::DeleteGroup(_) | Act::Remove(..) | Act::Fleet(Do::Kick(_) | Do::RemoveWing(_) | Do::RemoveSquad(..))) {
         return; // the next one has moved under the mouse
     }
     // it can have moved or gone
