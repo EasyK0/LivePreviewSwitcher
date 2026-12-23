@@ -1301,6 +1301,10 @@ impl App {
         let c = &self.clients[i];
         self.cfg.hidden.contains(&c.name) || self.cfg.hidden.contains(c.key())
     }
+    fn no_saved_place(&self, i: usize) -> bool {
+        let c = &self.clients[i];
+        self.settings.thumb_pos(&c.name).or_else(|| self.settings.thumb_pos(c.key())).is_none()
+    }
     /// Thumbnails without a saved place make room for the others.
     fn make_room(&mut self) {
         let (named, login) = (self.cfg.extra.place_unsaved, self.cfg.extra.place_login);
@@ -1310,7 +1314,7 @@ impl App {
         for i in 0..self.clients.len() {
             let c = &self.clients[i];
             let r = window_rect(c.thumb);
-            if (if c.name.is_empty() { login } else { named }) && self.settings.thumb_pos(&c.name).or_else(|| self.settings.thumb_pos(c.key())).is_none() && self.other_rects(i).iter().any(|o| place::overlap(&r, o)) {
+            if (if c.name.is_empty() { login } else { named }) && self.no_saved_place(i) && self.other_rects(i).iter().any(|o| place::overlap(&r, o)) {
                 self.auto_place(i);
             }
         }
@@ -1516,7 +1520,7 @@ impl App {
 
     /// Settings from the settings window. Thumbnails stay where they are, unless their place was changed there.
     pub fn apply(&mut self, s: Settings, renamed: &[(String, String)]) {
-        let rects = self.places();
+        let (mut rects, next) = (self.places(), self.next_spot);
         let mut old = std::mem::replace(&mut self.settings, s);
         for (from, to) in renamed {
             old.rename_profile(from, to);
@@ -1531,10 +1535,26 @@ impl App {
         if moved {
             return;
         }
-        for (eve, r) in rects {
-            if let Some(i) = self.clients.iter().position(|c| c.eve == eve && old.thumb_pos(c.key()) == self.settings.thumb_pos(c.key())) {
-                self.place_thumb(i, r);
+        rects.retain(|r| self.clients.iter().any(|c| c.eve == r.0 && old.thumb_pos(c.key()) == self.settings.thumb_pos(c.key())));
+        self.put_back(&rects, next);
+    }
+    /// Thumbnails go back to where they were before a restart. After that the new ones get places that are free.
+    fn put_back(&mut self, rects: &[(HWND, Rect4)], next: Option<(i32, i32)>) {
+        self.next_spot = next.filter(|_| !rects.is_empty());
+        let mut new = vec![];
+        for i in 0..self.clients.len() {
+            match rects.iter().find(|r| r.0 == self.clients[i].eve) {
+                Some(r) => self.place_thumb(i, r.1),
+                None if !self.never_shown(i) => new.push(i),
+                None => {}
             }
+        }
+        let (free, saved): (Vec<_>, Vec<_>) = new.into_iter().partition(|i| self.no_saved_place(*i));
+        for i in free {
+            self.auto_place(i);
+        }
+        if !saved.is_empty() {
+            self.make_room();
         }
     }
     /// Where the thumbnails are; the ones that are never shown have no place of their own.
@@ -1569,13 +1589,9 @@ impl App {
             "AnonymizeThumbnails" => (0..self.clients.len()).for_each(|i| self.set_text(i)),
             "AutoSaveThumbnailPositions" if on => self.save_thumb_positions(),
             "ShowThumbnailsAlwaysOnTop" => {
-                let rects = self.places();
+                let (rects, next) = (self.places(), self.next_spot);
                 self.restart(true, true);
-                for (eve, r) in rects {
-                    if let Some(i) = self.clients.iter().position(|c| c.eve == eve) {
-                        self.place_thumb(i, r);
-                    }
-                }
+                self.put_back(&rects, next);
             }
             _ => {}
         }

@@ -473,6 +473,16 @@ impl Desk {
         crate::diag::log(&text);
         self.note(text, true);
     }
+    /// Tells how an action for several pilots ended: a problem when it did not work for all of them.
+    fn done(&mut self, what: &str, ids: &[u64], after: &str, left: usize) {
+        let mut text = if ids.is_empty() { vec![] } else { vec![format!("{what} {}{after}", self.who(ids))] };
+        if left > 0 {
+            text.push(format!("Not {}: {left}", what.to_lowercase()));
+        }
+        if !text.is_empty() {
+            self.note(text.join(". "), left > 0);
+        }
+    }
     /// "Ann" or "4: Ann, Bob and 2 more".
     fn who(&self, ids: &[u64]) -> String {
         let name = |i: usize| self.data.name(ids[i]);
@@ -824,7 +834,10 @@ impl Desk {
         let ids: BTreeSet<u64> = members.iter().map(|m| m.id).collect();
         self.learn_names(members.iter().flat_map(|m| [m.id, m.ship, m.system]));
         (self.boss, self.fleet, self.members, self.status) = (Some(boss), fleet, members, Status::Ok);
-        (self.offline, self.loaded) = (false, now);
+        self.loaded = now;
+        if std::mem::take(&mut self.offline) && !new {
+            self.say("The EVE servers answer again".into());
+        }
         if new {
             self.pending.clear(); // invites to another fleet
             if fleet != self.kicked_from {
@@ -971,11 +984,17 @@ impl Desk {
                 }
             }
         }
-        if !moved.is_empty() {
-            self.say(format!("Moved {}", self.who(&moved)));
+        let left = moves.len() - moved.len();
+        if left == 0 {
+            self.done("Moved", &moved, "", 0);
         }
         let rest: Vec<u64> = positions.keys().copied().filter(|id| !self.pending.contains_key(id)).collect();
+        let before = self.log.first().cloned();
         self.invite_to(&rest, Some(positions));
+        // the newest message is the one that is seen, so a problem comes last
+        if left > 0 && (!moved.is_empty() || self.log.first() != before.as_ref()) {
+            self.done("Moved", &moved, "", left);
+        }
     }
     pub fn invite(&mut self, ids: &[u64]) {
         self.invite_to(ids, None);
@@ -995,13 +1014,22 @@ impl Desk {
         let name = self.data.layout.clone();
         let seats: Vec<u64> = self.data.layouts.get(&name).into_iter().flat_map(|l| &l.pilots).map(|p| p.id).collect();
         // wings and squads of the layout in use are made only when somebody needs them
-        let positions = positions.unwrap_or_else(|| if wanted.iter().any(|id| seats.contains(id)) { self.positions(&name, &token).unwrap_or_default() } else { BTreeMap::new() });
+        let mut problem = None;
+        let positions = match positions {
+            Some(p) => p,
+            None if wanted.iter().any(|id| seats.contains(id)) => self.positions(&name, &token).unwrap_or_else(|e| {
+                problem = Some(format!("The layout could not be used: {}", e.text));
+                BTreeMap::new()
+            }),
+            None => BTreeMap::new(),
+        };
         let mut others = PLAIN;
         if wanted.iter().any(|id| !positions.contains_key(id)) {
             let move_boss = self.boss.is_some_and(|b| !seats.contains(&b));
             others = self.beside_boss(&token, move_boss);
         }
         let path = format!("/fleets/{}/members", self.fleet);
+        let all = wanted.len();
         let mut sent = vec![];
         for id in wanted {
             let Some(token) = self.act() else { break };
@@ -1030,7 +1058,10 @@ impl Desk {
             }
         }
         if !sent.is_empty() {
-            self.say(format!("Invited {}, waiting for Accept", self.who(&sent)));
+            self.done("Invited", &sent, ", waiting for Accept", all - sent.len());
+        }
+        if let Some(p) = problem {
+            self.fail(p);
         }
     }
     pub fn invite_name(&mut self, name: &str) {
@@ -1049,7 +1080,8 @@ impl Desk {
         if ids.is_empty() {
             return;
         }
-        let mut gone = vec![];
+        let all = ids.len();
+        let (mut gone, mut unsure) = (vec![], vec![]);
         for id in ids {
             let Some(token) = self.act() else { break };
             match self.esi("DELETE", &format!("/fleets/{}/members/{id}", self.fleet), &token, None) {
@@ -1058,6 +1090,9 @@ impl Desk {
                     self.kicked.insert(id, self.now());
                 }
                 Err(e) => {
+                    if e.temporary() || e.status == 404 {
+                        unsure.push(id); // it can have worked all the same, now or the time before
+                    }
                     self.fail(format!("{} could not be kicked: {}", self.data.name(id), e.text));
                     if e.stops() {
                         break;
@@ -1072,10 +1107,13 @@ impl Desk {
             }
             self.save();
             self.members.retain(|m| !gone.contains(&m.id));
-            self.say(format!("Kicked {}", self.who(&gone)));
+            self.done("Kicked", &gone, "", all - gone.len());
             out.append(&mut gone);
-            (self.last_kicked, self.kicked_from) = (out, self.fleet);
+            self.last_kicked = out;
         }
+        self.last_kicked.retain(|id| !unsure.contains(id));
+        self.last_kicked.append(&mut unsure);
+        self.kicked_from = self.fleet;
     }
     fn outside(&self) -> Vec<(u64, bool)> {
         let rest = self.pending.keys().filter(|id| !self.running.contains(id));
@@ -1240,6 +1278,10 @@ impl Desk {
     }
     pub fn clear_history(&mut self) {
         self.data.history.clear();
+        // who is in the fleet now is a pilot of a fleet all the same
+        for m in &self.members {
+            self.data.history.insert(m.id, Seen { name: self.data.name(m.id), last: self.now(), times: 1, fleet: self.fleet });
+        }
         self.save();
     }
     /// Takes over everything that PochvenFleetMaker has saved. What is here already can be newer and stays.
@@ -1899,6 +1941,10 @@ mod tests {
         t.poll();
         assert_eq!(t.d.next_poll, NEW + 70);
         assert_eq!(t.d.log.iter().filter(|e| e.text.contains("do not answer")).count(), 1);
+        t.game().broken = None;
+        t.poll();
+        t.poll();
+        assert_eq!((t.d.log[0].text.as_str(), t.d.log.iter().filter(|e| e.text.contains("answer again")).count()), ("The EVE servers answer again", 1));
         t.d.no_fleet();
         t.game().broken = Some(("/fleet", 503));
         t.d.refresh();
@@ -2077,6 +2123,28 @@ mod tests {
         assert_eq!(t.d.data.layout, "");
     }
     #[test]
+    fn tells_what_did_not_work() {
+        let mut t = Test::new("partly");
+        t.d.invite(&[1012, 1019, 1013]);
+        assert_eq!((t.d.log[0].text.as_str(), t.d.log[0].bad), ("Invited 2: Pilot 12 and Pilot 13, waiting for Accept. Not invited: 1", true));
+        // one of two moves, then an invite
+        t.d.set_layout("", "L", Layout::new(vec![1, 1], [1001, 1002, 1014].map(|id| member(id, Role::Member, 1, 0)).to_vec()));
+        t.game().broken = Some(("/members/1001", 520));
+        t.d.arrange("L");
+        assert_eq!((t.d.log[0].text.as_str(), t.d.log[0].bad), ("Moved Pilot 2. Not moved: 1", true));
+        assert_eq!((t.d.log[1].text.as_str(), t.d.log[1].bad), ("Invited Pilot 14, waiting for Accept", false));
+        // the seats cannot be made: invited all the same
+        t.later(60);
+        t.d.use_layout("L");
+        t.d.set_layout("L", "L", Layout::new(vec![1, 1, 1], vec![member(1015, Role::Member, 2, 0)]));
+        t.game().broken = Some(("/wings", 520));
+        t.d.invite(&[1015]);
+        assert_eq!((t.invited().last(), t.d.log[0].text.starts_with("The layout could not be used"), t.d.log[0].bad), (Some(&1015), true, true));
+        // clearing the history leaves the ones who are here
+        t.d.clear_history();
+        assert_eq!((t.d.data.history.len(), t.d.data.history[&1001].name.as_str(), t.d.data.history[&1001].times), (12, "Pilot 1", 1));
+    }
+    #[test]
     fn commanders_change_places() {
         let mut t = Test::new("swap");
         t.game().strict = true;
@@ -2186,9 +2254,18 @@ mod tests {
         let mut t = Test::new("back");
         t.game().broken = Some(("/members/1004", 520));
         t.d.command(Command::KickGroup);
+        assert_eq!((t.d.log[0].text.as_str(), t.d.log[0].bad), ("Kicked 7: Pilot 5, Pilot 6 and 5 more. Not kicked: 1", true));
         t.game().broken = None;
         t.d.command(Command::KickGroup);
-        assert_eq!((t.d.last_kicked.len(), t.d.back().len()), (8, 8));
+        assert_eq!((t.d.last_kicked.len(), t.d.back().len(), t.d.log[0].text.as_str()), (8, 8, "Kicked Pilot 4"));
+        // no answer, but it has worked: comes back with the ones before
+        t.game().broken = Some(("/members/1003", 0));
+        t.d.kick(&[1003]);
+        assert_eq!(t.d.back().len(), 8);
+        t.game().broken = None;
+        t.game().rows.retain(|r| r["character_id"] != 1003);
+        t.poll();
+        assert_eq!((t.d.back().len(), t.d.back().contains(&1003)), (9, true));
         t.d.kick(&[1001]);
         assert_eq!(t.d.back(), [1001]);
         // the same fleet is found again, then another one
