@@ -182,6 +182,12 @@ def t_note_stays_on_the_screen(w):
     for at in ((sw - 2, 500), (400, sh - 2), (sw - 2, sh - 2), (400, 500)):
         move(*at); w.tap('f20'); t = until(lambda: next((h for h in wins('tooltips_class32', w.app.pid) if visible(h)), None), 'note'); x, y, a, b = rect(t); assert a > 40 and b > 10 and 0 <= x and x + a <= sw and 0 <= y and y + b <= sh, (at, (x, y, a, b)); u.ShowWindow(t, 0)
 
+def t_loading_client(w):
+    """A client that is loading does not answer for seconds. The next press goes on from it."""
+    s = base(); s['_Profiles']['T']['Hotkey Groups']['Main']['Characters'] = NAMES; w.start(s); w.focus(w.clients[NAMES[1]]); u.PostMessageW(w.clients[NAMES[2]], 0x8001, 3000, 0); time.sleep(0.05); w.tap('ctrl', 'f13'); time.sleep(1); assert not fg(), title(fg())
+    for k in ('ctrl', 'f13'): key(k, True); time.sleep(0.015)
+    w.release('ctrl', 'f13'); w.active(NAMES[3]); time.sleep(3); assert fg() == w.clients[NAMES[3]], title(fg())
+
 def t_snapped_client(w):
     """A client at the edge of the screen (Win + arrow) that is minimized keeps its place."""
     w.start(base(MinimizeInactiveClients=1)); a, b = w.clients[NAMES[0]], w.clients[NAMES[1]]
