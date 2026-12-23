@@ -360,7 +360,8 @@ def t_warnings_of_the_shown_profile(w):
 
 def t_all_borders(w):
     s = base(); ts(s)['ShowAllColoredBorders'] = 1; w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.1); assert all(w.border(n) for n in NAMES)
-    w.stop(); ts(s)['ShowAllColoredBorders'] = 0; ts(s)['ShowClientHighlightBorder'] = 0; w.start(s); w.focus(w.clients[NAMES[1]]); time.sleep(0.1); assert not any(w.border(n) for n in NAMES)
+    w.stop(); ts(s)['ShowClientHighlightBorder'] = 0; w.start(s); w.focus(w.clients[NAMES[1]]); time.sleep(0.1); assert [n for n in NAMES if not w.border(n)] == [NAMES[1]], 'only the inactive ones'
+    w.stop(); ts(s)['ShowAllColoredBorders'] = 0; w.start(s); w.focus(w.clients[NAMES[1]]); time.sleep(0.1); assert not any(w.border(n) for n in NAMES)
 
 def t_profiles_menu(w):
     s = base(); s['_Profiles']['Other & more'] = json.loads(json.dumps(s['_Profiles']['T'])); s['_Profiles']['Other & more']['Thumbnail Positions'][NAMES[0]]['y'] = 500; w.start(s); w.focus(w.clients[NAMES[0]])

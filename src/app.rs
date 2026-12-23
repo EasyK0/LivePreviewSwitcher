@@ -778,7 +778,7 @@ impl App {
             Some((x.excluded_color, cfg.highlight_width))
         } else if c.quick.is_some() {
             Some((x.quick_color, cfg.highlight_width))
-        } else if cfg.all_borders {
+        } else if cfg.all_borders && c.eve != self.lit {
             Some((custom.inactive.unwrap_or(cfg.inactive_color), cfg.inactive_width))
         } else {
             None
