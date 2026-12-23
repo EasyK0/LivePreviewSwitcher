@@ -447,6 +447,8 @@ pub struct Desk {
     kicked_from: u64,
     kicked: BTreeMap<u64, i64>,
     log: Vec<Entry>,
+    /// Number of messages until now.
+    told: u64,
     next_poll: i64,
     loaded: i64,
     /// Last look for a fleet.
@@ -487,6 +489,7 @@ impl Desk {
             kicked_from: 0,
             kicked: BTreeMap::new(),
             log: vec![],
+            told: 0,
             next_poll: 0,
             loaded: 0,
             looked: 0,
@@ -543,6 +546,7 @@ impl Desk {
         }
     }
     fn note(&mut self, text: String, bad: bool) {
+        self.told += 1;
         self.log.insert(0, Entry { time: self.now(), text, bad });
         self.log.truncate(LOG_SIZE);
     }
@@ -1072,10 +1076,10 @@ impl Desk {
             self.done("Moved", &moved, "", 0);
         }
         let rest: Vec<u64> = positions.keys().copied().filter(|id| !self.pending.contains_key(id)).collect();
-        let before = self.log.first().cloned();
+        let told = self.told;
         self.invite_to(&rest, Some(positions));
         // the newest message is the one that is seen, so a problem comes last
-        if left > 0 && (!moved.is_empty() || self.log.first() != before.as_ref()) {
+        if left > 0 && (!moved.is_empty() || self.told != told) {
             self.done("Moved", &moved, "", left);
         }
     }
@@ -1233,8 +1237,9 @@ impl Desk {
                 _ => reason.into(),
             });
         }
-        let before = self.log.first().cloned();
+        let told = self.told;
         match command {
+            Command::KickGroup if self.hotkey_group().is_empty() => self.fail("Choose the group for the shortcuts first, on the page Groups".into()),
             Command::KickGroup => {
                 let ids = self.hotkey_group().to_vec();
                 self.kick(&ids);
@@ -1244,7 +1249,7 @@ impl Desk {
             Command::Arrange if self.data.layout.is_empty() => self.fail("Choose the layout for the invites first, on the page Layouts".into()),
             Command::Arrange => self.arrange(&self.data.layout.clone()),
         }
-        if self.log.first() == before.as_ref() {
+        if self.told == told {
             let mut text = match command {
                 Command::KickGroup => "There is nobody to kick",
                 Command::Arrange => "Everybody has the right seat",
@@ -1561,9 +1566,9 @@ pub fn busy() -> bool {
 /// A shortcut. The result is shown next to the mouse, because the window is usually not open.
 pub fn shortcut(command: Command) {
     run(true, move |d| {
-        let before = d.log.first().cloned();
+        let told = d.told;
         d.command(command);
-        if d.log.first().cloned() != before {
+        if d.told != told {
             show(d);
             post(APP_FLEET, 1, 0);
         }
@@ -1993,7 +1998,14 @@ mod tests {
         assert!(t.d.log[0].text.starts_with("Choose the layout"));
         t.d.data.group.clear();
         t.d.command(Command::KickGroup);
-        assert_eq!(t.d.log[0].text, "There is nobody to kick");
+        assert_eq!(t.d.log[0].text, "Choose the group for the shortcuts first, on the page Groups");
+        // the same problem twice in one second
+        t.d.data.group = "Out 8".into();
+        t.game().broken = Some(("/members/", 420));
+        for _ in 0..2 {
+            t.d.command(Command::KickGroup);
+            assert!(t.d.log[0].text.starts_with("Pilot 4 could not be kicked"), "{}", t.d.log[0].text);
+        }
         // the fleet has ended since the last look
         t.game().rows.clear();
         t.game().broken = Some(("/members", 404));
