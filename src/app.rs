@@ -351,7 +351,7 @@ impl App {
         let any = |text: &str| if x.any_modifiers { with_any_modifiers(text) } else { text.to_string() };
         let keys = s.hotkeys();
         // all rows count, the first one first
-        let characters: Vec<_> = keys.iter().filter_map(|(n, text)| Some((any(text), self.names.iter().find(|name| *name == n)?))).collect();
+        let characters: Vec<_> = keys.iter().filter_map(|(n, text)| Some((any(text), self.names.iter().find(|name| same_name(name, n))?))).collect();
         add(&crate::settings::text(s.get(&["g", "Suspend_Hotkeys_Hotkey"])), "Suspend Hotkeys", Scope::Suspend, Action::Suspend);
         let key = |k: &str| crate::settings::text(s.get(&["p", "Hotkeys Settings", k]));
         for (k, place, scope, action) in [
@@ -944,7 +944,7 @@ impl App {
     fn unused(&self, c: &Client) -> bool {
         // SAFETY: state query
         let open = unsafe { IsIconic(c.eve) } == 0 || c.restoring.is_some();
-        self.cfg.minimize_inactive && open && c.eve != self.keep && c.eve != front() && !c.is_program() && !c.name.is_empty() && !self.cfg.dont_minimize.contains(&c.name)
+        self.cfg.minimize_inactive && open && c.eve != self.keep && c.eve != front() && !c.is_program() && !c.name.is_empty() && !self.cfg.dont_minimize.contains(&c.name.to_lowercase())
     }
     /// Some = a command of the tray menu to run, which must not happen inside `with`.
     /// `w`: place in the list, and above 16 bits whether the key is held.
@@ -966,7 +966,7 @@ impl App {
         let keep = self.cfg.extra.keep_hotkeys;
         let online = |name: &str| {
             let find = |f: &dyn Fn(&&Client) -> bool| self.clients.iter().filter(|c| !name.is_empty() && !c.is_program()).filter(f).min_by_key(|c| place(c.eve)).map(|c| c.eve);
-            find(&|c| c.name == name).or_else(|| find(&|c| keep && c.name.is_empty() && c.was == name))
+            find(&|c| same_name(&c.name, name)).or_else(|| find(&|c| keep && c.name.is_empty() && same_name(&c.was, name)))
         };
         // skips characters that are not in the groups right now
         let member = |name: &str| online(name).filter(|h| self.in_groups(*h));
@@ -982,7 +982,7 @@ impl App {
             Action::Switch(name) => online(name),
             Action::Cycle { names, step } => {
                 let active = self.clients.iter().find(|c| c.eve == now).map_or("", |c| if c.name.is_empty() && keep { &c.was } else { &c.name });
-                let at = names.iter().position(|n| n.eq_ignore_ascii_case(active));
+                let at = names.iter().position(|n| same_name(n, active));
                 let targets: Vec<_> = names.iter().map(|n| member(n)).collect();
                 let id = names.join("\n");
                 self.cycle(&id, at, self.last_place(&id), &targets, *step)
@@ -1379,7 +1379,7 @@ impl App {
     /// The settings say: no thumbnail for this one.
     fn never_shown(&self, i: usize) -> bool {
         let c = &self.clients[i];
-        self.cfg.hidden.contains(&c.name) || self.cfg.hidden.contains(c.key())
+        self.cfg.is_hidden(&c.name) || self.cfg.is_hidden(c.key())
     }
     fn no_saved_place(&self, i: usize) -> bool {
         let c = &self.clients[i];
@@ -1618,7 +1618,7 @@ impl App {
         let hide = ["p", "Thumbnails Behavior", "HideThumbnails"];
         let all_back = other(&hide) && !crate::settings::on(self.settings.get(&hide));
         self.changed();
-        self.restart(!all_back, same);
+        self.restart(!all_back && same, same);
         if same {
             // a new start position is for the ones without a place of their own
             rects.retain(|r| self.clients.iter().enumerate().any(|(i, c)| c.eve == r.0 && old.thumb_pos(c.key()) == self.settings.thumb_pos(c.key()) && !(start && self.no_saved_place(i))));

@@ -1362,7 +1362,7 @@ impl Desk {
             members: self.members.clone(),
             outside: self.outside(),
             clients: self.running.len(),
-            back: self.back().len(),
+            back: self.back().iter().filter(|id| !self.pending.contains_key(id)).count(),
             log: self.log.clone(),
             data,
             expired: self.expired.clone(),
@@ -1932,7 +1932,9 @@ mod tests {
         assert_eq!((t.inside().len(), t.inside().contains(&1000), t.inside().contains(&1001)), (11, true, false));
         t.d.command(Command::KickGroup);
         assert_eq!((t.inside(), t.d.log[0].text.as_str()), (vec![1000, 1002, 1003], "Kicked 8: Pilot 4, Pilot 5 and 6 more"));
+        assert_eq!(t.d.state().back, 8);
         t.d.command(Command::InviteBack);
+        assert_eq!(t.d.state().back, 0);
         t.d.command(Command::InviteBack); // sends nothing twice
         assert_eq!((t.invited(), t.d.log[0].text.as_str()), ((1004..1012).collect::<Vec<_>>(), "There is nobody to invite, 8 must still accept"));
         t.d.invite_group(&[1000, 1004]);

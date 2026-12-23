@@ -566,6 +566,7 @@ pub struct Cfg {
     pub minimize_inactive: bool,
     pub always_maximize: bool,
     pub track_positions: bool,
+    /// These names are in lower case.
     pub dont_minimize: HashSet<String>,
     pub hidden: HashSet<String>,
     pub custom: HashMap<String, CustomColor>, // by lowercase name; empty when switched off
@@ -636,12 +637,16 @@ impl Cfg {
             minimize_inactive: on(s.get(&["p", "Client Settings", "MinimizeInactiveClients"])),
             always_maximize: on(s.get(&["p", "Client Settings", "AlwaysMaximize"])),
             track_positions: on(s.get(&["p", "Client Settings", "TrackClientPossitions"])),
-            dont_minimize: s.list(&["p", "Client Settings", "Dont_Minimize_Clients"]).iter().map(|n| clean_title(n).to_string()).collect(),
-            hidden: s.keys(&["p", "Thumbnail Visibility"]).into_iter().collect(),
+            dont_minimize: s.list(&["p", "Client Settings", "Dont_Minimize_Clients"]).iter().map(|n| clean_title(n).to_lowercase()).collect(),
+            hidden: s.keys(&["p", "Thumbnail Visibility"]).iter().map(|n| n.to_lowercase()).collect(),
             custom,
             warnings,
             extra,
         }
+    }
+    /// The settings say: no thumbnail for this name.
+    pub fn is_hidden(&self, name: &str) -> bool {
+        self.hidden.contains(&name.to_lowercase())
     }
     pub fn custom(&self, name: &str) -> CustomColor {
         self.custom.get(&name.to_lowercase()).copied().unwrap_or_default()
@@ -703,7 +708,7 @@ mod tests {
         assert_eq!(s.hotkeys(), [("Zed".into(), "F2".into()), ("Abe".into(), "^1".to_string())]);
         assert_eq!(s.thumb_pos("Zed"), Some((5, 6, 100, 50)));
         assert_eq!(s.thumb_pos("Abe"), None);
-        assert!(c.hidden.contains("Abe"));
+        assert!(c.hidden.contains("abe"));
         assert_eq!(c.highlight_width, 4); // missing in the profile: default
         // one switch of a section that is missing changes only this one
         let mut t = s.clone();
@@ -752,7 +757,7 @@ mod tests {
         for _ in 0..2 {
             let s = load(&d);
             let c = Cfg::new(&s);
-            assert!(c.always_maximize && c.hidden.contains("Zed"));
+            assert!(c.always_maximize && c.hidden.contains("zed"));
             assert_eq!(s.client_pos("Zed"), Some(((1, 2, 3, 4), true)));
             assert_eq!(s.thumb_pos("Zed"), Some((1, 2, 30, 40)));
             assert_eq!(s.hotkeys(), [("Zed".to_string(), "F2".to_string())]);
@@ -830,7 +835,7 @@ mod tests {
         assert_eq!(s.list(&["p", "Hotkey Groups", "main", "Characters"]), ["Bob", "Eve Two"]);
         let forward = |s: &Settings| text(s.get(&["p", "Hotkey Groups", "main", "ForwardsHotkey"]));
         assert_eq!((text(s.get(&["g", "Suspend_Hotkeys_Hotkey"])), forward(&s)), ("F9".into(), "LAlt".into()));
-        assert!(c.custom("Bob").border == Some(0xFF) && c.hidden.contains("Zed"));
+        assert!(c.custom("Bob").border == Some(0xFF) && c.hidden.contains("zed"));
         s.set(&["g", "LastUsedProfile"], "New".into());
         assert_eq!((Cfg::new(&s).text_size, forward(&s)), (9, "XButton1 & 1".into()));
         s.set(&["g", "LastUsedProfile"], "Exact".into());

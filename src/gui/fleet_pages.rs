@@ -430,7 +430,7 @@ impl Page_<'_> {
         let first = if s.data.groups.is_empty() { "Save a group first".into() } else { "Choose a group on the page Groups".into() };
         let tiles = [
             ("Kick group", group.map_or(first, |_| format!("{}: {there} in the fleet", s.data.group)), there == 0),
-            ("Invite back", if s.back == 0 { "Nobody was kicked".into() } else { count(s.back, "pilot") }, s.back == 0),
+            ("Invite back", if s.back == 0 { "Nobody to invite".into() } else { count(s.back, "pilot") }, s.back == 0),
             ("Invite all", format!("{} outside", count(free, "client")), free == 0),
             ("Arrange fleet", if layout.is_empty() { "Choose a layout on the page Layouts".into() } else { format!("Layout: {layout}") }, layout.is_empty()),
         ];
@@ -680,6 +680,10 @@ impl Page_<'_> {
             if s.inside(**id) {
                 let w = width("In the fleet", SMALL) + d(16);
                 self.pill(right - w, y + d(7), "In the fleet", false);
+                right -= w + d(8);
+            } else if s.outside.contains(&(**id, true)) {
+                let w = width("Waiting for Accept", SMALL) + d(16);
+                self.pill(right - w, y + d(7), "Waiting for Accept", false);
                 right -= w + d(8);
             } else {
                 self.before(&mut right, y + d(3), Look::Button, "Invite", Do::Invite(**id), s.status != Status::Ok);
@@ -1046,7 +1050,7 @@ pub fn run_fleet(act: Do, r: Box4) {
                 u.fleet.marked.retain(|id| kick || !ids.contains(id));
                 ids
             }).unwrap_or_default();
-            fleet::run(true, move |d| if kick { d.kick(&ids) } else { d.invite(&ids) });
+            fleet::run(true, move |d| if kick { d.kick(&ids) } else { d.invite_group(&ids) });
         }
         Do::InviteName => {
             let Some(name) = take_text(Entry::Invite) else { return start_edit(Slot::Fleet(Entry::Invite), Kind::Text) };

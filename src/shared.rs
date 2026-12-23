@@ -56,6 +56,10 @@ pub fn post(msg: u32, w: usize, l: isize) {
     // SAFETY: posting to a window that is gone only fails
     unsafe { PostMessageW(MAIN.load(Relaxed) as _, msg, w, l) };
 }
+/// Names can be typed by hand; in EVE no two characters differ only in upper and lower case.
+pub fn same_name(a: &str, b: &str) -> bool {
+    a == b || a.to_lowercase() == b.to_lowercase()
+}
 /// Does the hotkey count right now? Otherwise the key goes to the active program as usual.
 pub fn live(h: &Hotkey) -> bool {
     if RECORDING.load(Relaxed) || ALL_SUSPENDED.load(Relaxed) && h.action != Action::Command(tray::SUSPEND_ALL) {
@@ -64,7 +68,7 @@ pub fn live(h: &Hotkey) -> bool {
     let clients = lock(&CLIENTS);
     let (possible, game) = match &h.scope {
         Scope::Suspend => (!clients.is_empty(), false),
-        Scope::Names(names) => (clients.iter().any(|(_, n, _)| !n.is_empty() && names.contains(n)), true),
+        Scope::Names(names) => (clients.iter().any(|(_, n, _)| !n.is_empty() && names.iter().any(|m| same_name(m, n))), true),
         Scope::Login => (clients.iter().any(|(_, n, _)| n.is_empty()), true),
         Scope::Clients => (!clients.is_empty(), true),
         Scope::Quick => (QUICK.load(Relaxed), true),

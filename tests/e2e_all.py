@@ -253,6 +253,11 @@ def t_groups(w):
     w.focus(w.clients[NAMES[0]]); w.tap('f18'); w.active(NAMES[1]); w.tap('f18'); w.active(NAMES[3]); w.focus(s.h)
     s.click('Remove(Group("Scouts"), 0)'); s.pick('PickGroup(false)', 'Main'); s.click('DeleteGroup(false)'); s.apply(); until(lambda: list(w.profile()['Hotkey Groups']) == ['Scouts'], 'deleted'); assert w.profile()['Hotkey Groups']['Scouts']['Characters'] == [NAMES[3], 'Finn Tarrow']
 
+def t_names_in_other_case(w):
+    """Names typed by hand count everywhere, also when upper and lower case differ from EVE."""
+    low = [n.lower() for n in NAMES]; s = new(Client_Settings=dict(MinimizeInactiveClients=1, Dont_Minimize_Clients=[low[2]]), Thumbnail_Visibility={low[3]: 1}); p = s['_Profiles']['T']; p['Hotkeys'] = [{low[0]: 'F17'}]; p['Hotkey Groups']['Main'].update(Characters=low[1:3], ForwardsHotkey='F18')
+    w.start(s); assert not visible(w.thumbs()[NAMES[3]]), 'hidden'; w.focus(w.clients[NAMES[3]]); w.tap('f17'); w.active(NAMES[0]); w.tap('f18'); w.active(NAMES[1]); until(lambda: u.IsIconic(w.clients[NAMES[0]]), 'minimized'); w.tap('f18'); w.active(NAMES[2]); w.tap('f17'); w.active(NAMES[0]); time.sleep(0.5); assert not u.IsIconic(w.clients[NAMES[2]]), 'never minimized'
+
 def t_character_tables(w):
     w.start(new()); s = Gui(w); s.page('Character shortcuts'); s.type('Edit(Cell(Keys, 1, 1)', 'F13'); assert s.has('Also used for: ' + NAMES[1]) and s.has('Also used for: ' + NAMES[0])
     s.type('Edit(Cell(Keys, 1, 1)', 'F17'); assert not s.has('Also used'); s.page('Character colors'); s.click('Toggle(Path(["p", "Custom Colors", "cColorActive"]))'); s.pick('Add(Colors)', NAMES[0]); s.type('Edit(Cell(Colors, 1, 1)', '00ff00')
