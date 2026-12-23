@@ -1104,7 +1104,8 @@ pub fn run_fleet(act: Do, r: Box4) {
         }
         Do::ClearHistory => {
             if sure("Clear the whole history?") {
-                let here: Vec<u64> = state.members.iter().map(|m| m.id).collect();
+                // somebody can have joined while the question was open
+                let here = ui(|u| u.fleet.state.members.iter().map(|m| m.id).collect::<Vec<_>>()).unwrap_or_default();
                 change(move |d| d.clear_history(&here));
             }
         }

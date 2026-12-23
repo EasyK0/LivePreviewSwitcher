@@ -144,7 +144,7 @@ class World:
     def click(self, name): move(*self.center(name)); mouse(2); mouse(4)
     def menu(self, *path):
         """Clicks an entry of the tray menu; returns whether it was checked."""
-        u.PostMessageW(self.main(), APP_TRAY, 0, 0x205)
+        move(700, 450); u.PostMessageW(self.main(), APP_TRAY, 0, 0x205)  # the menu opens here; in the corner of the screen a notification of Windows can cover it
         state = 0
         for depth, text in enumerate(path):
             m = until(lambda: len(w := wins('#32768', self.app.pid)) > depth and visible(w[0]) and w[0], 'menu')
