@@ -732,6 +732,9 @@ impl Desk {
         if !missing.is_empty() && (fresh || self.now() >= self.names_quiet) {
             let Ok(found) = self.look_up("/universe/ids", json!(missing)) else {
                 self.names_quiet = self.now() + 15;
+                if fresh {
+                    self.data.ids.retain(|_, id| *id != 0); // unknown some time ago says nothing about now
+                }
                 return self.cached(names);
             };
             let found: Vec<(u64, &str)> = found["characters"].as_array().into_iter().flatten().filter_map(|c| Some((c["id"].as_u64()?, c["name"].as_str()?))).collect();
@@ -859,7 +862,7 @@ impl Desk {
             self.no_fleet();
             self.status = status;
             if std::mem::take(&mut self.offline) {
-                self.say("The EVE servers answer again, the fleet has ended".into());
+                self.say(format!("The EVE servers answer again{}", if status == Status::NoFleet { ", the fleet has ended" } else { "" }));
             }
         } else if self.boss.is_none() {
             self.status = Status::Offline; // else the known fleet stays
@@ -1095,22 +1098,25 @@ impl Desk {
         let told = self.told;
         self.invite_to(&rest, Some(positions));
         // the newest message is the one that is seen, so a problem comes last
-        if left > 0 && (!moved.is_empty() || self.told != told) {
+        if left > 1 || left > 0 && (!moved.is_empty() || self.told != told) {
             self.done("Moved", &moved, "", left);
         }
-        self.idle(before, "Everybody has the right seat");
+        self.idle(before, "Everybody in the fleet has the right seat");
     }
     pub fn invite(&mut self, ids: &[u64]) {
         self.invite_to(ids, None);
     }
     fn invite_to(&mut self, ids: &[u64], positions: Option<BTreeMap<u64, Spot>>) {
+        if self.boss.is_none() {
+            return self.fail(self.no_boss());
+        }
         let mut wanted: Vec<u64> = vec![];
         for id in ids {
             if !self.is_inside(*id) && !wanted.contains(id) {
                 wanted.push(*id);
             }
         }
-        if wanted.is_empty() || self.boss.is_none() {
+        if wanted.is_empty() {
             return;
         }
         self.learn_names(wanted.iter().copied());
@@ -1144,8 +1150,8 @@ impl Desk {
                 self.esi("POST", &path, &token, Some(body))
             };
             let mut result = ask(to);
-            if result.as_ref().is_err_and(|e| !e.stops()) && to.role != Role::Member {
-                // somebody else has this seat: invite as a plain member
+            if result.as_ref().is_err_and(|e| !e.stops() && !matches!(e.status, 500..=504)) && to.role != Role::Member {
+                // somebody else has this seat, not a fault of the server: invite as a plain member
                 result = ask(if to.squad < 0 { PLAIN } else { Spot { role: Role::Member, ..to } });
             }
             match result {
@@ -1161,7 +1167,7 @@ impl Desk {
                 }
             }
         }
-        if !sent.is_empty() {
+        if !sent.is_empty() || all > 1 {
             self.done("Invited", &sent, ", waiting for Accept", all - sent.len());
         }
         if let Some(p) = problem {
@@ -1178,6 +1184,9 @@ impl Desk {
     }
     /// Never kicks the boss.
     pub fn kick(&mut self, ids: &[u64]) {
+        if self.boss.is_none() {
+            return self.fail(self.no_boss());
+        }
         // the rest of a group, after some could not be kicked the first time: all of them come back together
         let mut out: Vec<u64> = self.last_kicked.iter().copied().filter(|id| ids.contains(id) && !self.is_inside(*id)).collect();
         let ids: BTreeSet<u64> = ids.iter().copied().filter(|id| Some(*id) != self.boss && self.is_inside(*id)).collect();
@@ -1214,6 +1223,8 @@ impl Desk {
             self.done("Kicked", &gone, "", all - gone.len());
             out.append(&mut gone);
             self.last_kicked = out;
+        } else if all > 1 {
+            self.done("Kicked", &[], "", all);
         }
         self.last_kicked.retain(|id| !unsure.contains(id));
         self.last_kicked.append(&mut unsure);
@@ -1299,8 +1310,8 @@ impl Desk {
         self.save();
     }
     pub fn save_layout(&mut self, name: &str) {
-        if self.now() - self.loaded > 5 && self.now() >= self.quiet {
-            self.fetch();
+        if self.now() >= self.quiet {
+            self.fetch(); // somebody can have been moved in the game just now
         }
         let Some(token) = self.act() else { return };
         let wings = match self.wings(&token) {
@@ -2041,8 +2052,9 @@ mod tests {
         t.game().broken = Some(("/members", 429));
         t.d.command(Command::KickGroup);
         t.d.invite(&[1012, 1013, 1014]);
-        // one try each: a kick, the seat of the boss and an invite
-        assert_eq!((calls(&t, "DELETE"), calls(&t, "PUT"), calls(&t, "POST https://esi.evetech.net/fleets"), t.fails()), (1, 1, 1, 3));
+        // one try each: a kick, the seat of the boss and an invite; the kick and the invite also tell for how many
+        assert_eq!((calls(&t, "DELETE"), calls(&t, "PUT"), calls(&t, "POST https://esi.evetech.net/fleets"), t.fails()), (1, 1, 1, 5));
+        assert_eq!((t.d.log[0].text.as_str(), t.d.log[3].text.as_str()), ("Not invited: 3", "Not kicked: 8"));
         // one refused pilot stops nobody else
         t.game().broken = Some(("/members/1004", 520));
         t.d.command(Command::KickGroup);
@@ -2052,8 +2064,12 @@ mod tests {
         t.later(60);
         t.d.command(Command::KickGroup);
         assert_eq!((t.d.loaded, t.inside()), (NEW + 60, (1000..1004).collect()));
-        t.d.invite_name("Pilot 13x");
-        assert!(t.d.log[0].text.contains("do not answer"));
+        // also a name that was unknown some time ago
+        for _ in 0..2 {
+            t.d.invite_name("Pilot 13x");
+            assert!(t.d.log[0].text.contains("do not answer"));
+            t.d.data.ids.insert("Pilot 13x".into(), 0);
+        }
     }
     #[test]
     fn says_why_nothing_happens() {
@@ -2068,7 +2084,8 @@ mod tests {
         t.game().broken = Some(("/members/", 420));
         for _ in 0..2 {
             t.d.command(Command::KickGroup);
-            assert!(t.d.log[0].text.starts_with("Pilot 4 could not be kicked"), "{}", t.d.log[0].text);
+            assert!(t.d.log[1].text.starts_with("Pilot 4 could not be kicked"), "{}", t.d.log[1].text);
+            assert_eq!((t.d.log[0].text.as_str(), t.d.log[0].bad), ("Not kicked: 8", true));
         }
         // the fleet has ended since the last look
         t.game().rows.clear();

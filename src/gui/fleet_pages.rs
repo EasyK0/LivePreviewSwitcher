@@ -560,7 +560,7 @@ impl Page_<'_> {
                 p.y += d(ROW);
             }
             if s.outside.is_empty() {
-                p.nothing("Every running client is in the fleet.");
+                p.nothing(if ok { "Every running client is in the fleet." } else { "Running clients that are not in the fleet are listed here." });
             }
             p.y += d(6);
             let (mut right, y) = (p.x + p.w, p.y);
@@ -1041,7 +1041,7 @@ pub fn run_fleet(act: Do, r: Box4) {
         Do::MarkAll => _ = ui(|u| u.fleet.marked.extend(state.members.iter().map(|m| m.id))),
         Do::Unmark => _ = ui(|u| u.fleet.marked.clear()),
         Do::Kick(id) => fleet::run(true, move |d| d.kick(&[id])),
-        Do::Invite(id) => fleet::run(true, move |d| d.invite(&[id])),
+        Do::Invite(id) => fleet::run(true, move |d| d.invite_group(&[id])),
         Do::KickMarked | Do::InviteMarked => {
             let kick = act == Do::KickMarked;
             let ids = ui(|u| {
