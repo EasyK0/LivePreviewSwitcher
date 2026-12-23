@@ -69,6 +69,9 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: usize, l: isize) -> isiz
             _ => {}
         },
         WM_ENDSESSION if w != 0 => _ = app::with(|a| a.save_now()),
+        // the settings window of New can have changes that are not applied yet
+        #[cfg(feature = "new")]
+        WM_CLOSE if !gui::close() => {}
         WM_CLOSE => _ = unsafe { DestroyWindow(h) },
         WM_DESTROY => {
             app::with(|a| a.save_now());
@@ -180,7 +183,7 @@ fn import_settings(dir: &std::path::Path) {
         Then choose the file EVE-X-Preview.json in the folder of the old program. It is copied, the old file stays as it is.\n\n\
         No = start with default settings.";
     while !to.exists() && win::message(null_mut(), text, MB_YESNO | MB_ICONQUESTION) == IDYES {
-        let Some(from) = win::pick_file(null_mut(), "EVE-X-Preview settings (*.json)\0*.json\0", "Choose EVE-X-Preview.json from the folder of the old version") else { continue };
+        let Some(from) = win::pick_file(null_mut(), "EVE-X-Preview settings (*.json)\0*.json;*.json.original\0", "Choose EVE-X-Preview.json from the folder of the old version") else { continue };
         let error = match std::fs::read(from) {
             Ok(b) if settings::parse(&b).is_none() => "This is not an EVE-X-Preview settings file, or it is damaged.".into(),
             Ok(b) => match std::fs::write(&to, b) {

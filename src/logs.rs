@@ -108,7 +108,7 @@ impl<T: Default> Folder<T> {
     }
 }
 
-/// `[ 2026.10.10 12:00:00 ] EVE System > Channel changed to Local : Otela`, any client language.
+/// `[ 2026.10.10 12:00:00 ] EVE System > Channel changed to Local : Otela`, also with the word for Local in some other languages.
 /// Only the game's own line counts: a pilot typing the same text gets "Name > " first.
 fn system_in(line: &str) -> Option<&str> {
     let (_, rest) = line.split_once('[')?;

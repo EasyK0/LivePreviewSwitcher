@@ -47,6 +47,15 @@ pub fn stored_color(v: &Value) -> Option<u32> {
     let number = || v.as_u64().filter(|n| *n <= 0xFF_FFFF).and_then(|n| parse_color(&format!("{n:06x}")));
     parse_color(&text(v)).or_else(number)
 }
+/// Text of a color, also when it is stored as a plain number.
+#[cfg(feature = "new")]
+pub fn color_text(v: &Value) -> String {
+    let t = text(v);
+    match v.as_u64() {
+        Some(n) if parse_color(&t).is_none() => format!("{n:06x}"),
+        _ => t,
+    }
+}
 pub fn int(v: &Value) -> Option<i32> {
     let n: f64 = text(v).trim().parse().ok()?;
     n.is_finite().then(|| n.round().clamp(-100_000.0, 100_000.0) as i32)
@@ -899,7 +908,7 @@ mod tests {
             assert!(c.warnings.is_empty(), "{:?}", c.warnings);
             let x = c.extra;
             assert_eq!((x.direction, x.gestures.get(&7), x.alert_time, x.master_volume), (7, Some(&crate::extra::Gesture::Hide), 3000, 150));
-            assert!(x.dont_close.contains("Bob") && x.logs.on[5] && !x.logs.on[0] && x.logs.games);
+            assert!(x.dont_close.contains("bob") && x.logs.on[5] && !x.logs.on[0] && x.logs.games);
             assert_eq!(x.programs, [(("notes.exe".to_string(), String::new()), "F7".to_string())]);
         }
     }

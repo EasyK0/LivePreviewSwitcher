@@ -91,7 +91,7 @@ pub struct Extra {
     pub keep_active: bool,
     pub keep_excluded_open: bool,
     pub keep_quick_open: bool,
-    pub dont_close: HashSet<String>,
+    pub dont_close: HashSet<String>, // lowercase
     // other programs
     pub programs: Vec<(Program, String)>,
     pub program_groups: Vec<ProgramGroup>,
@@ -182,7 +182,7 @@ impl Extra {
             let programs = exes.iter().enumerate().map(|(i, e)| (e.trim().to_string(), titles.get(i).map_or(String::new(), |t| t.trim().to_string())));
             ProgramGroup { programs: programs.filter(|p| !p.0.is_empty()).collect(), next: key("fkey"), previous: key("bkey"), name }
         });
-        let names = |path: &[&str]| s.list(path).iter().map(|n| clean_title(n.trim()).to_string()).collect::<HashSet<_>>();
+        let names = |path: &[&str]| s.list(path).iter().map(|n| clean_title(n.trim()).to_lowercase()).collect::<HashSet<_>>();
         Extra {
             fit_text: flag("Thumbnail Settings", "FitText"),
             anonymous: flag(LOOK, "AnonymizeThumbnails"),

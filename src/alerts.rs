@@ -42,7 +42,7 @@ pub struct LogCfg {
     pub game_dir: String,
     pub interval: u64,
     /// Only these characters, when set.
-    pub only: Option<HashSet<String>>,
+    pub only: Option<HashSet<String>>, // lowercase
     pub on: [bool; 18],
     /// Neutralizers and misses count as an attack: by a player, by an NPC.
     pub neuts: [bool; 2],
@@ -222,6 +222,8 @@ struct Meter {
     clock: Option<(i64, Instant)>,
     /// Last own shot.
     shot: Option<Instant>,
+    /// When the character was last looked at.
+    asked: Option<Instant>,
 }
 impl Meter {
     fn now(&self) -> i64 {
@@ -285,11 +287,16 @@ impl Watch {
     /// DPS, damage types and the alerts since the last call.
     pub fn get(&mut self, name: &str, cfg: &LogCfg) -> (String, String, Vec<usize>) {
         let mut events = vec![];
+        let now = Instant::now();
         let Some((tail, m)) = self.0.chars.get_mut(name) else { return Default::default() };
-        if cfg.only.as_ref().is_some_and(|o| !o.contains(name)) {
+        if cfg.only.as_ref().is_some_and(|o| !o.contains(&name.to_lowercase())) {
             // forget the old lines, or they would all count when the character is chosen again
             let _ = tail.read_new(true, 1);
             return Default::default();
+        }
+        // logged out in between: the last shot has nothing to do with now
+        if m.asked.replace(now).is_some_and(|t| now - t > Duration::from_millis(cfg.interval + 3000)) {
+            m.shot = None;
         }
         match tail.read_new(true, 1) {
             Ok(new) => {

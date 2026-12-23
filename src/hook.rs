@@ -29,11 +29,11 @@ fn mods() -> u8 {
 /// True = the event must not reach other programs.
 fn handle(e: Event) -> bool {
     let list = Arc::clone(&lock(&HOTKEYS));
-    let out = ENGINE.with_borrow_mut(|en| en.on_event(&list, e, mods(), live));
+    let (out, held) = ENGINE.with_borrow_mut(|en| (en.on_event(&list, e, mods(), live), en.held));
     if let Some(i) = out.fire
         && !list[i].pending.swap(true, Relaxed)
     {
-        post(APP_HOTKEY, i, Arc::as_ptr(&list) as isize);
+        post(APP_HOTKEY, i | (held as usize) << 16, Arc::as_ptr(&list) as isize);
     }
     out.swallow
 }

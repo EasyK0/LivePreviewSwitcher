@@ -78,6 +78,7 @@ class World:
         for d in ('Chatlogs', 'Gamelogs'): os.makedirs(os.path.join(self.logs, d))
         self.json = os.path.join(self.dir, 'EVE-X-Preview.json')
         self.clients, self.app, self.procs = {}, None, []
+        self.new = f'{os.sep}new{os.sep}' in os.path.abspath(exe) or exe.endswith('-New.exe') # another settings window and more settings
     def client(self, title, exe=None):
         log = os.path.join(self.dir, f'keys-{len(self.procs)}.txt')
         p = subprocess.Popen([exe or self.fake, title, str(len(self.procs) % 12), log]); self.procs.append(p)
@@ -298,10 +299,10 @@ def t_late_login_hotkey(w):
 
 def drag(w, frm, to, ctrl=False, both=False):
     move(*frm)
-    if ctrl and not both: key('lctrl', True)
+    if ctrl and (w.new or not both): key('lctrl', True)
     mouse(8)
     if both: mouse(2)
-    if ctrl and both: key('lctrl', True)
+    if ctrl and both and not w.new: key('lctrl', True)
     for i in range(1, 6): move(frm[0] + (to[0]-frm[0])*i/5, frm[1] + (to[1]-frm[1])*i/5)
     if both: mouse(4)
     mouse(0x10)
@@ -386,8 +387,12 @@ def t_close_all(w):
     w.start(base()); w.menu('Close all EVE Clients'); until(lambda: not any(u.IsWindow(h) for h in w.clients.values()), 'clients closed'); w.clients = {}; until(lambda: not w.thumbs(), 'no thumbnails')
     assert w.app.poll() is None
 
+def has(now, old, more):
+    """The same settings; `more` = there can be additional ones."""
+    return all(k in now and has(now[k], v, more) for k, v in old.items()) and (more or len(now) == len(old)) if isinstance(old, dict) and isinstance(now, dict) else now == old
+
 def t_first_start(w):
-    w.start(None); assert w.saved() == json.load(open(os.path.join(ROOT, 'src', 'default.json'), encoding='utf-8'));
+    w.start(None); assert has(w.saved(), json.load(open(os.path.join(ROOT, 'src', 'default.json'), encoding='utf-8')), w.new);
 
 def t_import_old_settings(w):
     old = os.path.join(w.dir, 'old version'); os.makedirs(old); f = os.path.join(old, 'EVE-X-Preview.json'); s = base(); s['global_Settings']['Unknown setting'] = 'kept'
@@ -397,7 +402,7 @@ def t_import_old_settings(w):
         d = until(lambda: next((h for h in wins('#32770', w.app.pid) if visible(h) and u.GetDlgItem(h, 0x47C)), None), 'file dialog', 8); time.sleep(0.5)
         b = C.create_unicode_buffer(f); u.SendMessageW(u.GetDlgItem(d, 0x47C), 0xC, 0, C.addressof(b)); time.sleep(0.2); u.PostMessageW(u.GetDlgItem(d, 1), 0xF5, 0, 0); until(lambda: not u.IsWindow(d), 'dialog closed')
     wrong = os.path.join(old, 'other.json'); open(wrong, 'w').write('{"a": 1}'); pick(wrong); assert 'not an EVE-X-Preview settings file' in w.answer(2); assert not os.path.exists(w.json); w.answer(6); pick(f)
-    until(lambda: w.main() and len(w.thumbs()) == 4, 'started', 5); assert w.saved() == s and open(f, 'rb').read() == before; w.focus(w.clients[NAMES[0]]); w.tap('f14'); w.active(NAMES[1])
+    until(lambda: w.main() and len(w.thumbs()) == 4, 'started', 5); assert has(w.saved(), s, w.new) and open(f, 'rb').read() == before; w.focus(w.clients[NAMES[0]]); w.tap('f14'); w.active(NAMES[1])
 
 def t_broken_file(w):
     open(w.json, 'w').write('{"_Profiles": {'); w.start(keep=True, wait=False); w.answer(2); assert w.app.wait(2) == 0 and open(w.json).read() == '{"_Profiles": {', 'Cancel must keep the file'
@@ -408,7 +413,7 @@ def t_reload_reads_the_file(w):
     w.start(None); s = base()
     with open(w.json, 'w', encoding='utf-8') as f: json.dump(s, f)
     w.menu('Reload'); until(lambda: NAMES[1] in w.thumbs() and rect(w.thumbs()[NAMES[1]])[:2] == (320, 20), 'new positions'); w.focus(w.clients[NAMES[0]]); w.tap('f14'); w.active(NAMES[1])
-    w.menu('Save Thumbnail Positions'); time.sleep(0.4); assert w.saved() == s
+    w.menu('Save Thumbnail Positions'); time.sleep(0.4); assert has(w.saved(), s, w.new)
 
 def t_file_in_use(w):
     """Another program has the settings file open for a moment."""
@@ -494,7 +499,7 @@ def t_garbage_settings(w):
     for k in t: t[k] = {'a': 1} if k.startswith('Show') else 'garbage'
     s['global_Settings'].update(ThumbnailMinimumSize=5, ThumbnailStartLocation=[], ThumbnailSnap_Distance=99999999999, Minimize_Delay='x', ThumbnailBackgroundColor=None)
     s['_Profiles']['T'].update({'Hotkeys': {NAMES[0]: 'F13'}, 'Hotkey Groups': [1], 'Custom Colors': 'x', 'Thumbnail Positions': {NAMES[0]: {'x': 'a'}}, 'Client Possitions': 3, 'Thumbnail Visibility': []})
-    w.start(s); w.answer(2) if not u.GetDlgItem(next(iter(wins('#32770', w.app.pid)), 0) or 0, 1) else w.answer(1); c = w.center(NAMES[1]); drag(w, c, (c[0] + 90, c[1] + 90)); g_ = w.settings(); w.push(g_, 4); assert w.app.poll() is None
+    w.start(s); w.answer(2) if not u.GetDlgItem(next(iter(wins('#32770', w.app.pid)), 0) or 0, 1) else w.answer(1); c = w.center(NAMES[1]); drag(w, c, (c[0] + 90, c[1] + 90)); g_ = w.settings(); w.new or w.push(g_, 4); assert w.app.poll() is None
 
 def white(w, name, part):
     """White text pixels in the lower, middle or upper third of a thumbnail."""
@@ -534,7 +539,7 @@ def t_random_actions(w):
         elif a == 'new' and len(w.clients) < 8: extra += 1; w.client(f'EVE - Extra {extra}')
         elif a == 'close' and n not in NAMES: u.PostMessageW(h, 0x10, 0, 0); del w.clients[n]
         elif a == 'other': w.focus(o); time.sleep(r.random())
-        elif a == 'settings': g_ = w.settings(); w.push(g_, 4); w.choose(g_, 204, r.choice(['Hotkeys', 'Thumbnail Settings', 'Custom Colors'])); u.PostMessageW(g_, 0x10, 0, 0); until(lambda: not u.IsWindow(g_), 'closed')
+        elif a == 'settings': g_ = w.settings(); w.new or (w.push(g_, 4), w.choose(g_, 204, r.choice(['Hotkeys', 'Thumbnail Settings', 'Custom Colors']))); u.PostMessageW(g_, 0x10, 0, 0); until(lambda: not u.IsWindow(g_), 'closed')
         elif a == 'profile': w.menu('Profiles', r.choice(['T', 'Two']))
         elif a == 'reload': w.menu('Reload')
         elif a == 'save': w.menu(r.choice(['Save Thumbnail Positions', 'Save Client Positions']))

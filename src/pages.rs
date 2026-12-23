@@ -1,9 +1,10 @@
 //! What the settings window of the variant New shows: pages with their settings, and how a text in the window
 //! belongs to the settings file.
 use crate::extra::{GESTURES, gesture_bits, program_rows};
-use crate::hotkeys::{Action, Hotkey, Scope};
-use crate::settings::{Settings, clean_title, convert_to_hex, text};
+use crate::hotkeys::{Action, Hotkey, OTHER_LAYOUTS, Scope};
+use crate::settings::{Settings, clean_title, color_text, convert_to_hex, on, text};
 use serde_json::{Map, Value, json};
+use std::sync::atomic::Ordering::Relaxed;
 
 type Choices = &'static [(&'static str, &'static str)]; // shown text, value
 
@@ -132,7 +133,7 @@ pub static PAGES: &[Page] = &[
             fx("p/Thumbnail Settings/ClientHighligtColor", "Active border color", Color, "", "p/Thumbnail Settings/ShowClientHighlightBorder"),
             f("p/Thumbnail Settings/ClientHighligtBorderthickness", "Border width", Int(1, 100, "px"), "For the active client, alerts, the Quick Group and excluded characters."),
             fx("p/Thumbnails Visuals/UnfocusedBorderClearDelay", "Remove the active border after leaving EVE", Int(0, 60_000, "ms"), "How long it stays when another program becomes active.", "p/Thumbnail Settings/ShowClientHighlightBorder"),
-            f("p/Thumbnails Visuals/EventActiveBorderMode", "Alert and active border together", Choice(LAYOUTS), "The test thumbnail shows the result."),
+            f("p/Thumbnails Visuals/EventActiveBorderMode", "Alert and active border together", Choice(LAYOUTS), "The test thumbnail shows the result when at least one alert is on."),
             f("p/Thumbnail Settings/ShowAllColoredBorders", "Border around inactive clients", Switch, ""),
             fx("p/Thumbnail Settings/InactiveClientBorderColor", "Inactive border color", Color, "", "p/Thumbnail Settings/ShowAllColoredBorders"),
             fx("p/Thumbnail Settings/InactiveClientBorderthickness", "Inactive border width", Int(1, 100, "px"), "", "p/Thumbnail Settings/ShowAllColoredBorders"),
@@ -147,7 +148,7 @@ pub static PAGES: &[Page] = &[
         words: "alias anonymous random own names custom",
         fields: &[
             f("p/Thumbnails Visuals/AnonymizeThumbnails", "Hide the character names", Switch, "Every character gets a random name from the list below."),
-            fx("p/Thumbnails Visuals/AnonymousNames", "Random names", Lines, "One per line. When the list is used up: Pilot 1, Pilot 2 ...", "p/Thumbnails Visuals/AnonymizeThumbnails"),
+            fx("p/Thumbnails Visuals/AnonymousNames", "Random names", Lines, "One per line. When the list is used up: Pilot and a number.", "p/Thumbnails Visuals/AnonymizeThumbnails"),
         ],
         more: More::Rows(|| Table::Labels, "Own names"),
         parts: &["Thumbnails Visuals"],
@@ -155,7 +156,7 @@ pub static PAGES: &[Page] = &[
     Page {
         group: "Thumbnails",
         name: "Character colors",
-        help: "",
+        help: "The text color counts only when Fit the text to the thumbnail is off (page Appearance). An empty field stands for the normal color.",
         words: "custom border text per character colours",
         fields: &[f("p/Custom Colors/cColorActive", "Use own colors for characters", Switch, "Characters that are not in the list keep the normal colors.")],
         more: More::Rows(|| Table::Colors, "Characters"),
@@ -291,7 +292,7 @@ pub static PAGES: &[Page] = &[
         words: "hold delay logout",
         fields: &[
             f("p/Hotkeys Settings/KeepGroupsPositions", "Remember the place in each group", Switch, "Off = a group goes on from the active character."),
-            f("p/Hotkeys Settings/GroupsHoldDelay", "Shortest time between two switches", Int(30, 10_000, "ms"), "While a group shortcut is held."),
+            f("p/Hotkeys Settings/GroupsHoldDelay", "Shortest time between two switches", Int(30, 10_000, "ms"), "While a group shortcut is held. Single presses always count."),
             f("p/Hotkeys Settings/PreserveHotkeysOnLogout", "Shortcuts still find a client after logout", Switch, "The shortcut of the last character goes to its login screen."),
         ],
         more: More::Nothing,
@@ -304,7 +305,7 @@ pub static PAGES: &[Page] = &[
         words: "minimize maximize restore position size never",
         fields: &[
             f("p/Client Settings/MinimizeInactiveClients", "Minimize the other clients after switching", Switch, ""),
-            fx("g/Minimize_Delay", "Minimize after", Int(0, 60_000, "ms"), "", "p/Client Settings/MinimizeInactiveClients"),
+            fx("g/Minimize_Delay", "Minimize after", Int(50, 60_000, "ms"), "", "p/Client Settings/MinimizeInactiveClients"),
             f("p/Client Settings/AlwaysMaximize", "Maximize a client when it becomes active", Switch, ""),
             f("p/Client Settings/TrackClientPossitions", "Restore saved client positions", Switch, "When a character logs in."),
         ],
@@ -318,7 +319,7 @@ pub static PAGES: &[Page] = &[
         words: "never close exceptions",
         fields: &[
             f("p/Client Settings/DontCloseOnLoginScreen", "Clients on the login screen", Switch, ""),
-            f("p/Client Settings/dontCloseActiveClient", "The active client", Switch, ""),
+            f("p/Client Settings/dontCloseActiveClient", "The active client", Switch, "Also when another program is active: the client you used last."),
             f("p/Hotkeys Settings/DontCloseDisabledClients", "Characters excluded from groups", Switch, ""),
             f("p/Hotkeys Settings/DontCloseQuickGroupClients", "Members of the Quick Group", Switch, ""),
         ],
@@ -532,8 +533,8 @@ impl Table {
         match self {
             Table::Keys => s.hotkeys().into_iter().map(|(n, k)| vec![clean_title(&n).to_string(), k]).collect(),
             Table::Colors => {
-                let part = |k| s.list(&["p", "Custom Colors", "cColors", k]);
-                let lists = [part("CharNames"), part("Bordercolor"), part("IABordercolor"), part("TextColor")];
+                let part = |k| s.get(&["p", "Custom Colors", "cColors", k]).as_array().map(|a| a.iter().map(color_text).collect()).unwrap_or_default();
+                let lists: [Vec<String>; 4] = [part("CharNames"), part("Bordercolor"), part("IABordercolor"), part("TextColor")];
                 let n = lists.iter().map(Vec::len).max().unwrap_or(0);
                 let mut rows: Vec<Vec<String>> = (0..n).map(|i| lists.iter().map(|l| l.get(i).cloned().unwrap_or_default()).collect()).collect();
                 rows.iter_mut().for_each(|r| r[0] = clean_title(r[0].trim()).to_string());
@@ -606,16 +607,17 @@ impl Table {
         }
     }
     /// Adds a row at the end and returns its place. A row that exists already is returned instead.
-    pub fn add(&self, s: &mut Settings, first: &str) -> usize {
+    pub fn add(&self, s: &mut Settings, first: &str, title: &str) -> usize {
         let mut rows = self.rows(s);
         let mut row = vec![String::new(); self.columns().len()];
         row[0] = first.to_string();
         match self {
             Table::Colors => {
-                let color = |k: &str| convert_to_hex(&text(s.get(&["p", "Thumbnail Settings", k])));
+                let color = |k: &str| convert_to_hex(&color_text(s.get(&["p", "Thumbnail Settings", k])));
                 row = vec![first.to_string(), color("ClientHighligtColor"), color("InactiveClientBorderColor"), color("ThumbnailTextColor")];
             }
             Table::Library => row[1] = "100".into(),
+            Table::Programs | Table::AppGroup(_) => row[1] = title.into(),
             _ => {}
         }
         if let Some(i) = rows.iter().position(|r| self.same(r, &row)) {
@@ -651,7 +653,11 @@ impl Slot {
     }
     pub fn read(&self, s: &Settings) -> String {
         match self {
-            Slot::Path(p) => text(s.get(&p.iter().map(String::as_str).collect::<Vec<_>>())),
+            Slot::Path(p) => {
+                let v = s.get(&p.iter().map(String::as_str).collect::<Vec<_>>());
+                let color = || p.last().is_some_and(|k| k == "color") || PAGES.iter().flat_map(|p| p.fields).any(|f| f.kind == Color && f.path == p.join("/"));
+                if v.is_number() && color() { color_text(v) } else { text(v) }
+            }
             Slot::Cell(t, row, col) => t.rows(s).get(*row).map_or(String::new(), |r| r[*col].clone()),
             Slot::Gesture(action) => gesture_bits(s, action).to_string(),
             Slot::Share(new, part) => (s.list(&Self::shared(*new)).iter().any(|p| p == part) as i32).to_string(),
@@ -725,6 +731,8 @@ impl Slot {
                 Ok(n) if (0.0..=1e12).contains(&n) => Ok(n.to_string()),
                 _ => Err(format!("\"{v}\" is not a number from 0 on.")),
             },
+            // the normal color
+            Color if v.is_empty() && matches!(self, Slot::Cell(..)) => Ok(String::new()),
             Color => {
                 let c = convert_to_hex(v);
                 if crate::settings::parse_color(&c).is_none() {
@@ -732,7 +740,7 @@ impl Slot {
                 }
                 Ok(c.to_uppercase())
             }
-            Key if !v.is_empty() => Hotkey::parse(v, Scope::Always, Action::Suspend).map(|_| v.to_string()).map_err(|e| format!("\"{v}\" is not a shortcut: {e}.")),
+            Key if !v.is_empty() => parse(s, v).map(|_| v.to_string()).map_err(|e| format!("\"{v}\" is not a shortcut: {e}.")),
             Font if v.is_empty() => Err("The font needs a name.".into()),
             Exe if !v.is_empty() && (!v.to_lowercase().ends_with(".exe") || v.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])) => Err(format!("\"{v}\" is not a program name like notepad.exe (without a folder).")),
             Title if v.is_empty() => Err("The name cannot be empty.".into()),
@@ -759,6 +767,13 @@ impl Slot {
             _ => Ok(v.to_string()),
         }
     }
+}
+/// Reads a shortcut the way these settings want it.
+fn parse(s: &Settings, key: &str) -> Result<Hotkey, String> {
+    let now = OTHER_LAYOUTS.swap(on(s.get(&["p", "Other", "SwitchLangOnErr"])), Relaxed);
+    let h = Hotkey::parse(key, Scope::Always, Action::Suspend);
+    OTHER_LAYOUTS.store(now, Relaxed);
+    h
 }
 /// Every table of the current profile.
 pub fn tables(s: &Settings) -> Vec<Table> {
@@ -792,7 +807,7 @@ pub fn shortcuts(s: &Settings) -> Vec<(Slot, String, Hotkey)> {
     let mut list: Vec<(Slot, String, String)> = list.into_iter().map(|(slot, name)| (slot.read(s), slot, name)).map(|(key, slot, name)| (slot, name, key)).collect();
     list.extend(s.profiles().iter().filter(|p| **p != s.profile()).map(|p| (Slot::path(&["g", "other profile", p]), format!("profile {p}"), s.profile_hotkey(p))));
     list.push((Slot::path(&PROFILE_KEY), "this profile".into(), s.profile_hotkey(&s.profile())));
-    list.into_iter().filter(|l| !l.2.trim().is_empty()).filter_map(|(slot, name, key)| Some((slot, name, Hotkey::parse(&key, Scope::Always, Action::Suspend).ok()?))).collect()
+    list.into_iter().filter(|l| !l.2.trim().is_empty()).filter_map(|(slot, name, key)| Some((slot, name, parse(s, &key).ok()?))).collect()
 }
 pub const PROFILE_KEY: [&str; 2] = ["p", "ActivationHotkey"];
 pub const GROUP_KEYS: [(&str, &str); 3] = [("ForwardsHotkey", "Next"), ("BackwardsHotkey", "Previous"), ("FirstCharHotkey", "First logged-in")];
@@ -873,8 +888,8 @@ mod tests {
         for t in tables(&s) {
             t.set_rows(&mut s, &[]);
             assert_eq!(t.rows(&s), Vec::<Vec<String>>::new());
-            assert_eq!((t.add(&mut s, "Ann"), t.add(&mut s, "Bob")), (0, 1), "{t:?}");
-            let blank = t.add(&mut s, "");
+            assert_eq!((t.add(&mut s, "Ann", ""), t.add(&mut s, "Bob", "")), (0, 1), "{t:?}");
+            let blank = t.add(&mut s, "", "");
             let mut rows = t.rows(&s);
             assert_eq!((rows.len(), rows[blank][0].as_str()), (3, ""), "{t:?}");
             let last = t.columns().len() - 1;
