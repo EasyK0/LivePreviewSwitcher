@@ -1,7 +1,7 @@
 //! The pages of the fleet and the designer for its layouts. Buttons here act at once, without "Apply".
 use super::*;
 use crate::fleet::{Command, Layout, MAX_PILOTS, MAX_SQUADS, MAX_WINGS, Member, Role, SHORTCUTS, Seat, State, Status, clean_name};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 /// Width of the pilot list next to the layout.
@@ -177,9 +177,16 @@ impl Design {
     }
     fn remove(&mut self, wing: usize, squad: Option<usize>) {
         if let Some(w) = self.wings.get_mut(wing) {
+            // the target stays the same squad
             match squad {
-                Some(s) if w.squads.len() > 1 && s < w.squads.len() => _ = w.squads.remove(s),
-                None if self.wings.len() > 1 => _ = self.wings.remove(wing),
+                Some(s) if w.squads.len() > 1 && s < w.squads.len() => {
+                    w.squads.remove(s);
+                    self.target.1 -= (self.target.0 == wing && self.target.1 > s) as usize;
+                }
+                None if self.wings.len() > 1 => {
+                    self.wings.remove(wing);
+                    self.target.0 -= (self.target.0 > wing) as usize;
+                }
                 _ => {}
             }
         }
@@ -232,7 +239,14 @@ fn sorted(s: &State, ids: impl IntoIterator<Item = u64>) -> Vec<(u64, String)> {
     list
 }
 fn width(text: &str, font: usize) -> i32 {
-    measure(text, fonts(font), 10_000).0
+    // long lists are measured again and again
+    thread_local!(static KNOWN: RefCell<HashMap<(usize, String), i32>> = RefCell::default());
+    KNOWN.with_borrow_mut(|known| {
+        if known.len() > 20_000 {
+            known.clear();
+        }
+        *known.entry((font, text.into())).or_insert_with(|| measure(text, fonts(font), 10_000).0)
+    })
 }
 fn initials(name: &str) -> String {
     name.split(' ').filter_map(|w| w.chars().next()).filter(|c| c.is_alphanumeric()).take(2).flat_map(char::to_uppercase).collect()
@@ -350,7 +364,10 @@ impl Page_<'_> {
         self.put((x, d(16), right - x, d(32)), Look::Muted(parts.join("  \u{B7}  ")), None, false);
         self.zone = zone;
 
-        let refresh = ("Refresh", 80, Act::Fleet(Do::Refresh), false);
+        let ended = s.expired.first().filter(|_| !matches!(s.status, Status::NoLogin | Status::Ok));
+        if let Some(id) = ended {
+            self.buttons(&format!("The login of {} has ended", s.name(*id)), "Log this character in again.", &[("Log in\u{2026}", 90, Act::Fleet(Do::Login), false)]);
+        }
         match s.status {
             Status::NoLogin => {
                 self.login_card();
@@ -365,9 +382,10 @@ impl Page_<'_> {
                 }
                 return;
             }
-            Status::NoFleet => self.buttons("None of your logged-in characters is in a fleet", "Form a fleet in the game, then press Refresh.", &[refresh]),
-            Status::NotBoss => self.buttons("Your logged-in character is in a fleet, but is not the boss", "Log in the boss on the page Characters and shortcuts, or become the boss in the game.", &[refresh]),
-            Status::Offline => self.buttons("The EVE servers do not answer", "Press Refresh in a moment.", &[refresh]),
+            Status::NoFleet if ended.is_some() => {}
+            Status::NoFleet => self.message("None of your logged-in characters is in a fleet", "Form a fleet in the game, then press Refresh."),
+            Status::NotBoss => self.message("Your logged-in character is in a fleet, but is not the boss", "Log in the boss on the page Characters and shortcuts, or become the boss in the game."),
+            Status::Offline => self.message("The EVE servers do not answer", "Press Refresh in a moment."),
             Status::Ok => {}
         }
         self.tiles(&s, ok);
@@ -385,6 +403,9 @@ impl Page_<'_> {
             self.outside(&s, ok);
             self.activity(&s);
         }
+    }
+    fn message(&mut self, label: &str, help: &str) {
+        self.card(label, help, "", 0, false);
     }
     fn login_card(&mut self) {
         let mut buttons = vec![("Log in\u{2026}", 90, Act::Fleet(Do::Login), false)];
@@ -869,7 +890,7 @@ pub fn typed(e: &Entry, text: &str) -> bool {
                         data.group.clone_from(&new);
                     }
                     for act in [&mut u.focus, &mut u.next].into_iter().flatten() {
-                        if let Act::Fleet(Do::KickGroup(g) | Do::InviteGroup(g) | Do::UseGroup(g) | Do::DeleteGroup(g)) = act
+                        if let Act::Fleet(Do::KickGroup(g) | Do::InviteGroup(g) | Do::UseGroup(g) | Do::DeleteGroup(g)) | Act::Edit(Slot::Fleet(Entry::GroupName(g)), _) = act
                             && g == old
                         {
                             g.clone_from(&new);
@@ -937,14 +958,15 @@ fn new_name(e: Entry, exists: impl Fn(&State, &str) -> bool) -> Option<String> {
 fn design(f: impl FnOnce(&mut Design)) {
     ui(|u| u.fleet.design.as_mut().map(f));
 }
-/// Puts the pilots of a folder who have no seat yet into a squad.
+/// Puts the pilots of a folder who have no seat yet into a squad. While searching: only the ones who are shown.
 fn add_folder(name: &str, to: Option<(usize, usize)>) {
     let note = ui(|u| {
-        let ids = u.fleet.state.data.folders.get(name)?.clone();
+        let (state, wanted) = (u.fleet.state.clone(), u.fleet.text(&Entry::Pilots).to_lowercase());
+        let ids = state.data.folders.get(name)?.iter().copied().filter(|id| state.name(*id).to_lowercase().contains(&wanted));
         let design = u.fleet.design.as_mut()?;
         let (w, s) = to.unwrap_or(design.target);
         let placed = design.placed();
-        let free = ids.into_iter().filter(|id| !placed.contains(id));
+        let free = ids.filter(|id| !placed.contains(id));
         let added = free.take_while(|id| design.put(*id, &Place::Members(w, s))).count();
         Some(format!("{name}: {} added.", count(added, "pilot")))
     });
@@ -1130,8 +1152,14 @@ fn save_design(state: &State) {
     if d.name != d.old && state.data.layouts.contains_key(&d.name) && !sure(&format!("{} exists already. Replace it?", d.name)) {
         return;
     }
-    ui(|u| u.fleet.design = None);
-    fleet::run(true, move |f| f.set_layout(&d.old, &d.name, d.layout()));
+    ui(|u| {
+        u.fleet.design = None;
+        // the thread of the fleet can be busy, so "Edit" must find it here already
+        let layouts = &mut Arc::make_mut(&mut u.fleet.state).data.layouts;
+        layouts.remove(&d.old);
+        layouts.insert(d.name.clone(), d.layout());
+    });
+    fleet::run(false, move |f| f.set_layout(&d.old, &d.name, d.layout()));
 }
 /// Logins, groups, layouts and the settings of PochvenFleetMaker.
 fn take_over() {
@@ -1181,6 +1209,10 @@ mod tests {
         d.remove(1, None);
         assert_eq!((d.wings.len(), d.target, d.placed()), (1, (0, 0), BTreeSet::from([3, 4, 5])));
         d.target = (0, 1);
+        d.wings.insert(0, Wing::new(1));
+        d.target.0 = 1;
+        d.remove(0, None); // one before the target
+        assert_eq!(d.target, (0, 1));
         d.remove(0, Some(1));
         d.remove(0, Some(0)); // the last one stays
         d.remove(0, None);

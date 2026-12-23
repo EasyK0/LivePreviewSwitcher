@@ -71,13 +71,17 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: usize, l: isize) -> isiz
             WM_LBUTTONDBLCLK => gui::open(),
             _ => {}
         },
-        WM_ENDSESSION if w != 0 => _ = app::with(|a| a.save_now()),
+        WM_ENDSESSION if w != 0 => {
+            app::with(|a| a.save_now());
+            fleet::finish();
+        }
         // the settings window can have changes that are not applied yet
         WM_CLOSE if !gui::close() => {}
         WM_CLOSE => _ = unsafe { DestroyWindow(h) },
         WM_DESTROY => {
             app::with(|a| a.save_now());
             tray::remove();
+            fleet::finish();
             unsafe { PostQuitMessage(0) };
         }
         _ if m == TASKBAR_CREATED.load(Relaxed) && m != 0 => tray::add(),
@@ -227,6 +231,8 @@ fn main() {
         hook::start();
         fleet::start(&dir);
         app::init(main, settings);
+        // after the settings, which have the application ID
+        fleet::run(true, |d| d.refresh());
         std::thread::spawn(read_logs);
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
         let mut msg = std::mem::zeroed();

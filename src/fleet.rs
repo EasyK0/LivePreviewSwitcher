@@ -106,6 +106,8 @@ pub struct Login {
     refresh: String,
 }
 type Lists = BTreeMap<String, Vec<u64>>;
+/// IDs of the wings, each with its squads.
+type Wings = Vec<(i64, Vec<i64>)>;
 /// What is saved. The same file format as the one of PochvenFleetMaker.
 #[derive(Clone, PartialEq, Default, Debug)]
 pub struct Data {
@@ -326,6 +328,10 @@ impl Fail {
     fn temporary(&self) -> bool {
         matches!(self.status, 0 | 420 | 429 | 500..)
     }
+    /// The next request would fail too.
+    fn stops(&self) -> bool {
+        matches!(self.status, 0 | 420 | 429)
+    }
 }
 type Answer<T> = Result<T, Fail>;
 type Send_ = Box<dyn FnMut(&str, &str, &str, &[u8]) -> Result<Reply, String> + Send>;
@@ -359,6 +365,12 @@ pub struct Desk {
     looked: i64,
     /// No reading before this time: ESI did not answer or wants fewer requests.
     quiet: i64,
+    /// The same for names.
+    names_quiet: i64,
+    /// Wings and squads with their time. ESI sends an old list for some seconds, without the ones just made.
+    wings: Option<(i64, Wings)>,
+    /// The file is there but could not be read, so it must not be replaced.
+    locked: bool,
     offline: bool,
 }
 
@@ -388,11 +400,31 @@ impl Desk {
             loaded: 0,
             looked: 0,
             quiet: 0,
+            names_quiet: 0,
+            wings: None,
+            locked: false,
             offline: false,
         };
-        if let Ok(bytes) = std::fs::read(&d.path) {
-            match serde_json::from_slice::<Value>(&bytes).ok().filter(Value::is_object) {
-                Some(v) => d.data = Data::read(&v),
+        let failed = |r: &std::io::Result<Vec<u8>>| r.as_ref().is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound);
+        let mut bytes = std::fs::read(&d.path);
+        for _ in 0..10 {
+            // often another program only has the file open for a moment
+            if failed(&bytes) {
+                std::thread::sleep(Duration::from_millis(50));
+                bytes = std::fs::read(&d.path);
+            }
+        }
+        d.locked = failed(&bytes);
+        if d.locked {
+            d.fail(format!("The fleet file {FILE} cannot be read. Nothing is saved in it until the next start."));
+        }
+        if let Ok(bytes) = bytes {
+            match serde_json::from_slice::<Value>(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).ok().filter(Value::is_object) {
+                Some(v) => {
+                    d.data = Data::read(&v);
+                    // names that were unknown: the character can be new
+                    d.data.ids.retain(|_, id| *id != 0);
+                }
                 None => {
                     let broken = d.path.with_extension(format!("json.{}.broken", (d.now)()));
                     _ = std::fs::rename(&d.path, &broken);
@@ -406,6 +438,9 @@ impl Desk {
         (self.now)()
     }
     fn save(&mut self) {
+        if self.locked {
+            return;
+        }
         if let Err(e) = replace_file(&self.path, self.data.write().to_string().as_bytes(), false) {
             self.fail(format!("The fleet file could not be saved: {e}"));
         }
@@ -438,6 +473,9 @@ impl Desk {
     // --- requests ---
 
     fn call(&mut self, method: &str, url: &str, token: &str, kind: &str, body: &[u8]) -> Answer<Value> {
+        if ENDING.load(Relaxed) {
+            return Err(Fail { status: 0, text: "the program ends".into() });
+        }
         let list = method == "GET" && url.ends_with("/members");
         let known = self.cache.as_ref().filter(|c| list && c.0 == url);
         let mut headers = String::from("X-Compatibility-Date: 2026-11-19\r\n");
@@ -470,7 +508,11 @@ impl Desk {
     }
     fn esi(&mut self, method: &str, path: &str, token: &str, body: Option<Value>) -> Answer<Value> {
         let body = body.map(|b| b.to_string()).unwrap_or_default();
-        self.call(method, &format!("{ESI}{path}"), &format!("Bearer {token}"), if body.is_empty() { "" } else { "application/json" }, body.as_bytes())
+        let r = self.call(method, &format!("{ESI}{path}"), &format!("Bearer {token}"), if body.is_empty() { "" } else { "application/json" }, body.as_bytes());
+        if r.as_ref().is_err_and(|e| e.status == 401) {
+            self.tokens.retain(|_, t| t.0 != token);
+        }
+        r
     }
     /// Public lists of ESI: names of IDs and IDs of names. Nothing is sent before a login.
     fn look_up(&mut self, path: &str, list: Value) -> Answer<Value> {
@@ -572,9 +614,9 @@ impl Desk {
     /// `fresh` asks again for names that were unknown before.
     fn resolve(&mut self, names: &[String], fresh: bool) -> Vec<u64> {
         let missing: BTreeSet<&String> = names.iter().filter(|n| self.data.ids.get(*n).is_none_or(|id| fresh && *id == 0)).collect();
-        if !missing.is_empty() && (fresh || self.now() >= self.quiet) {
+        if !missing.is_empty() && (fresh || self.now() >= self.names_quiet) {
             let Ok(found) = self.look_up("/universe/ids", json!(missing)) else {
-                self.quiet = self.quiet.max(self.now() + 15);
+                self.names_quiet = self.now() + 15;
                 return self.cached(names);
             };
             let found: Vec<(u64, &str)> = found["characters"].as_array().into_iter().flatten().filter_map(|c| Some((c["id"].as_u64()?, c["name"].as_str()?))).collect();
@@ -610,14 +652,26 @@ impl Desk {
         }
         let id = self.resolve(&[name.trim().to_string()], true).first().copied();
         if id.is_none() {
-            self.fail(format!("There is no character named {}", name.trim()));
+            let unknown = self.data.ids.contains_key(name.trim());
+            self.fail(if unknown { format!("There is no character named {}", name.trim()) } else { format!("{} could not be looked up: the EVE servers do not answer", name.trim()) });
         }
         id
     }
 
     // --- reading the fleet ---
 
+    /// Everybody in the fleet has been there until now.
+    fn seen(&mut self) {
+        if !self.members.is_empty() {
+            for m in &self.members {
+                self.data.history.entry(m.id).and_modify(|h| h.last = self.loaded);
+            }
+            self.save();
+        }
+    }
     fn no_fleet(&mut self) {
+        self.seen();
+        self.wings = None;
         self.boss = None;
         self.fleet = 0;
         self.members.clear();
@@ -652,19 +706,29 @@ impl Desk {
         ids.sort_by_key(|id| Some(*id) != self.boss);
         for id in ids {
             let read = match self.fleet_of(id) {
-                Ok(None) => continue,
-                Ok(Some((fleet, boss))) => {
-                    status = Status::NotBoss;
-                    if boss != id {
-                        continue;
+                Ok(found) if found.is_none_or(|f| f.1 != id) => {
+                    if found.is_some() {
+                        status = Status::NotBoss;
                     }
+                    if self.boss == Some(id) {
+                        self.no_fleet();
+                    }
+                    continue;
+                }
+                Ok(found) => {
+                    let fleet = found.unwrap_or_default().0;
                     self.read_members(id, fleet).map(|m| (fleet, m)) // only the boss may do this
                 }
                 Err(e) => Err(e),
             };
             match read {
                 Ok((fleet, members)) => return self.loaded(id, fleet, members),
-                Err(e) => offline |= e.temporary(),
+                Err(e) => {
+                    offline |= e.temporary();
+                    if e.status == 0 {
+                        break;
+                    }
+                }
             }
         }
         if !offline {
@@ -679,9 +743,16 @@ impl Desk {
         if self.data.logins.is_empty() {
             return;
         }
+        let now = self.now();
+        if self.loaded.max(self.looked) > now {
+            // the clock of the PC was wrong until now
+            (self.loaded, self.looked, self.next_poll, self.quiet, self.names_quiet) = (now, now, now, now, now);
+        }
         self.look_at_clients();
-        if self.boss.is_some() && self.now() >= self.next_poll {
+        if self.boss.is_some() && now >= self.next_poll {
             self.fetch();
+        } else if self.boss.is_none() && WATCHED.load(Relaxed) && now >= self.looked + 30 {
+            self.refresh();
         }
     }
     /// The window shows the fleet again.
@@ -726,6 +797,7 @@ impl Desk {
         (self.boss, self.fleet, self.members, self.status) = (Some(boss), fleet, members, Status::Ok);
         (self.offline, self.loaded) = (false, now);
         if new {
+            self.pending.clear(); // invites to another fleet
             self.say(format!("Fleet found, boss: {}", self.data.name(boss)));
         }
         for id in ids.difference(&before) {
@@ -741,6 +813,7 @@ impl Desk {
             }
         }
         for id in before.difference(&ids) {
+            self.data.history.entry(*id).and_modify(|h| h.last = now);
             self.say(format!("{} has left the fleet", self.data.name(*id)));
         }
         if ids != before {
@@ -757,9 +830,14 @@ impl Desk {
         self.token(boss).map_err(|e| self.fail(format!("That did not work: {}", e.text))).ok()
     }
     /// Wings with their squads, in order.
-    fn wings(&mut self, token: &str) -> Answer<Vec<(i64, Vec<i64>)>> {
+    fn wings(&mut self, token: &str) -> Answer<Wings> {
+        if let Some((time, wings)) = &self.wings
+            && self.now() - time < 6
+        {
+            return Ok(wings.clone());
+        }
         let v = self.esi("GET", &format!("/fleets/{}/wings", self.fleet), token, None)?;
-        let mut wings: Vec<(i64, Vec<i64>)> = v.as_array().into_iter().flatten().filter_map(|w| {
+        let mut wings: Wings = v.as_array().into_iter().flatten().filter_map(|w| {
             let mut squads: Vec<i64> = w["squads"].as_array().into_iter().flatten().filter_map(|s| s["id"].as_i64()).collect();
             squads.sort_unstable();
             Some((w["id"].as_i64()?, squads))
@@ -790,13 +868,10 @@ impl Desk {
         }
         Spot { role: Role::Member, wing: *wing, squad: *squad }
     }
-    /// The seats of a layout in this fleet. Makes the wings and squads that are missing.
-    fn positions(&mut self, name: &str, token: &str) -> Answer<BTreeMap<u64, Spot>> {
-        let Some(layout) = self.data.layouts.get(name).cloned() else { return Ok(BTreeMap::new()) };
-        let mut wings = self.wings(token)?;
+    fn make_wings(&mut self, squads: &[usize], wings: &mut Wings, token: &str) -> Answer<()> {
         let path = format!("/fleets/{}/wings", self.fleet);
         let new = |v: Value, key: &str| v[key].as_i64().ok_or(Fail { status: 0, text: "the answer cannot be read".into() });
-        for (i, squads) in layout.squads.iter().enumerate() {
+        for (i, squads) in squads.iter().enumerate() {
             if i >= wings.len() {
                 let v = self.esi("POST", &path, token, None)?;
                 wings.push((new(v, "wing_id")?, vec![]));
@@ -806,6 +881,18 @@ impl Desk {
                 wings[i].1.push(new(v, "squad_id")?);
             }
         }
+        Ok(())
+    }
+    /// The seats of a layout in this fleet. Makes the wings and squads that are missing.
+    fn positions(&mut self, name: &str, token: &str) -> Answer<BTreeMap<u64, Spot>> {
+        let Some(layout) = self.data.layouts.get(name).cloned() else { return Ok(BTreeMap::new()) };
+        let before = self.wings(token)?;
+        let mut wings = before.clone();
+        let made = self.make_wings(&layout.squads, &mut wings, token);
+        if wings != before {
+            self.wings = Some((self.now(), wings.clone()));
+        }
+        made?;
         // `Layout::new` keeps only seats in the wings and squads that exist now
         Ok(layout.pilots.iter().map(|p| {
             let (wing, squads) = &wings[p.wing];
@@ -832,6 +919,7 @@ impl Desk {
         moves.sort_by_key(|m| m.1.role != Role::Member);
         let mut moved = vec![];
         for (id, to) in &moves {
+            let Some(token) = self.act() else { break };
             let holder = self.members.iter().find(|m| to.role != Role::Member && m.id != *id && m.is_at(*to) && moves.iter().any(|o| o.0 == m.id)).map(|m| m.id);
             let mut result = Ok(());
             if let Some(holder) = holder {
@@ -843,7 +931,12 @@ impl Desk {
             }
             match result.and_then(|_| self.move_pilot(&token, *id, *to)) {
                 Ok(()) => moved.push(*id),
-                Err(e) => self.fail(format!("{} could not be moved: {}", self.data.name(*id), e.text)),
+                Err(e) => {
+                    self.fail(format!("{} could not be moved: {}", self.data.name(*id), e.text));
+                    if e.stops() {
+                        break;
+                    }
+                }
             }
         }
         if !moved.is_empty() {
@@ -879,6 +972,7 @@ impl Desk {
         let path = format!("/fleets/{}/members", self.fleet);
         let mut sent = vec![];
         for id in wanted {
+            let Some(token) = self.act() else { break };
             let to = positions.get(&id).copied().unwrap_or(others);
             let mut ask = |to: Spot| {
                 let mut body = to.json();
@@ -886,7 +980,7 @@ impl Desk {
                 self.esi("POST", &path, &token, Some(body))
             };
             let mut result = ask(to);
-            if result.is_err() && to.role != Role::Member {
+            if result.as_ref().is_err_and(|e| !e.stops()) && to.role != Role::Member {
                 // somebody else has this seat: invite as a plain member
                 result = ask(if to.squad < 0 { PLAIN } else { Spot { role: Role::Member, ..to } });
             }
@@ -895,7 +989,12 @@ impl Desk {
                     self.pending.insert(id, self.now());
                     sent.push(id);
                 }
-                Err(e) => self.fail(format!("{} could not be invited: {}", self.data.name(id), e.text)),
+                Err(e) => {
+                    self.fail(format!("{} could not be invited: {}", self.data.name(id), e.text));
+                    if e.stops() {
+                        break;
+                    }
+                }
             }
         }
         if !sent.is_empty() {
@@ -916,15 +1015,20 @@ impl Desk {
         if ids.is_empty() {
             return;
         }
-        let Some(token) = self.act() else { return };
         let mut gone = vec![];
         for id in ids {
+            let Some(token) = self.act() else { break };
             match self.esi("DELETE", &format!("/fleets/{}/members/{id}", self.fleet), &token, None) {
                 Ok(_) => {
                     gone.push(id);
                     self.kicked.insert(id, self.now());
                 }
-                Err(e) => self.fail(format!("{} could not be kicked: {}", self.data.name(id), e.text)),
+                Err(e) => {
+                    self.fail(format!("{} could not be kicked: {}", self.data.name(id), e.text));
+                    if e.stops() {
+                        break;
+                    }
+                }
             }
         }
         if !gone.is_empty() {
@@ -949,14 +1053,21 @@ impl Desk {
     pub fn command(&mut self, command: Command) {
         if self.boss.is_none() {
             self.refresh();
-            if self.boss.is_none() {
-                return self.fail("No fleet found. Form a fleet in the game first".into());
+        } else {
+            self.look_at_clients();
+            if self.now() - self.loaded > 5 && self.now() >= self.quiet {
+                self.fetch();
             }
         }
-        self.look_at_clients();
-        if self.now() - self.loaded > 5 && self.now() >= self.quiet {
-            self.fetch();
+        if self.boss.is_none() {
+            let ended = self.expired.first().map(|id| format!("The login of {} has ended. Log this character in again", self.data.name(*id)));
+            return self.fail(ended.unwrap_or_else(|| match self.status {
+                Status::NotBoss => "Your logged-in character is not the boss of its fleet".into(),
+                Status::Offline => "The EVE servers do not answer".into(),
+                _ => "No fleet found. Form a fleet in the game first".into(),
+            }));
         }
+        let before = self.log.first().cloned();
         match command {
             Command::KickGroup => {
                 let ids = self.hotkey_group().to_vec();
@@ -964,7 +1075,15 @@ impl Desk {
             }
             Command::InviteBack => self.invite(&self.back().into_iter().filter(|id| !self.pending.contains_key(id)).collect::<Vec<_>>()),
             Command::InviteAll => self.invite(&self.outside().into_iter().filter(|o| !o.1).map(|o| o.0).collect::<Vec<_>>()),
+            Command::Arrange if self.data.layout.is_empty() => self.fail("Choose the layout for the invites first, on the page Layouts".into()),
             Command::Arrange => self.arrange(&self.data.layout.clone()),
+        }
+        if self.log.first() == before.as_ref() {
+            self.say(match command {
+                Command::KickGroup => "There is nobody to kick",
+                Command::Arrange => "Everybody has the right seat",
+                _ => "There is nobody to invite",
+            }.into());
         }
     }
 
@@ -978,7 +1097,6 @@ impl Desk {
                 self.data.group.clear();
             }
         } else {
-            self.learn_names(ids.iter().copied());
             self.data.groups.insert(name.into(), ids);
         }
         self.save();
@@ -998,6 +1116,9 @@ impl Desk {
     }
     /// Saves an empty folder, renames one (`old`) or deletes it (`new` is empty).
     pub fn set_folder(&mut self, old: &str, new: &str) {
+        if !old.is_empty() && !self.data.folders.contains_key(old) {
+            return; // it has another name already
+        }
         let ids = self.data.folders.remove(old).unwrap_or_default();
         let shut = self.data.shut.remove(old);
         if !new.is_empty() {
@@ -1016,6 +1137,9 @@ impl Desk {
     }
     /// A pilot is in one folder at most; "" = in none.
     pub fn move_to_folder(&mut self, id: u64, to: &str) {
+        if !to.is_empty() && !self.data.folders.contains_key(to) {
+            return;
+        }
         for (name, ids) in &mut self.data.folders {
             if name != to {
                 ids.retain(|i| *i != id);
@@ -1041,7 +1165,6 @@ impl Desk {
     }
     /// Saves a layout. `old` = its name until now.
     pub fn set_layout(&mut self, old: &str, name: &str, layout: Layout) {
-        self.learn_names(layout.pilots.iter().map(|p| p.id));
         if !old.is_empty() && old != name {
             self.data.layouts.remove(old);
             if self.data.layout == old {
@@ -1109,7 +1232,7 @@ impl Desk {
         let s = match self.boss {
             _ if self.data.logins.is_empty() => 3600,
             Some(_) if watched => (self.next_poll - self.now()).clamp(1, 5),
-            Some(_) => self.next_poll - self.now(),
+            Some(_) => (self.next_poll - self.now()).min(60),
             None if watched => 5,
             None => 3600,
         };
@@ -1130,12 +1253,15 @@ impl Desk {
         }
         let (Some(state), Some(verifier)) = (net::random(24), net::random(48)) else { return };
         let challenge = net::for_url(&net::sha256(verifier.as_bytes()));
-        net::browse(&format!(
+        let opened = net::browse(&format!(
             "{SSO}/authorize?response_type=code&redirect_uri={}&client_id={}&scope={}&state={state}&code_challenge={challenge}&code_challenge_method=S256",
             net::quote(CALLBACK), net::quote(&self.client_id()), net::quote(SCOPES)
         ));
         l.waiting.push((state, verifier));
         l.until = Some(Instant::now() + Duration::from_secs(600));
+        if !opened {
+            self.fail("The browser could not be opened".into());
+        }
     }
 }
 /// '150/15m' = 150 requests in 15 minutes: seconds for each one.
@@ -1234,6 +1360,8 @@ static JOBS: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
 static STATE: LazyLock<Mutex<Arc<State>>> = LazyLock::new(Default::default);
 /// Jobs with requests that are not finished.
 static BUSY: AtomicUsize = AtomicUsize::new(0);
+/// The program is about to end: only save what is waiting.
+static ENDING: AtomicBool = AtomicBool::new(false);
 /// The window shows the fleet, so it has to be up to date.
 static WATCHED: AtomicBool = AtomicBool::new(false);
 
@@ -1245,18 +1373,24 @@ pub fn start(dir: &Path) {
     let clients = || lock(&CLIENTS).iter().map(|c| c.1.clone()).filter(|n| !n.is_empty()).collect();
     let mut desk = Desk::new(dir, Box::new(net::request), Box::new(clients), Box::new(crate::logs::now_utc));
     show(&desk);
-    std::thread::spawn(move || {
-        desk.refresh();
-        show(&desk);
-        loop {
-            match from.recv_timeout(desk.rest()) {
-                Ok(job) => job(&mut desk),
-                Err(mpsc::RecvTimeoutError::Timeout) => desk.poll(),
-                Err(_) => return,
-            }
-            show(&desk);
+    std::thread::spawn(move || loop {
+        match from.recv_timeout(desk.rest()) {
+            Ok(job) => job(&mut desk),
+            Err(mpsc::RecvTimeoutError::Timeout) => desk.poll(),
+            Err(_) => return,
         }
+        show(&desk);
     });
+}
+/// The program ends: waits a moment until everything is saved.
+pub fn finish() {
+    ENDING.store(true, Relaxed);
+    let (to, from) = mpsc::channel();
+    run(false, move |d| {
+        d.seen();
+        _ = to.send(());
+    });
+    _ = from.recv_timeout(Duration::from_millis(1500));
 }
 fn show(desk: &Desk) {
     let new = desk.state();
@@ -1685,6 +1819,109 @@ mod tests {
         t.d.forget_login(1000);
         t.d.invite(&[1012]);
         assert_eq!(t.d.status, Status::NoLogin);
+    }
+    #[test]
+    fn stops_when_the_servers_do_not_answer() {
+        let mut t = Test::new("stops");
+        let calls = |t: &Test, kind: &str| t.game().calls.iter().filter(|c| c.starts_with(kind)).count();
+        t.game().broken = Some(("/members", 429));
+        t.d.command(Command::KickGroup);
+        t.d.invite(&[1012, 1013, 1014]);
+        // one try each: a kick, the seat of the boss and an invite
+        assert_eq!((calls(&t, "DELETE"), calls(&t, "PUT"), calls(&t, "POST https://esi.evetech.net/fleets"), t.fails()), (1, 1, 1, 3));
+        // one refused pilot stops nobody else
+        t.game().broken = Some(("/members/1004", 520));
+        t.d.command(Command::KickGroup);
+        assert_eq!((calls(&t, "DELETE"), t.inside()), (9, (1000..1005).collect()));
+        // names have a pause of their own
+        t.game().broken = Some(("/universe", 0));
+        t.later(60);
+        t.d.command(Command::KickGroup);
+        assert_eq!((t.d.loaded, t.d.data.history[&1004].last), (NEW + 60, NEW));
+        t.d.invite_name("Pilot 13x");
+        assert!(t.d.log[0].text.contains("do not answer"));
+    }
+    #[test]
+    fn says_why_nothing_happens() {
+        let mut t = Test::new("why");
+        t.d.command(Command::Arrange);
+        assert!(t.d.log[0].text.starts_with("Choose the layout"));
+        t.d.data.group.clear();
+        t.d.command(Command::KickGroup);
+        assert_eq!(t.d.log[0].text, "There is nobody to kick");
+        // the fleet has ended since the last look
+        t.game().rows.clear();
+        t.game().broken = Some(("/members", 404));
+        t.later(60);
+        t.d.command(Command::InviteAll);
+        assert_eq!((t.d.log[0].text.as_str(), t.d.boss), ("No fleet found. Form a fleet in the game first", None));
+        t.game().broken = Some(("/token", 400));
+        t.d.tokens.clear();
+        t.d.command(Command::InviteAll);
+        assert!(t.d.log[0].text.starts_with("The login of Pilot 0 has ended"));
+    }
+    #[test]
+    fn new_wings_are_not_made_twice() {
+        let mut t = Test::new("wings");
+        t.d.set_layout("", "L", Layout::new(vec![1, 1], vec![member(1001, Role::Member, 1, 0)]));
+        t.d.arrange("L");
+        // ESI sends the list from before for some seconds
+        t.game().wings.truncate(1);
+        t.d.arrange("L");
+        t.d.save_layout("Now");
+        assert_eq!((t.game().wings.len(), &t.d.data.layouts["Now"].pilots[1]), (1, &member(1001, Role::Member, 1, 0)));
+        t.later(6);
+        t.d.arrange("L");
+        assert_eq!(t.game().wings.len(), 2);
+    }
+    #[test]
+    fn another_boss_and_another_fleet() {
+        let mut t = Test::new("other");
+        t.d.invite(&[1012]);
+        // the known boss is out, and the other login cannot be asked
+        t.d.data.logins.insert(1001, Login { name: "Pilot 1".into(), refresh: net::protect("token 1001").unwrap() });
+        t.game().rows.retain(|r| r["character_id"] != 1000);
+        t.game().broken = Some(("/characters/1001", 503));
+        t.later(30);
+        t.d.refresh();
+        assert_eq!((t.d.boss, t.d.status, t.d.data.history[&1002].last), (None, Status::Offline, NEW));
+        *t.game() = Game::new(3);
+        t.d.refresh();
+        assert_eq!((t.d.boss, t.d.pending.len()), (Some(1000), 0)); // the invite was to the fleet before
+        // a token that is refused is not used again
+        t.game().broken = Some(("/members", 401));
+        t.d.next_poll = 0;
+        t.d.poll();
+        assert!(!t.d.tokens.contains_key(&1000));
+    }
+    #[test]
+    fn unreadable_file_is_not_replaced() {
+        let mut t = Test::new("locked");
+        let path = t.d.path.clone();
+        t.d.save();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap(); // cannot be read as a file
+        let mut d = Desk::new(path.parent().unwrap(), Box::new(|_, _, _, _| Err(String::new())), Box::new(Vec::new), Box::new(|| 0));
+        d.save();
+        assert!(d.locked && d.log.len() == 1 && path.is_dir());
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, b"\xEF\xBB\xBF{\"groups\": {\"A\": [1]}, \"ids\": {\"new\": 0, \"b\": 2}}").unwrap();
+        let d = Desk::new(path.parent().unwrap(), Box::new(|_, _, _, _| Err(String::new())), Box::new(Vec::new), Box::new(|| 0));
+        assert_eq!((d.data.groups.len(), d.data.ids.len(), d.log.len()), (1, 1, 0));
+    }
+    #[test]
+    fn folders() {
+        let mut t = Test::empty("folders");
+        t.d.set_folder("", "Logi");
+        t.d.move_to_folder(1001, "Logi");
+        t.d.set_folder("Logi", "Logistics");
+        t.d.set_folder("Logi", "Logistics"); // clicked twice
+        t.d.move_to_folder(1001, "Logi"); // it has another name now
+        assert_eq!(t.d.data.folders, Lists::from([("Logistics".into(), vec![1001])]));
+        t.d.move_to_folder(1001, "");
+        assert!(t.d.data.folders["Logistics"].is_empty());
+        t.d.set_folder("Logistics", "");
+        assert!(t.d.data.folders.is_empty());
     }
     #[test]
     fn reads_rarely_when_nobody_looks() {

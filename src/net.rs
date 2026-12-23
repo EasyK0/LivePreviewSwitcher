@@ -111,14 +111,13 @@ pub fn request(method: &str, url: &str, headers: &str, body: &[u8]) -> Result<Re
         }
     }
 }
-/// Opens an address in the browser.
-pub fn browse(url: &str) {
+/// Opens an address in the browser. False = there is none.
+pub fn browse(url: &str) -> bool {
     if test_server(url).is_some() {
-        _ = request("GET", url, "", &[]);
-        return;
+        return request("GET", url, "", &[]).is_ok();
     }
     // SAFETY: the text lives until the call returns
-    unsafe { ShellExecuteW(null_mut(), windows_sys::w!("open"), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL) };
+    unsafe { ShellExecuteW(null_mut(), windows_sys::w!("open"), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL) as usize > 32 }
 }
 
 /// `n` random bytes as text for an address.

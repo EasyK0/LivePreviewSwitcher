@@ -803,7 +803,8 @@ impl Ui {
         let (mut items, pool) = (p.items, p.pool);
         for (zone, x, pos, height) in [(Zone::Page, w - d(12), self.scroll, height), (Zone::Pool, w - d(22 + 10), self.fleet.pool.0, pool)] {
             let area = self.area(zone);
-            if height > area.3 {
+            // nothing can be seen while the window is minimized
+            if height > area.3.max(0) {
                 let bar = (area.3 * area.3 / height).max(d(30));
                 let top = area.1 + (area.3 - bar) * pos.clamp(0, height - area.3) / (height - area.3);
                 items.push(Item { r: (x, top, d(8), bar), look: Look::Bar, act: Some(Act::Scroll(zone)), zone, off: false });
@@ -1771,7 +1772,13 @@ fn run(act: Act, r: Box4) {
 /// Moves the keyboard to the next or the previous item.
 fn next_item(back: bool) {
     let act = ui(|u| {
-        let all: Vec<&Act> = u.items.iter().filter_map(|i| i.act.as_ref()).filter(|a| !matches!(a, Act::Step(..) | Act::Scroll(_) | Act::ClearSearch) && !fleet_pages::only_for_drops(a)).collect();
+        let mut all: Vec<&Act> = vec![];
+        for act in u.items.iter().filter_map(|i| i.act.as_ref()).filter(|a| !matches!(a, Act::Step(..) | Act::Scroll(_) | Act::ClearSearch) && !fleet_pages::only_for_drops(a)) {
+            // the same thing at two places counts once
+            if !all.contains(&act) {
+                all.push(act);
+            }
+        }
         let now = u.focus.as_ref().and_then(|f| all.iter().position(|a| *a == f));
         let next = match (now, back) {
             (Some(i), false) => (i + 1) % all.len(),
