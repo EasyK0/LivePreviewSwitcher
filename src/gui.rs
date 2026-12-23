@@ -1522,7 +1522,6 @@ fn known_names(s: &Settings) -> [Vec<String>; 2] {
         list.sort();
         list.dedup();
     }
-    known.truncate(60);
     [here, known]
 }
 fn add(t: &Table, r: Box4) {

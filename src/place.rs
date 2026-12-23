@@ -84,6 +84,11 @@ impl Grid {
         }
         spot
     }
+    /// The first free place, then one anywhere on the screens.
+    pub fn free_anywhere(&self, taken: &[Rect4], screens: &[Screen]) -> Option<(i32, i32)> {
+        let whole = |s: &Screen| Grid { first: (s.0, s.1, self.first.2, self.first.3), screen: *s, direction: 1, ..*self }.free(taken);
+        self.free(taken).or_else(|| [self.screen].iter().chain(screens).find_map(whole))
+    }
 }
 
 /// New position for a thumbnail that is not completely on the screens.
@@ -129,6 +134,13 @@ mod tests {
         assert_eq!(all(&Grid { direction: 8, ..end })[..3], [(200, 50), (200, 0), (100, 50)]);
         assert_eq!(g(1, (0, 0)).free(&[(10, 10, 100, 10), (250, 0, 10, 10)]), Some((0, 50)));
         assert_eq!(g(1, (0, 0)).free(&[(0, 0, 300, 100)]), None);
+        // the last row only, then the rest of the screen, then the other one
+        let (low, screens) = (Grid { first: (100, 50, 100, 50), ..g(1, (0, 0)) }, [(0, 0, 300, 100), (300, 0, 400, 50)]);
+        let mut taken = vec![];
+        while let Some((x, y)) = low.free_anywhere(&taken, &screens) {
+            taken.push((x, y, 100, 50));
+        }
+        assert_eq!(taken.iter().map(|t| (t.0, t.1)).collect::<Vec<_>>(), [(100, 50), (200, 50), (0, 0), (100, 0), (200, 0), (0, 50), (300, 0)]);
         // larger than the screen: one place, no endless loop
         assert_eq!(all(&Grid { first: (5, 5, 900, 900), ..g(1, (0, 0)) }), [(0, 0)]);
     }

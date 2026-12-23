@@ -49,6 +49,8 @@ struct Client {
     source: (i32, i32),
     /// Where the client was before it was minimized, and whether it was maximized.
     place: Option<(Rect4, bool)>,
+    /// It was told to come back from minimized and has not done it yet: a client that is loading takes seconds.
+    restoring: Option<Instant>,
     /// The border and the window size they were last shaped for.
     frame: Option<(Border, i32, i32)>,
     missing: Option<Instant>,
@@ -118,8 +120,6 @@ pub struct App {
     hiding: bool,
     active: HWND,
     switch: Option<Switch>,
-    /// The client that was told to come back from minimized and has not done it yet.
-    restoring: Option<(HWND, Instant)>,
     keep: HWND,
     drag: Option<Drag>,
     warned: HashSet<String>,
@@ -177,7 +177,6 @@ pub fn init(main: HWND, settings: Settings) {
         hiding: false,
         active: null_mut(),
         switch: None,
-            restoring: None,
         keep: null_mut(),
         drag: None,
         warned: HashSet::new(),
@@ -261,6 +260,7 @@ impl App {
                 let c = &mut self.clients[i];
                 (c.was, c.excluded, c.quick) = (o.was, o.excluded, o.quick);
                 c.place = c.place.or(o.place);
+                c.restoring = o.restoring;
                 c.hidden = keep && o.hidden;
                 if c.hidden {
                     self.show(i);
@@ -474,8 +474,8 @@ impl App {
                     self.fit_source(i);
                     // SAFETY: state query
                     if unsafe { IsIconic(eve) } == 0 {
-                        self.clients[i].place = Some(client_place(eve));
-                        self.restoring.take_if(|r| r.0 == eve);
+                        let c = &mut self.clients[i];
+                        (c.place, c.restoring) = (Some(client_place(eve)), None);
                     }
                 }
             }
@@ -520,7 +520,6 @@ impl App {
         // SAFETY: state query
         let in_game = self.clients.iter().any(|c| c.eve == fg) && unsafe { IsIconic(fg) } == 0;
         if in_game {
-            self.restoring.take_if(|r| r.0 == fg);
             if let Some(s) = self.switch.as_mut().filter(|s| s.to == fg && !s.arrived) {
                 s.arrived = true;
                 diag::log(&format!("switch {:.1} ms", s.started.elapsed().as_secs_f64() * 1000.0));
@@ -623,6 +622,7 @@ impl App {
             dwm: 0,
             source: (0, 0),
             place: None,
+            restoring: None,
             frame: None,
             missing: None,
             program: program.to_string(),
@@ -691,7 +691,7 @@ impl App {
         QUICK.store(self.clients.iter().any(|c| c.quick.is_some()), Relaxed);
         let rect = if !name.is_empty() { self.settings.thumb_pos(&name) } else { (!self.cfg.extra.keep_place).then_some(self.cfg.start) };
         if let Some(r) = rect {
-            self.place_thumb(i, r);
+            self.settle(i, r);
         }
         if rect.is_none() != name.is_empty() || rect.is_none() && hidden {
             self.auto_place(i);
@@ -846,6 +846,10 @@ impl App {
             }
             return;
         }
+        COMING.store(eve as isize, Relaxed);
+        if self.clients.iter().any(|c| c.eve == eve) {
+            self.used(eve);
+        }
         self.switch = Some(Switch { to: eve, from, tries: 0, retried: false, waiting: true, started: Instant::now(), arrived: false });
         press_own_key();
         self.timer(TIMER_ENSURE, 60);
@@ -863,7 +867,7 @@ impl App {
         // SAFETY: calls on another program's window only fail when it is gone
         unsafe {
             if IsIconic(eve) != 0 {
-                restore(&mut self.restoring, eve, maximize);
+                restore(&mut self.clients, eve, maximize);
             } else if maximize && IsZoomed(eve) == 0 {
                 ShowWindowAsync(eve, SW_SHOWMAXIMIZED);
             }
@@ -879,7 +883,7 @@ impl App {
             // Windows blocks the own key while a program with administrator rights is active
             self.own_key();
         }
-        let clients = &self.clients;
+        let clients = &mut self.clients;
         if let Some(s) = &mut self.switch {
             s.tries += 1;
             // SAFETY: state queries; the restore is asynchronous
@@ -890,8 +894,8 @@ impl App {
                 let loading = fg.is_null() && !s.arrived;
                 if (s.tries <= 6 || loading) && IsWindow(s.to) != 0 && !elsewhere {
                     done = false;
-                    if s.tries <= 6 && IsIconic(s.to) != 0 {
-                        restore(&mut self.restoring, s.to, maximize);
+                    if IsIconic(s.to) != 0 {
+                        restore(clients, s.to, maximize);
                     } else if fg != s.to && !s.retried && (s.tries == 1 || !s.arrived) {
                         (s.retried, s.waiting, press) = (true, true, true);
                         diag::log("switch repeated");
@@ -906,19 +910,33 @@ impl App {
             // SAFETY: timer on our own window
             unsafe { KillTimer(self.main, TIMER_ENSURE) };
             self.switch = None;
+            COMING.store(0, Relaxed);
         }
     }
     pub fn minimize_others(&mut self) {
-        // SAFETY: timer on our own window, asynchronous calls on the clients
+        /// Not before the client answers: one that is loading would do it seconds later, also when it is the active one again.
+        unsafe extern "system" fn answered(eve: HWND, _: u32, _: usize, _: isize) {
+            post(APP_MINIMIZE, eve as usize, 0);
+        }
+        // SAFETY: timer on our own window; the clients are asked without waiting
         unsafe {
             KillTimer(self.main, TIMER_MINIMIZE);
-            let fg = front();
-            for c in &self.clients {
-                if self.cfg.minimize_inactive && c.eve != self.keep && c.eve != fg && !c.is_program() && !c.name.is_empty() && !self.cfg.dont_minimize.contains(&c.name) && IsIconic(c.eve) == 0 {
-                    ShowWindowAsync(c.eve, SW_FORCEMINIMIZE);
-                }
+            for c in self.clients.iter().filter(|c| self.unused(c)) {
+                SendMessageCallbackW(c.eve, WM_NULL, 0, 0, Some(answered), 0);
             }
         }
+    }
+    pub fn minimize(&mut self, eve: HWND) {
+        if self.clients.iter().any(|c| c.eve == eve && self.unused(c)) {
+            // SAFETY: asynchronous call on the client
+            unsafe { ShowWindowAsync(eve, SW_FORCEMINIMIZE) };
+        }
+    }
+    /// Is it one of the other clients that are minimized after switching?
+    fn unused(&self, c: &Client) -> bool {
+        // SAFETY: state query
+        let open = unsafe { IsIconic(c.eve) } == 0 || c.restoring.is_some();
+        self.cfg.minimize_inactive && open && c.eve != self.keep && c.eve != front() && !c.is_program() && !c.name.is_empty() && !self.cfg.dont_minimize.contains(&c.name)
     }
     /// Some = a command of the tray menu to run, which must not happen inside `with`.
     /// `w`: place in the list, and above 16 bits whether the key is held.
@@ -1283,10 +1301,14 @@ impl App {
             self.show(i);
         }
     }
+    /// The client used last is the first one in the history.
+    fn used(&mut self, eve: HWND) {
+        self.history.retain(|h| *h != eve);
+        self.history.insert(0, eve);
+    }
     /// Another client is active now.
     fn activated(&mut self, fg: HWND) {
-        self.history.retain(|h| *h != fg);
-        self.history.insert(0, fg);
+        self.used(fg);
         // a group goes on from here, not from its place before the Quick Group
         self.after_quick.take_if(|keep| *keep && self.clients.iter().any(|c| c.eve == fg && c.quick.is_none()));
         let x = &self.cfg.extra;
@@ -1316,11 +1338,23 @@ impl App {
         }
         let taken = self.other_rects(i);
         let grid = self.grid(self.cfg.start.2, self.cfg.start.3);
-        let spot = if x.place_free { grid.free(&taken) } else { grid.next(self.next_spot).or_else(|| grid.next(None)) };
+        let mut spot = if x.place_free { grid.free_anywhere(&taken, &place::monitors()) } else { None };
+        // one that has a place stays there when no other one is free
+        if !x.place_free || spot.is_none() && window_rect(self.clients[i].thumb) == self.cfg.start {
+            spot = grid.next(self.next_spot).or_else(|| grid.next(None));
+        }
         if let Some(s) = spot {
             self.next_spot = Some(s);
-            self.place_thumb(i, (s.0, s.1, self.cfg.start.2, self.cfg.start.3));
+            self.settle(i, (s.0, s.1, self.cfg.start.2, self.cfg.start.3));
         }
+    }
+    /// Gives a thumbnail its own place. When all are being moved, it stays behind there.
+    fn settle(&mut self, i: usize, r: Rect4) {
+        let thumb = self.clients[i].thumb;
+        if let Some(d) = &mut self.drag {
+            d.rects.retain(|(t, _)| *t != thumb || *t == d.thumb);
+        }
+        self.place_thumb(i, r);
     }
     /// The places for thumbnails of this size.
     fn grid(&self, w: i32, h: i32) -> place::Grid {
@@ -1363,7 +1397,7 @@ impl App {
                 // not behind another one, which can have come from the same place outside
                 let taken = self.other_rects(i);
                 let covered = taken.iter().any(|o| place::overlap(&(x + r.2 / 2, y + r.3 / 2, 1, 1), o));
-                let (x, y) = if covered { self.grid(r.2, r.3).free(&taken) } else { None }.unwrap_or((x, y));
+                let (x, y) = if covered { self.grid(r.2, r.3).free_anywhere(&taken, &place::monitors()) } else { None }.unwrap_or((x, y));
                 let to = (x, y, r.2, r.3);
                 self.place_thumb(i, to);
                 let key = self.clients[i].key().to_string();
@@ -1441,7 +1475,7 @@ impl App {
             _ if self.drag.is_some() => return,
             Some(Gesture::Activate) => return self.activate(eve, false),
             Some(Gesture::Minimize) => {
-                self.restoring = None;
+                self.clients[i].restoring = None;
                 // SAFETY: asks the client to minimize itself
                 unsafe { PostMessageW(eve, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) };
                 return;
@@ -1778,11 +1812,9 @@ fn client_place(eve: HWND) -> (Rect4, bool) {
 }
 /// Brings a minimized client back, maximized when it was. A client that is slow to answer is told only once:
 /// the second SW_RESTORE would take it off the screen edge it is snapped to.
-fn restore(last: &mut Option<(HWND, Instant)>, eve: HWND, maximize: bool) {
-    if last.is_some_and(|(h, t)| h == eve && t.elapsed() < Duration::from_secs(5)) {
-        return;
-    }
-    *last = Some((eve, Instant::now()));
+fn restore(clients: &mut [Client], eve: HWND, maximize: bool) {
+    let Some(c) = clients.iter_mut().find(|c| c.eve == eve && c.restoring.is_none_or(|t| t.elapsed() >= Duration::from_secs(10))) else { return };
+    c.restoring = Some(Instant::now());
     // SAFETY: p is initialized; the restore is asynchronous
     unsafe {
         let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..std::mem::zeroed() };

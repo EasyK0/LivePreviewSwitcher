@@ -935,21 +935,24 @@ impl Desk {
             }
             self.say(format!("Fleet found, boss: {}", self.data.name(boss)));
         }
-        for id in ids.difference(&before) {
+        let (came, left): (Vec<u64>, Vec<u64>) = (ids.difference(&before).copied().collect(), before.difference(&ids).copied().collect());
+        for id in &came {
             let name = self.data.name(*id);
             let seen = self.data.history.entry(*id).or_default();
             // finding the same fleet again after a start or an error is not a new visit
             if !new || seen.fleet != fleet {
                 seen.times += 1;
             }
-            (seen.name, seen.last, seen.fleet) = (name.clone(), now, fleet);
-            if !new {
-                self.say(format!("{name} is in the fleet"));
-            }
+            (seen.name, seen.last, seen.fleet) = (name, now, fleet);
         }
-        for id in before.difference(&ids) {
+        for id in &left {
             self.data.history.entry(*id).and_modify(|h| h.last = now);
-            self.say(format!("{} has left the fleet", self.data.name(*id)));
+        }
+        // one line for all of them, or the reasons why others could not be invited would be pushed out of the list
+        for (ids, one, more) in [(if new { vec![] } else { came }, "is in the fleet", "are in the fleet"), (left, "has left the fleet", "have left the fleet")] {
+            if !ids.is_empty() {
+                self.say(format!("{} {}", self.who(&ids), if ids.len() == 1 { one } else { more }));
+            }
         }
         if ids != before {
             self.save();
