@@ -201,6 +201,8 @@ enum Drag {
     Bar(Zone, i32, i32), // mouse and scroll position at the start
     /// Where it began and where the mouse is now; true = it has been moved.
     Carry(Load, (i32, i32), (i32, i32), bool),
+    /// Opens a menu when the button is let go: in a menu that lies under the mouse that would be a choice.
+    Menu(Act, Box4),
 }
 struct Ui {
     h: HWND,
@@ -804,7 +806,7 @@ impl Ui {
         }
         let height = p.y + self.scroll - area.1;
         let (mut items, pool) = (p.items, p.pool);
-        for (zone, x, pos, height) in [(Zone::Page, w - d(12), self.scroll, height), (Zone::Pool, w - d(22 + 10), self.fleet.pool.0, pool)] {
+        for (zone, x, pos, height) in [(Zone::Menu, d(SIDE - 10), self.menu.0, self.menu.1), (Zone::Page, w - d(12), self.scroll, height), (Zone::Pool, w - d(22 + 10), self.fleet.pool.0, pool)] {
             let area = self.area(zone);
             // nothing can be seen while the window is minimized
             if height > area.3.max(0) {
@@ -1496,7 +1498,7 @@ fn known_names(s: &Settings) -> [Vec<String>; 2] {
     let mut here = app::with(|a| a.names()).unwrap_or_default();
     let mut known: Vec<String> = tables(s).iter().filter(|t| t.columns()[0].1 == Kind::Name).flat_map(|t| t.rows(s)).map(|r| r[0].clone()).collect();
     known.extend(s.keys(&["p", "Client Possitions"]));
-    known.retain(|n| !n.is_empty() && !here.contains(n) && !n.starts_with("Example "));
+    known.retain(|n| !n.is_empty() && n != LOGIN_SCREENS && !here.contains(n) && !n.starts_with("Example "));
     for list in [&mut here, &mut known] {
         list.sort();
         list.dedup();
@@ -1915,6 +1917,10 @@ fn mouse_down(p: (i32, i32)) {
             ui(|u| u.drag = Some(Drag::Carry(load.clone(), p, p, false)));
             unsafe { SetCapture(WINDOW.get()) };
         }
+        Act::PickProfile | Act::NewProfile | Act::PickGroup(_) | Act::Choose(..) | Act::Add(_) | Act::Fleet(Do::EditFolder(_)) => {
+            ui(|u| u.drag = Some(Drag::Menu(act, r)));
+            unsafe { SetCapture(WINDOW.get()) };
+        }
         _ => run(act, r),
     }
 }
@@ -1933,6 +1939,7 @@ fn mouse_up(p: (i32, i32)) {
         }
         // not moved: only a click
         Drag::Carry(load, ..) => run(Act::Fleet(Do::Carry(load)), (0, 0, 0, 0)),
+        Drag::Menu(act, r) if inside(r, p) => run(act, r),
         _ => {}
     }
 }
@@ -1954,6 +1961,7 @@ fn mouse_move(p: (i32, i32)) {
             u.scroll_by(zone, 0);
             Next::Scroll
         }
+        Some(Drag::Menu(..)) => Next::Nothing,
         Some(Drag::Carry(_, from, at, moved)) => {
             *moved |= (p.0 - from.0).abs().max((p.1 - from.1).abs()) > d(4);
             *at = p;

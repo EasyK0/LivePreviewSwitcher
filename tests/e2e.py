@@ -57,7 +57,7 @@ def stays(cond, what, sec=0.4):
     while time.perf_counter() < end:
         assert cond(), what; time.sleep(0.02)
 
-VK = dict(ctrl=0x11, lctrl=0xA2, alt=0xA4, ralt=0xA5, shift=0xA0, **{f'f{i}': 0x6F + i for i in range(1, 25)}, **{c: ord(c.upper()) for c in 'abcdefghijklmnopqrstuvwxyz0123456789'})
+VK = dict(esc=0x1B, ctrl=0x11, lctrl=0xA2, alt=0xA4, ralt=0xA5, shift=0xA0, **{f'f{i}': 0x6F + i for i in range(1, 25)}, **{c: ord(c.upper()) for c in 'abcdefghijklmnopqrstuvwxyz0123456789'})
 def key(name, down):
     vk = VK[name]; u.keybd_event(vk, u.MapVirtualKeyW(vk, 0), (0 if down else 2) | (vk == 0xA5), 0)
 def mouse(flags, data=0): u.mouse_event(flags, 0, 0, data, 0); time.sleep(0.03)
