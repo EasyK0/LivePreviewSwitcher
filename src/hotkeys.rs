@@ -1,6 +1,7 @@
 //! Hotkeys written the AutoHotkey way ("^Tab", "XButton2", "XButton1 & 1").
 //! `Engine` decides what a key event does; `hook` feeds it from Windows on a thread of its own.
 use crate::extra::Program;
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, VkKeyScanExW, VkKeyScanW};
@@ -357,6 +358,9 @@ pub struct Engine {
     prefixes: Vec<(Event, bool, Option<usize>)>,
     /// The key that went down last.
     last: (u16, bool),
+    /// The last event was the repeat of a held key.
+    pub held: bool,
+    down: bool,
 }
 impl Engine {
     /// The hotkey list changed: indexes in `prefixes` are no longer valid.
@@ -370,7 +374,9 @@ impl Engine {
         if e.down { self.on_down(list, e, mods, live) } else { self.on_up(list, e, mods, live) }
     }
     fn on_down(&mut self, list: &[Hotkey], e: Event, mods: u8, live: impl Fn(&Hotkey) -> bool) -> Outcome {
-        self.last = e.id();
+        self.held = self.down && self.last == e.id();
+        // the wheel is never let go
+        (self.last, self.down) = (e.id(), !matches!(e.vk, WHEEL_UP..=WHEEL_RIGHT));
         self.prefixes.retain(|(pe, ..)| e.time.wrapping_sub(pe.time) < PREFIX_MAX);
         let repeat = self.swallowed.get(&e.id()).is_some_and(|t| e.time.wrapping_sub(*t) < REPEAT_MAX);
         let mods = mods & !Key { vk: e.vk, ..Key::default() }.mod_bits();
@@ -394,7 +400,11 @@ impl Engine {
             }
         }
         // "a" wins over "a up", which acts on release, and the exact hotkey over one for any modifiers
-        let solo = |up, wild| list.iter().position(|h| h.up == up && h.wild == wild && h.prefix.is_none() && h.key.matches(&e) && h.mods_match(mods) && live(h));
+        // of several for any modifiers, the one that names the most of them
+        let solo = |up, wild| {
+            let fits = list.iter().enumerate().filter(|(_, h)| h.up == up && h.wild == wild && h.prefix.is_none() && h.key.matches(&e) && h.mods_match(mods) && live(h));
+            fits.min_by_key(|(_, h)| Reverse(h.any.count_ones() + h.side.count_ones())).map(|(i, _)| i)
+        };
         let solo = solo(false, false).or_else(|| solo(false, true)).or_else(|| solo(true, false)).or_else(|| solo(true, true));
         // first key of a combination: loses its own meaning until released
         let first = list.iter().find(|h| h.prefix.is_some_and(|p| p.mod_bits() == 0 && p.matches(&e)) && live(h));
@@ -428,6 +438,8 @@ impl Engine {
     }
     fn on_up(&mut self, list: &[Hotkey], e: Event, mods: u8, live: impl Fn(&Hotkey) -> bool) -> Outcome {
         let own = Key { vk: e.vk, ..Key::default() }.mod_bits();
+        self.held = false;
+        self.down &= self.last != e.id();
         // a modifier whose press got through (its hotkey only matched later) must not stay down
         let swallow = self.swallowed.remove(&e.id()).is_some() && mods & own == 0;
         let mods = mods & !own;
@@ -440,7 +452,8 @@ impl Engine {
         } else {
             // Ctrl, Alt or Shift alone: not after Ctrl+C and the like
             let alone = self.last == e.id();
-            fire = list.iter().position(|h| h.up && (alone || !matches!(h.key.vk, 0x10..=0x12)) && h.prefix.is_none() && h.key.matches(&e) && h.mods_match(mods) && live(h));
+            let fits = list.iter().enumerate().filter(|(_, h)| h.up && (alone || !matches!(h.key.vk, 0x10..=0x12)) && h.prefix.is_none() && h.key.matches(&e) && h.mods_match(mods) && live(h));
+            fire = fits.min_by_key(|(_, h)| Reverse(h.any.count_ones() + h.side.count_ones())).map(|(i, _)| i);
         }
         Outcome { swallow, fire }
     }
@@ -463,6 +476,24 @@ mod tests {
         Outcome { swallow, fire }
     }
 
+    #[test]
+    fn any_modifiers() {
+        let l = [hk("*Tab"), hk("*+Tab"), hk("*^+Tab"), hk("*Tab")];
+        let mut e = Engine::default();
+        for (mods, i) in [(0, 0), (LSHIFT, 1), (LCTRL, 0), (LCTRL | LSHIFT, 2), (LALT | LSHIFT, 1)] {
+            assert_eq!(e.on_event(&l, ev(9, true, 0), mods, |_| true).fire, Some(i), "{mods}");
+            e.on_event(&l, ev(9, false, 0), mods, |_| true);
+        }
+    }
+    #[test]
+    fn held() {
+        let l = [hk("F1"), hk("WheelUp")];
+        let mut e = Engine::default();
+        for (vk, down, held) in [(0x70, true, false), (0x70, true, true), (0x70, false, false), (0x70, true, false), (WHEEL_UP, true, false), (WHEEL_UP, true, false)] {
+            e.on_event(&l, ev(vk, down, 0), 0, |_| true);
+            assert_eq!(e.held, held, "{vk} {down}");
+        }
+    }
     #[test]
     fn names() {
         for (s, vk) in [("1", 0x31), ("a", 0x41), ("F12", 0x7B), ("f24", 0x87), ("xbutton1", 5), ("Numpad7", 0x67), ("NumpadAdd", 0x6B), ("Esc", 0x1B), ("vkE7", 0xE7), ("vk0x41", 0x41), ("^!Tab", 9), ("+^F1", 0x70), ("~*Space", 0x20)] {

@@ -7072,3 +7072,10 @@ Guristas Pirates Stronghold
 Blood Raiders Stronghold
 Arithmos Tyrannos
 Hyleus Tyrannos
+Agreus Tyrannos
+Blood Raider Sentry
+Blood Raider Slaver
+Cephisso Tyrannos
+Metis Tyrannos
+Orpheus Tyrannos
+Tyrannos Polemos

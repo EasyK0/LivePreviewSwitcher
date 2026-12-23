@@ -91,6 +91,43 @@ enum Act {
     Discard,
     Apply,
 }
+impl Act {
+    fn slot(&mut self) -> Option<&mut Slot> {
+        match self {
+            Act::Toggle(s) | Act::Edit(s, _) | Act::Step(s, ..) | Act::Slide(s, _) | Act::Choose(s, _) | Act::Pick(s) | Act::Font(s) | Act::Folder(s) | Act::Record(s) | Act::Clear(s) => Some(s),
+            _ => None,
+        }
+    }
+    /// The row of this table it is for.
+    fn row(&mut self, table: &Table) -> Option<&mut usize> {
+        let (t, i) = match self {
+            Act::Move(t, i, _) | Act::Remove(t, i) => (t, i),
+            a => match a.slot()? {
+                Slot::Cell(t, i, _) => (t, i),
+                _ => return None,
+            },
+        };
+        (t == table).then_some(i)
+    }
+    fn group_renamed(&mut self, other: bool, from: &str, to: &str) {
+        let new = |t: &mut Table| match t {
+            Table::Group(g) if !other && g == from => *g = to.into(),
+            Table::AppGroup(g) if other && g == from => *g = to.into(),
+            _ => {}
+        };
+        match self {
+            Act::Add(t) | Act::Move(t, ..) | Act::Remove(t, _) => new(t),
+            a => match a.slot() {
+                Some(Slot::Cell(t, ..)) => new(t),
+                Some(Slot::Group(g)) if !other && g == from => *g = to.into(),
+                Some(Slot::AppGroup(g)) if other && g == from => *g = to.into(),
+                Some(Slot::Path(p)) if p.len() > 3 && p[1..3] == group_path(other)[1..] && p[3] == from => p[3] = to.into(),
+                Some(Slot::Path(p)) if p.len() > 2 && p[..2] == *group_path(other) && p[2] == from => p[2] = to.into(),
+                _ => {}
+            },
+        }
+    }
+}
 #[derive(Debug)]
 enum Look {
     Title(String),
@@ -143,6 +180,8 @@ struct Ui {
     /// The settings of the program when the draft was last brought up to date.
     base: Settings,
     draft: Settings,
+    /// Profiles with a new name in the draft: old, new.
+    renamed: Vec<(String, String)>,
     items: Vec<Item>,
     page: usize,
     groups: [String; 2], // shown group of characters and of programs
@@ -153,6 +192,8 @@ struct Ui {
     height: i32, // of the whole page
     menu: (i32, i32), // scroll position and height of the menu
     focus: Option<Act>,
+    /// What was clicked, while the input before it is being finished.
+    next: Option<Act>,
     /// The keyboard is used, so the focus is shown.
     keys: bool,
     hover: Option<Act>,
@@ -903,6 +944,7 @@ pub fn open() {
             h,
             base: s.clone(),
             draft: s,
+            renamed: vec![],
             items: vec![],
             page: 0,
             groups: Default::default(),
@@ -913,6 +955,7 @@ pub fn open() {
             height: 0,
             menu: (0, 0),
             focus: None,
+            next: None,
             keys: false,
             hover: None,
             edit: None,
@@ -935,7 +978,12 @@ pub fn close() -> bool {
     if h.is_null() {
         return true;
     }
-    end_edit(true);
+    if !end_edit(true) {
+        // the window says what is wrong
+        // SAFETY: our own window
+        unsafe { SetForegroundWindow(h) };
+        return false;
+    }
     sync();
     if ui(|u| u.dirty()) == Some(true) {
         // SAFETY: our own window
@@ -962,7 +1010,12 @@ fn sync() {
     if let Some(now) = app::with(|a| a.settings.clone()) {
         ui(|u| {
             if !now.same(&u.base) {
-                u.draft.take_changes(&u.base, &now);
+                let (mut from, mut to) = (u.base.clone(), now.clone());
+                for (old, new) in &u.renamed {
+                    from.rename_profile(old, new);
+                    to.rename_profile(old, new);
+                }
+                u.draft.take_changes(&from, &to);
                 u.base = now;
             }
         });
@@ -1008,7 +1061,7 @@ fn show_sample(toggle: bool) {
 }
 fn apply() {
     sync();
-    let Some(draft) = ui(|u| {
+    let Some((draft, renamed)) = ui(|u| {
         // rows that were never filled in
         for t in tables(&u.draft) {
             let mut rows = t.rows(&u.draft);
@@ -1019,12 +1072,12 @@ fn apply() {
             }
         }
         u.note.clear();
-        u.draft.clone()
+        (u.draft.clone(), std::mem::take(&mut u.renamed))
     }) else {
         return;
     };
     if let Some(now) = app::with(|a| {
-        a.apply(draft);
+        a.apply(draft, &renamed);
         a.settings.clone()
     }) {
         ui(|u| {
@@ -1077,14 +1130,26 @@ fn end_edit(keep: bool) -> bool {
         return true;
     }
     let mut fine = true;
+    let table = if let Slot::Cell(t, row, _) = &e.slot { ui(|u| (t.clone(), *row, t.rows(&u.draft))) } else { None };
     if keep && value.trim() != e.before.trim() {
         match ui(|u| e.slot.check(&u.draft, e.kind, &value)) {
-            Some(Ok(v)) => {
-                match &e.slot {
-                    Slot::Group(_) => _ = ui(|u| u.groups[0].clone_from(&v)),
-                    Slot::AppGroup(_) => _ = ui(|u| u.groups[1].clone_from(&v)),
-                    _ => {}
+            Some(Ok(mut v)) => {
+                if e.kind == Kind::Name
+                    && let Some(names) = ui(|u| u.draft.clone()).map(|s| known_names(&s))
+                    && let Some(n) = names.iter().flatten().find(|n| n.to_lowercase() == v.to_lowercase())
+                {
+                    v.clone_from(n); // upper and lower case as in EVE
                 }
+                ui(|u| match &e.slot {
+                    Slot::Group(old) | Slot::AppGroup(old) => {
+                        u.groups[matches!(e.slot, Slot::AppGroup(_)) as usize].clone_from(&v);
+                        for act in [&mut u.focus, &mut u.next].into_iter().flatten() {
+                            act.group_renamed(matches!(e.slot, Slot::AppGroup(_)), old, &v);
+                        }
+                    }
+                    Slot::Profile => u.renamed.push((u.draft.profile(), v.clone())),
+                    _ => {}
+                });
                 write(&e.slot, e.kind, &v);
             }
             Some(Err(text)) => {
@@ -1099,6 +1164,28 @@ fn end_edit(keep: bool) -> bool {
         && ui(|u| t.rows(&u.draft).get(*row).is_some_and(|r| r[0].trim().is_empty())) == Some(true)
     {
         remove(t, *row);
+    }
+    // the rows can have another place now
+    if let Some((t, row, before)) = table {
+        ui(|u| {
+            let after = t.rows(&u.draft);
+            for act in [&mut u.focus, &mut u.next] {
+                let Some(i) = act.as_mut().and_then(|a| a.row(&t)) else { continue };
+                let place = if *i != row {
+                    (0..after.len()).filter(|n| before.get(*i) == after.get(*n)).min_by_key(|n| n.abs_diff(*i))
+                } else if before == after {
+                    Some(row)
+                } else if after.len() < before.len() {
+                    None
+                } else {
+                    after.iter().position(|r| !before.contains(r)).or(Some(row))
+                };
+                match place {
+                    Some(n) => *i = n,
+                    None => *act = None,
+                }
+            }
+        });
     }
     update();
     fine
@@ -1136,6 +1223,8 @@ fn recorded(key: String) {
     stop_record();
     write(&slot, Kind::Key, &(text + &key));
 }
+/// In a key message: the key was down already.
+const REPEAT: isize = 1 << 30;
 /// A key message while recording.
 fn record_key(m: u32, w: usize, l: isize) {
     let ext = l >> 24 & 1 == 1;
@@ -1149,6 +1238,9 @@ fn record_key(m: u32, w: usize, l: isize) {
     };
     let modifier = matches!(vk, VK_LSHIFT | VK_RSHIFT | VK_LCONTROL | VK_RCONTROL | VK_LMENU | VK_RMENU | VK_LWIN | VK_RWIN);
     let down = matches!(m, WM_KEYDOWN | WM_SYSKEYDOWN);
+    if down && l & REPEAT != 0 {
+        return;
+    }
     if modifier && down {
         ui(|u| u.modifier = Some(vk));
     } else if modifier {
@@ -1159,7 +1251,8 @@ fn record_key(m: u32, w: usize, l: isize) {
             stop_record();
             write(&slot, Kind::Key, &key_name(vk, ext));
         }
-    } else if down {
+    } else if down || vk == VK_SNAPSHOT {
+        // Windows only tells when Print Screen is let go
         recorded(key_name(vk, ext));
     }
 }
@@ -1258,15 +1351,15 @@ fn known_names(s: &Settings) -> [Vec<String>; 2] {
 }
 fn add(t: &Table, r: Box4) {
     let Some(draft) = ui(|u| u.draft.clone()) else { return };
-    let (mut entries, mut values): (Vec<String>, Vec<String>) = (vec![], vec![]);
-    let mut entry = |text: String, a: &str| {
+    let (mut entries, mut values): (Vec<String>, Vec<[String; 2]>) = (vec![], vec![]);
+    let mut entry = |text: String, a: &str, title: &str| {
         entries.push(text);
-        values.push(a.into());
+        values.push([a.into(), title.into()]);
     };
     match t {
         Table::Library => {
             if let Some(f) = choose_sound() {
-                change(|u| _ = t.add(&mut u.draft, &f));
+                change(|u| _ = t.add(&mut u.draft, &f, ""));
             }
             return;
         }
@@ -1276,24 +1369,24 @@ fn add(t: &Table, r: Box4) {
             windows.dedup();
             for (exe, title) in windows {
                 let short: String = title.chars().take(60).collect();
-                entry(format!("{exe}: {short}"), &exe);
+                entry(format!("{exe}: {short}"), &exe, &title);
             }
         }
         _ => {
             let have: Vec<String> = t.rows(&draft).into_iter().map(|r| r[0].to_lowercase()).collect();
             for (i, list) in known_names(&draft).into_iter().enumerate() {
                 if i == 1 {
-                    entry(String::new(), "");
+                    entry(String::new(), "", "");
                 }
                 for n in list.iter().filter(|n| *t == Table::Keys || !have.contains(&n.to_lowercase())) {
-                    entry(n.clone(), n);
+                    entry(n.clone(), n, "");
                 }
             }
         }
     }
-    let typed = if matches!(t, Table::Programs | Table::AppGroup(_)) { "Other program\u{2026}" } else { "Other name\u{2026}" };
-    entry(String::new(), "");
-    entry(typed.into(), "");
+    let typed = if matches!(t, Table::Programs | Table::AppGroup(_)) { "Other program\u{2026}" } else { "Other name, spelled as in EVE\u{2026}" };
+    entry(String::new(), "", "");
+    entry(typed.into(), "", "");
     // no line at the start, and not two of them
     let mut i = 0;
     while i < entries.len() {
@@ -1305,8 +1398,10 @@ fn add(t: &Table, r: Box4) {
         }
     }
     let Some(i) = (if entries.len() == 1 { Some(0) } else { popup(r, &entries, None) }) else { return };
-    let first = &values[i];
-    let row = ui(|u| t.add(&mut u.draft, first)).unwrap_or(0);
+    let [first, title] = &values[i];
+    // the title only tells a second window of the same program apart
+    let second = !title.is_empty() && t.rows(&draft).iter().any(|r| r[0].to_lowercase() == first.to_lowercase() && r[1].is_empty());
+    let row = ui(|u| t.add(&mut u.draft, first, if second { title } else { "" })).unwrap_or(0);
     update();
     if first.is_empty() {
         start_edit(Slot::Cell(t.clone(), row, 0), t.columns()[0].1);
@@ -1327,7 +1422,7 @@ fn event_sound(e: usize, r: Box4) {
         Some(i) if i <= library.len() => library[i - 1].clone(),
         Some(_) => {
             let Some(f) = choose_sound() else { return };
-            ui(|u| Table::Library.add(&mut u.draft, &f));
+            ui(|u| Table::Library.add(&mut u.draft, &f, ""));
             f
         }
         None => return,
@@ -1491,7 +1586,9 @@ fn run(act: Act, r: Box4) {
             return;
         }
         Act::Do(order) => {
+            let other = ui(|u| u.draft.profile() != u.base.profile()) == Some(true);
             let done = match order {
+                Order::SaveThumbs | Order::SaveClients | Order::Recover if other => Some("Click Apply first: this profile is not in use yet.".into()),
                 Order::SaveThumbs => app::with(|a| a.save_thumb_positions()).map(|_| "The thumbnail positions are saved.".to_string()),
                 Order::SaveClients => app::with(|a| a.save_client_positions()).map(|_| "The client positions are saved.".to_string()),
                 Order::Recover => app::with(|a| a.recover()).map(|n| if n == 0 { "All thumbnails are on the screen.".into() } else { format!("Thumbnails brought back: {n}.") }),
@@ -1512,7 +1609,10 @@ fn run(act: Act, r: Box4) {
         }
         Act::ClearSearch => _ = ui(|u| (u.scroll, _) = (0, u.search.clear())),
         Act::Test => show_sample(true),
-        Act::Discard => change(|u| u.draft = u.base.clone()),
+        Act::Discard => change(|u| {
+            u.draft = u.base.clone();
+            u.renamed.clear();
+        }),
         Act::Apply => {
             apply();
             show_sample(false);
@@ -1583,8 +1683,11 @@ pub fn is_dialog_message(msg: &MSG) -> bool {
             focus();
         }
         VK_TAB => {
-            end_edit(true);
+            let fine = end_edit(true);
             focus();
+            if !fine {
+                return true;
+            }
             next_item(unsafe { GetKeyState(VK_SHIFT as i32) } < 0);
         }
         k @ (VK_UP | VK_DOWN) if matches!(kind, Kind::Int(..) | Kind::Slider(..)) => {
@@ -1604,12 +1707,14 @@ fn mouse_down(p: (i32, i32)) {
     })
     .flatten();
     // the text that is being changed is finished first
-    end_edit(true);
+    ui(|u| u.next = hit.map(|h| h.0));
+    let fine = end_edit(true);
+    let hit = ui(|u| u.next.take()).flatten();
     // SAFETY: our own window
     unsafe { SetFocus(WINDOW.get()) };
     let recording = ui(|u| u.record.clone()).flatten();
     stop_record();
-    let Some((act, _)) = hit else { return };
+    let Some(act) = hit.filter(|a| fine || *a == Act::Discard) else { return };
     // it can have moved or gone
     let Some(Some((r, _))) = ui(|u| u.rect_of(&act)) else { return };
     ui(|u| u.focus = Some(act.clone()));
@@ -1730,6 +1835,7 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, w: usize, l: isize) -> is
             return 1;
         }
         WM_MOUSEWHEEL if recording => recorded(if (w >> 16) as i16 > 0 { "WheelUp" } else { "WheelDown" }.into()),
+        WM_KEYDOWN if l & REPEAT != 0 && matches!(w as u16, VK_SPACE | VK_RETURN) => {}
         WM_KEYDOWN => key(w as u16),
         WM_LBUTTONDOWN => mouse_down(point(l)),
         WM_MOUSEMOVE => mouse_move(point(l)),

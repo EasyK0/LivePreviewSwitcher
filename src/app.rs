@@ -136,6 +136,8 @@ pub struct App {
     /// The Quick Group was used: true = other groups go on where they were, false = they start over.
     after_quick: Option<bool>,
     last_cycle: Option<Instant>,
+    /// The hotkey is the repeat of a held key.
+    held: bool,
     quick_count: u32,
     colors: SystemColors,
     next_spot: Option<(i32, i32)>,
@@ -180,6 +182,7 @@ pub fn init(main: HWND, settings: Settings) {
         positions: HashMap::new(),
         after_quick: None,
         last_cycle: None,
+        held: false,
         quick_count: 0,
         colors: SystemColors::default(),
         next_spot: None,
@@ -206,6 +209,11 @@ impl App {
 
     /// Applies all settings by starting over with new thumbnails, like a program restart.
     pub fn rebuild(&mut self) {
+        self.aliases.clear();
+        self.restart(false);
+    }
+    /// `keep`: thumbnails hidden with the mouse stay hidden.
+    fn restart(&mut self, keep: bool) {
         self.stop_drag();
         let old = std::mem::take(&mut self.clients);
         for c in &old {
@@ -221,7 +229,6 @@ impl App {
         self.hiding = false;
         self.switch = None;
         self.reload_cfg();
-        self.aliases.clear();
         self.positions.clear();
         self.started = Instant::now();
         self.programs.1 = None;
@@ -236,6 +243,16 @@ impl App {
             if let Some(i) = self.clients.iter().position(|c| c.eve == o.eve) {
                 let c = &mut self.clients[i];
                 (c.was, c.excluded, c.quick) = (o.was, o.excluded, o.quick);
+                c.hidden = keep && o.hidden;
+                if c.hidden {
+                    self.show(i);
+                }
+                if self.clients[i].name.is_empty() && !self.clients[i].was.is_empty() {
+                    self.set_text(i);
+                    if self.cfg.extra.keep_hotkeys {
+                        self.add_name(self.clients[i].was.clone());
+                    }
+                }
                 self.group_changed(i);
             }
         }
@@ -313,9 +330,14 @@ impl App {
         let any = |text: &str| if x.any_modifiers { with_any_modifiers(text) } else { text.to_string() };
         let keys = s.hotkeys();
         let mut characters = vec![];
-        for name in &self.names {
-            if let Some((_, text)) = keys.iter().find(|(n, _)| n == name) {
-                characters.push((any(text), name));
+        if cfg!(feature = "new") {
+            // all rows count, the first one first
+            characters.extend(keys.iter().filter_map(|(n, text)| Some((any(text), self.names.iter().find(|name| *name == n)?))));
+        } else {
+            for name in &self.names {
+                if let Some((_, text)) = keys.iter().find(|(n, _)| n == name) {
+                    characters.push((any(text), name));
+                }
             }
         }
         add(&crate::settings::text(s.get(&["g", "Suspend_Hotkeys_Hotkey"])), "Suspend Hotkeys", Scope::Suspend, Action::Suspend);
@@ -449,6 +471,7 @@ impl App {
             false
         });
         if changed || gone {
+            QUICK.store(self.clients.iter().any(|c| c.quick.is_some()), Relaxed);
             self.share_clients();
             self.history.retain(|h| self.clients.iter().any(|c| c.eve == *h));
             if self.clients.is_empty() {
@@ -845,7 +868,10 @@ impl App {
         }
     }
     /// Some = a command of the tray menu to run, which must not happen inside `with`.
-    pub fn hotkey(&mut self, i: usize, list_id: isize) -> Option<usize> {
+    /// `w`: place in the list, and above 16 bits whether the key is held.
+    pub fn hotkey(&mut self, w: usize, list_id: isize) -> Option<usize> {
+        let i = w & 0xFFFF;
+        self.held = w > 0xFFFF;
         let list = Arc::clone(&lock(&HOTKEYS));
         if Arc::as_ptr(&list) as isize != list_id {
             return None;
@@ -868,6 +894,8 @@ impl App {
         let now = self.current();
         let at = |list: &[HWND]| list.iter().position(|h| *h == now);
         let to = match &h.action {
+            // a held key does these only once
+            Action::Suspend | Action::CloseActive | Action::Command(_) | Action::Profile(_) if self.held => return None,
             Action::Suspend => {
                 toggle_suspend();
                 None
@@ -926,8 +954,10 @@ impl App {
                 }
             }
             Action::CloseActive => {
-                if self.clients.iter().any(|c| c.eve == now && !c.is_program()) {
-                    close(now);
+                // SAFETY: state query
+                let fg = unsafe { GetForegroundWindow() };
+                if self.clients.iter().any(|c| c.eve == fg && !c.is_program()) {
+                    close(fg);
                 }
                 None
             }
@@ -1103,12 +1133,12 @@ impl App {
     }
     pub fn close_all(&self) {
         let x = &self.cfg.extra;
-        // SAFETY: state query
-        let fg = unsafe { GetForegroundWindow() };
+        // the client used last: the tray menu itself takes the focus away
+        let active = self.history.iter().find(|h| self.clients.iter().any(|c| c.eve == **h && !c.is_program()));
         for c in self.clients.iter().filter(|c| !c.is_program()) {
-            let keep = x.dont_close.contains(&c.name)
+            let keep = x.dont_close.contains(&c.name.to_lowercase())
                 || x.keep_login && c.name.is_empty()
-                || x.keep_active && c.eve == fg
+                || x.keep_active && active == Some(&c.eve)
                 || x.keep_excluded_open && c.excluded
                 || x.keep_quick_open && c.quick.is_some();
             if !keep {
@@ -1142,18 +1172,19 @@ impl App {
         }
         self.programs.1 = Some(Instant::now());
         let mut wanted: Vec<&Program> = x.programs.iter().map(|p| &p.0).chain(x.program_groups.iter().flat_map(|g| &g.programs)).collect();
+        wanted.sort_by_key(|p| (p.1.is_empty(), *p));
         wanted.dedup();
         let mut open: Vec<(Program, isize)> = vec![];
         if !wanted.is_empty() {
             let old = lock(&PROGRAMS).clone();
             let windows = program_windows();
             for p in wanted {
-                let fits = |w: &&(HWND, String, String)| w.1.eq_ignore_ascii_case(&p.0) && (p.1.is_empty() || w.2 == p.1) && !self.clients.iter().any(|c| c.eve == w.0 && !c.is_program());
-                // the same window as before, or the top one
+                let fits = |w: &&(HWND, String, String)| w.1.eq_ignore_ascii_case(&p.0) && w.2.contains(&p.1) && !self.clients.iter().any(|c| c.eve == w.0 && !c.is_program());
+                // the same window as before, the one with exactly this title, or the top one
                 let same = old.iter().find(|o| o.0 == *p).and_then(|o| windows.iter().filter(fits).find(|w| w.0 as isize == o.1));
-                if !open.iter().any(|o| o.0 == *p)
-                    && let Some(w) = same.or_else(|| windows.iter().find(fits))
-                {
+                let free = |w: &&(HWND, String, String)| !open.iter().any(|o| o.1 == w.0 as isize);
+                let exact = windows.iter().filter(fits).find(|w| w.2 == p.1);
+                if let Some(w) = same.filter(free).or(exact).or_else(|| windows.iter().filter(fits).find(free)).or_else(|| windows.iter().find(fits)) {
                     open.push((p.clone(), w.0 as isize));
                 }
             }
@@ -1277,13 +1308,14 @@ impl App {
     }
     /// Thumbnails without a saved place make room for the others.
     fn make_room(&mut self) {
-        if !(self.cfg.extra.place_unsaved && self.cfg.extra.place_free) {
+        let (named, login) = (self.cfg.extra.place_unsaved, self.cfg.extra.place_login);
+        if !self.cfg.extra.place_free {
             return;
         }
         for i in 0..self.clients.len() {
             let c = &self.clients[i];
             let r = window_rect(c.thumb);
-            if !c.name.is_empty() && self.settings.thumb_pos(&c.name).or_else(|| self.settings.thumb_pos(c.key())).is_none() && self.other_rects(i).iter().any(|o| place::overlap(&r, o)) {
+            if (if c.name.is_empty() { login } else { named }) && self.settings.thumb_pos(&c.name).or_else(|| self.settings.thumb_pos(c.key())).is_none() && self.other_rects(i).iter().any(|o| place::overlap(&r, o)) {
                 self.auto_place(i);
             }
         }
@@ -1321,7 +1353,7 @@ impl App {
     }
     /// A held group hotkey switches only so often.
     fn too_fast(&mut self) -> bool {
-        let fast = self.last_cycle.is_some_and(|t| t.elapsed() < Duration::from_millis(self.cfg.extra.cycle_delay as u64));
+        let fast = self.held && self.last_cycle.is_some_and(|t| t.elapsed() < Duration::from_millis(self.cfg.extra.cycle_delay as u64));
         if !fast {
             self.last_cycle = Some(Instant::now());
         }
@@ -1485,12 +1517,20 @@ impl App {
 
     /// Settings from the settings window. Thumbnails stay where they are, unless their place was changed there.
     #[cfg(feature = "new")]
-    pub fn apply(&mut self, s: Settings) {
-        let rects: Vec<_> = self.clients.iter().map(|c| (c.eve, window_rect(c.thumb))).collect();
-        let old = std::mem::replace(&mut self.settings, s);
+    pub fn apply(&mut self, s: Settings, renamed: &[(String, String)]) {
+        let rects = self.places();
+        let mut old = std::mem::replace(&mut self.settings, s);
+        for (from, to) in renamed {
+            old.rename_profile(from, to);
+        }
+        let other = |path: &[&str]| old.get(path) != self.settings.get(path);
+        let moved = old.profile() != self.settings.profile() || other(&["g", "ThumbnailStartLocation"]);
+        if other(&["p", "Thumbnails Visuals", "AnonymousNames"]) {
+            self.aliases.clear();
+        }
         self.changed();
-        self.rebuild();
-        if old.profile() != self.settings.profile() || old.get(&["g", "ThumbnailStartLocation"]) != self.settings.get(&["g", "ThumbnailStartLocation"]) {
+        self.restart(true);
+        if moved {
             return;
         }
         for (eve, r) in rects {
@@ -1498,6 +1538,9 @@ impl App {
                 self.place_thumb(i, r);
             }
         }
+    }
+    fn places(&self) -> Vec<(HWND, Rect4)> {
+        self.clients.iter().map(|c| (c.eve, window_rect(c.thumb))).collect()
     }
     pub fn extra(&self) -> &Extra {
         &self.cfg.extra
@@ -1526,7 +1569,15 @@ impl App {
             }
             "AnonymizeThumbnails" => (0..self.clients.len()).for_each(|i| self.set_text(i)),
             "AutoSaveThumbnailPositions" if on => self.save_thumb_positions(),
-            "ShowThumbnailsAlwaysOnTop" => self.rebuild(),
+            "ShowThumbnailsAlwaysOnTop" => {
+                let rects = self.places();
+                self.restart(true);
+                for (eve, r) in rects {
+                    if let Some(i) = self.clients.iter().position(|c| c.eve == eve) {
+                        self.place_thumb(i, r);
+                    }
+                }
+            }
             _ => {}
         }
     }

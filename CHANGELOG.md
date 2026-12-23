@@ -14,7 +14,8 @@ New:
 
 - One small exe (about 750 KB instead of 1.5 MB) that no longer contains AutoHotkey. Less than half the memory, and the border of the active client appears a little sooner. Switching itself takes the same time as before.
 - On the first start in a folder without settings the program offers to take over the settings of an older version.
-- Settings files of the EVE-X-Preview by khivus are converted. Before, their profile names were kept but positions, looks and character hotkeys were lost. The README lists what is not taken over.
+- A fourth variant, **New**: Ultimate plus the functions of the EVE-X-Preview by khivus. Alerts with text, flashing border and sound; incoming DPS with damage types; hotkeys for the previous client, login screens, all logged-in characters and more; Quick Group; mouse actions of your choice; automatic placement; own or random names; other programs; profiles that share settings. It has a new settings window with search, light and dark. No update check and no network. High, Systems and Ultimate do not change.
+- Settings files of the EVE-X-Preview by khivus are converted; New keeps all of them that it has functions for. Before, their profile names were kept but positions, looks and character hotkeys were lost. The README lists what is not taken over.
 - `--diag` writes a diagnostic log in every variant; it replaces the Test variant.
 
 Fixed:
@@ -31,7 +32,9 @@ Fixed:
 - A save that fails because another program has the file open for a moment is repeated.
 - Characters whose name starts with the word "Eve" (like "Eve Smith") now work in groups, custom colours and "Dont Minimize Clients".
 - A held hotkey no longer types into the client it has just switched to.
-- Hotkeys no longer act while you type a name for a new profile or group.
+- Hotkeys, also "Suspend Hotkeys", no longer act while you type in the settings window or a name for a new profile or group.
+- Holding the key for "Suspend Hotkeys" no longer turns it on and off again and again.
+- Of several hotkeys with `*`, the one with the most modifiers counts: with `*Tab` and `*+Tab`, Shift+Tab is the second one.
 
 Changed:
 

@@ -58,7 +58,7 @@ pub fn live(h: &Hotkey) -> bool {
     }
     let clients = lock(&CLIENTS);
     let (possible, game) = match &h.scope {
-        Scope::Suspend => return !clients.is_empty(),
+        Scope::Suspend => (!clients.is_empty(), false),
         Scope::Names(names) => (clients.iter().any(|(_, n)| !n.is_empty() && names.contains(n)), true),
         Scope::Login => (clients.iter().any(|(_, n)| n.is_empty()), true),
         Scope::Clients => (!clients.is_empty(), true),
