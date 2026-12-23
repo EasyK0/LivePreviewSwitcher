@@ -240,11 +240,9 @@ impl App {
         for c in &old {
             destroy(c);
         }
-        lock(&CLIENTS).clear();
         // messages of the settings before that are not shown yet
         let warned = std::mem::take(&mut self.warned);
         self.warnings.retain(|w| !warned.contains(w));
-        self.names.clear();
         self.active = null_mut();
         self.lit = null_mut();
         self.hiding = false;
@@ -460,9 +458,23 @@ impl App {
             self.update_hotkeys();
         }
         let mut found: Vec<(HWND, String)> = self.find_clients().into_iter().map(|h| (h, String::new())).collect();
-        found.extend(self.find_programs());
+        let programs = self.find_programs().into_iter().filter(|p| !found.iter().any(|f| f.0 == p.0)).collect::<Vec<_>>();
+        found.extend(programs);
         // after a restart in the same order as before; otherwise the one used last is the first
         found.sort_by_key(|f| self.old.iter().position(|o| o.0 == f.0).unwrap_or(usize::MAX));
+        // windows of programs whose title fits another line of the list now
+        let line = |c: &Client| found.iter().find(|f| f.0 == c.eve && f.1 != c.program).map(|f| f.1.clone());
+        let lines: Vec<(usize, String)> = self.clients.iter().enumerate().filter_map(|(i, c)| Some((i, line(c)?))).collect();
+        for (i, program) in &lines {
+            self.clients[*i].program.clone_from(program);
+        }
+        for (i, _) in lines {
+            if self.saved_place(i).is_some() {
+                self.go_home(i);
+            }
+            self.set_text(i);
+            self.refresh(i);
+        }
         let mut changed = false;
         for (eve, program) in &found {
             let (eve, title) = (*eve, window_text(*eve));
@@ -473,15 +485,6 @@ impl App {
                 }
                 Some(i) => {
                     self.clients[i].missing = None;
-                    if self.clients[i].program != *program {
-                        // the title fits another line of the list of programs now
-                        self.clients[i].program.clone_from(program);
-                        if self.saved_place(i).is_some() {
-                            self.go_home(i);
-                        }
-                        self.set_text(i);
-                        self.refresh(i);
-                    }
                     if self.clients[i].title != title {
                         self.rename(i, title);
                         changed = true;
@@ -593,9 +596,7 @@ impl App {
     /// Shows or hides what is hidden only for the active client.
     fn active_shown(&mut self) {
         let Some(i) = self.clients.iter().position(|c| c.eve == self.active) else { return };
-        if !self.show_pending {
-            self.refresh(i);
-        }
+        self.refresh(i);
         self.set_text(i);
         self.shape_border(i);
     }
@@ -1373,8 +1374,8 @@ impl App {
         let grid = self.grid(self.cfg.start.2, self.cfg.start.3);
         let find = |taken: &[Rect4]| grid.free_anywhere(taken, &place::monitors()).filter(|_| x.place_free);
         // a character does not get the place of one that is not running, unless there is no other
-        let own = &self.clients[i].name;
-        let offline = self.settings.keys(&["p", "Thumbnail Positions"]).into_iter().filter(|n| !own.is_empty() && n != own).filter_map(|n| self.settings.thumb_pos(&n));
+        let own = self.place_key(i);
+        let offline = self.settings.keys(&["p", "Thumbnail Positions"]).into_iter().filter(|n| !own.is_empty() && *n != own).filter_map(|n| self.settings.thumb_pos(&n));
         let mut spot = find(&offline.chain(running.iter().copied()).collect::<Vec<_>>()).or_else(|| find(&running));
         // one that has a place stays there when no other one is free
         if !x.place_free || spot.is_none() && window_rect(self.clients[i].thumb) == self.cfg.start {
@@ -1414,10 +1415,12 @@ impl App {
     fn saved_place(&self, i: usize) -> Option<Rect4> {
         [self.place_key(i), &self.clients[i].name].into_iter().filter(|n| !n.is_empty()).find_map(|n| self.settings.thumb_pos(n))
     }
-    /// To its saved place or a free one. A login screen does not cover others at the place of its character.
+    /// To its saved place or a free one. A login screen does not cover others at the place of its character,
+    /// except login screens that have no place of their own.
     fn go_home(&mut self, i: usize) {
-        let login = self.clients[i].key().is_empty();
-        match self.saved_place(i).filter(|r| !(login && self.cfg.extra.place_free && place::covered(*r, &self.other_rects(i)))) {
+        let login = |n: usize| self.clients[n].key().is_empty();
+        let others = || (0..self.clients.len()).filter(|n| *n != i && !self.never_shown(*n) && !(login(*n) && self.saved_place(*n).is_none())).map(|n| window_rect(self.clients[n].thumb)).collect::<Vec<_>>();
+        match self.saved_place(i).filter(|r| !(login(i) && self.cfg.extra.place_free && place::covered(*r, &others()))) {
             Some(r) => {
                 self.settle(i, r);
                 self.make_room(&[i]);
@@ -1557,6 +1560,9 @@ impl App {
             }
             None => return,
         };
+        if let Some(d) = self.drag.take_if(|d| d.moved && self.cfg.extra.auto_save) {
+            self.save_moved(&d);
+        }
         if !self.cfg.extra.locked {
             self.drag = Some(Drag { thumb, all, from: cursor(), rects: self.rects(), resizing, moved: false, buttons: keys & (LEFT | RIGHT) });
             // SAFETY: our own window
@@ -1573,9 +1579,6 @@ impl App {
         let thumb = d.thumb;
         let next = self.cfg.extra.gestures.get(&(keys & 15));
         if keys & (LEFT | RIGHT) != 0 && matches!(next, Some(Gesture::Move { .. } | Gesture::Resize { .. })) {
-            if let Some(d) = self.drag.take_if(|d| d.moved && self.cfg.extra.auto_save) {
-                self.save_moved(&d);
-            }
             self.gesture(thumb, keys);
         } else {
             self.end_drag();

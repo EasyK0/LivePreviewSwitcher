@@ -1970,14 +1970,14 @@ fn mouse_down(p: (i32, i32)) {
         return;
     }
     ui(|u| u.pressed = Some((Instant::now(), p, act.clone())));
-    if last.is_some() && matches!(act, Act::NewGroup(_) | Act::DeleteGroup(_) | Act::Remove(..) | Act::Fleet(Do::Kick(_) | Do::KickGroup(_) | Do::InviteGroup(_) | Do::Command(_) | Do::RemoveWing(_) | Do::RemoveSquad(..) | Do::Take(_) | Do::Invite(_) | Do::Login)) {
+    if last.is_some() && matches!(act, Act::NewGroup(_) | Act::DeleteGroup(_) | Act::Remove(..) | Act::Move(..) | Act::Test | Act::Fleet(Do::Kick(_) | Do::KickGroup(_) | Do::InviteGroup(_) | Do::Command(_) | Do::RemoveWing(_) | Do::RemoveSquad(..) | Do::Take(_) | Do::Invite(_) | Do::Login)) {
         return; // the next one has moved under the mouse, or it would be done twice
     }
     // it can have moved or gone
     let Some(Some((r, _))) = ui(|u| u.rect_of(&act)) else { return };
     ui(|u| u.focus = Some(act.clone()));
     match &act {
-        Act::Record(slot) if recording.as_ref() == Some(slot) => {}
+        Act::Record(slot) if recording.as_ref() == Some(slot) && last.is_none() => {}
         Act::Slide(slot, kind) => {
             ui(|u| u.drag = Some(Drag::Slider(slot.clone(), *kind, r)));
             unsafe { SetCapture(WINDOW.get()) };
@@ -2109,7 +2109,12 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, w: usize, l: isize) -> is
             return unsafe { DefWindowProcW(h, m, w, l) };
         }
         WM_KILLFOCUS => stop_record(),
-        WM_SETTINGCHANGE => update(),
+        WM_SETTINGCHANGE => {
+            update();
+            // the input field too, light or dark can have changed
+            // SAFETY: our own window
+            unsafe { RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN) };
+        }
         WM_COMMAND if (w >> 16) as u32 == EN_KILLFOCUS && l != 0 => _ = end_edit(true),
         WM_COMMAND if (w >> 16) as u32 == EN_CHANGE && l != 0 => {
             let searching = ui(|u| u.edit.as_ref().is_some_and(|e| e.slot == Slot::Search && e.h == l as HWND)) == Some(true);

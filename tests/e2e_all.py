@@ -164,12 +164,28 @@ def spot(s, act, dx=None, dy=None):
     u.SetWindowPos(s.h, None, 40, 180, 1180, 800, 4)
     x, y, a, b, *_ = s.scroll_to(act); p = W.POINT(int(x) + (int(a) // 2 if dx is None else dx), int(y) + (int(b) // 2 if dy is None else dy)); u.ClientToScreen(W.HWND(s.h), C.byref(p)); return p.x, p.y
 
+def t_held_key_after_its_modifier(w):
+    """Ctrl+F13 is the group, F13 a character. Ctrl is let go before F13, which goes on repeating."""
+    w.start(new()); w.focus(w.clients[NAMES[1]]); key('ctrl', True); key('f13', True); w.active(NAMES[2]); time.sleep(0.3); key('ctrl', False)
+    for _ in range(5): time.sleep(0.03); key('f13', True)
+    time.sleep(0.3); w.active(NAMES[2]); key('f13', False); w.tap('f13'); w.active(NAMES[0]); got = w.keys(w.clients[NAMES[2]]); assert got == ['up 11'], got
+
+def t_shortcut_after_profile_change(w):
+    """A shortcut right after the one for a profile, while the thumbnails are made again."""
+    s = new(); s['_Profiles']['Other'] = json.loads(json.dumps(s['_Profiles']['T'])); s['_Profiles']['Other']['ActivationHotkey'] = 'F21'; s['_Profiles']['T']['ActivationHotkey'] = 'F22'; w.start(s)
+    for i, k in enumerate(('f21', 'f22', 'f21', 'f22')): a, b = NAMES[i % 2], NAMES[1 - i % 2]; w.focus(w.clients[a]); key(k, True); key(k, False); time.sleep(0.03 + 0.02 * i); w.tap(f'f{14 - i % 2}'); w.active(b); got = [k for k in w.keys(w.clients[a]) if not k.endswith('E7')]; assert not got, got; time.sleep(0.4)
+
+def t_modifier_alone_and_mouse(w):
+    """Ctrl as a shortcut does nothing after a click with Ctrl."""
+    s = new(); s['_Profiles']['T']['Hotkeys'] = [{NAMES[1]: 'Ctrl'}]; w.start(s); h = w.clients[NAMES[0]]; w.focus(h); x, y, a, b = rect(h); move(x + a // 2, y + b // 2); key('lctrl', True); mouse(2); mouse(4); key('lctrl', False); time.sleep(0.3); assert fg() == h, title(fg()); w.tap('lctrl'); w.active(NAMES[1])
+
 def t_double_clicks(w):
     """With the real mouse."""
     def twice(at): move(*at); mouse(2); mouse(4); mouse(2); mouse(4); time.sleep(0.2)
     w.start(new()); s = Gui(w); w.focus(s.h); s.page('Event alerts'); at = spot(s, 'EditEvent'); time.sleep(0.6); twice(at); assert s.has('All alerts'), 'the second press does not go back'
     s.page('Layout'); time.sleep(0.6); twice(spot(s, 'Edit(Path(["g", "ThumbnailStartLocation", "width"])', 40)); [(key(k, True), key(k, False)) for k in '345']; time.sleep(0.1); b = C.create_unicode_buffer(20); u.SendMessageW(s.field(), 0xD, 20, C.addressof(b)); assert b.value == '345', b.value; key('esc', True); key('esc', False); time.sleep(0.1)
     s.page('Character groups'); at = spot(s, 'NewGroup(false)'); time.sleep(0.6); twice(at); assert s.has('New group') and not s.has('New group 2'), 'one group'; s.click('Discard')
+    names = lambda: [i[5] for i in s.items() if any(n in i[5] for n in NAMES)]; old = names(); at = spot(s, 'Move(Members(false), 1, -1)' if s.find('Move(Members(false), 1, -1)') else 'Move('); time.sleep(0.6); twice(at); assert names() != old, 'moved once, not back'; s.click('Discard')
     s.page('Mouse actions'); at = spot(s, 'Choose(Gesture("CloseClient")'); menu = lambda: any(map(visible, wins('#32768', w.app.pid))); time.sleep(0.6); move(*at); mouse(2); mouse(4); until(menu, 'menu'); time.sleep(0.6); mouse(2); mouse(4); time.sleep(0.3); assert not menu(), 'the second click closes it'
 
 def t_open_field(w):
@@ -490,6 +506,38 @@ def t_places_of_programs(w):
     w.client('EVE - Finn Tarrow'); until(lambda: 'Finn Tarrow' in w.thumbs(), 'one more'); time.sleep(0.2); row = lambda: sorted(w.thumbs(), key=lambda n: rect(w.thumbs()[n])[:2][::-1]); old = row(); assert old[4:] == ['My notes', 'Finn Tarrow'], old; w.menu('Reload'); time.sleep(0.5); assert row() == old, (old, row())
     w.stop(); s['_Profiles']['T']['Thumbnail Positions'] = {'My': dict(x=600, y=400, width=250, height=140), 'other.exe': dict(x=600, y=600, width=250, height=140), 'My notes': dict(x=900, y=600, width=250, height=140)}; w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 6, 'thumbnails', 5)
     assert rect(w.thumbs()['My notes'])[:2] == (600, 400); rename(o, 'Something else'); until(lambda: rect(w.thumbs().get('Something else', 0))[:2] == (600, 600), 'the other line', 5); rename(o, 'My notes'); until(lambda: rect(w.thumbs().get('My notes', 0))[:2] == (600, 400), 'the first line again', 5)
+
+def t_login_screens_after_reload(w):
+    """A login screen without a place makes room for one that has a place, and a place of somebody who is not running is not saved for another."""
+    A, Z = NAMES[0], 'Zed Quill'; s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1)); s['_Profiles']['T']['Thumbnail Positions'] = {n: dict(x=20 + 270 * i, y=60, width=250, height=140) for i, n in enumerate(NAMES)}; b = w.client('EVE'); w.clients.pop('EVE'); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5)
+    a = w.clients[A]; rename(a, 'EVE'); until(lambda: A not in w.thumbs(), 'logged out'); w.menu('Reload'); time.sleep(0.5); rename(a, 'EVE - ' + Z); until(lambda: Z in w.thumbs(), 'somebody else'); w.menu('Reload'); time.sleep(0.5); rename(b, 'EVE - Yara Finch'); until(lambda: 'Yara Finch' in w.thumbs(), 'on the other one')
+    for h in (a, b): rename(h, 'EVE')
+    until(lambda: Z not in w.thumbs(), 'logged out'); w.menu('Reload'); time.sleep(0.5); w.menu('Save Thumbnail Positions'); time.sleep(0.4); p = w.profile()['Thumbnail Positions']; assert Z in p and not any(place_of(p[Z], p[n]) for n in NAMES), p
+def place_of(a, b): return abs(a['x'] - b['x']) < 125 and abs(a['y'] - b['y']) < 70
+
+def t_login_screen_goes_back(w):
+    """Reload with two login screens: the one with a saved place gets it, although the other one comes first."""
+    s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1)); s['_Profiles']['T']['Thumbnail Positions'] = {n: dict(x=20 + 300 * i, y=60 + 200 * (i > 0), width=250, height=140) for i, n in enumerate(NAMES)}; w.start(s); w.client('EVE'); w.clients.pop('EVE'); until(lambda: '' in w.thumbs(), 'login screen'); time.sleep(0.2)
+    rename(w.clients[NAMES[0]], 'EVE'); until(lambda: NAMES[0] not in w.thumbs(), 'logged out'); places = lambda: sorted(rect(h)[:2] for h in wins('LpsThumb', w.app.pid) if e2e.title(h) == ''); old = places(); assert (20, 60) in old, old; w.menu('Reload'); time.sleep(0.5); assert (20, 60) in places(), (old, places())
+
+def t_game_in_the_list_of_programs(w):
+    """A line for the game itself in the list of programs changes nothing for the clients."""
+    s = new(); s['_Profiles']['T']['Non-EVE Applications'] = dict(NonEVEHotkeys=dict(exe=['testgame.exe'], title=[''], hotkey=['F17'])); w.start(s); time.sleep(1.5); assert len(w.thumbs()) == 4
+    for a, b in ((0, 1), (0, 2), (0, 3), (1, 0)): w.focus(w.clients[NAMES[a]]); e2e.drag(w, w.center(NAMES[b]), (w.center(NAMES[b])[0], w.center(NAMES[b])[1] + 200)); r = rect(w.thumbs()[NAMES[b]]); time.sleep(1.2); assert rect(w.thumbs()[NAMES[b]]) == r, 'it stays where it was dragged'
+    for i, n in enumerate(NAMES): w.focus(w.clients[NAMES[i - 1]]); w.tap(f'f{13 + i}'); w.active(n)
+
+def t_buttons_one_after_the_other(w):
+    """Moving all thumbnails and then resizing one without letting go: both are saved."""
+    s = new(Thumbnails_Behavior=dict(AutoSaveThumbnailPositions=1)); s['global_Settings']['ThumbnailSnap'] = 0; w.start(s); w.focus(w.clients[NAMES[0]]); x, y = w.center(NAMES[1]); move(x, y); e2e.key('lctrl', True); mouse(8)
+    for i in range(1, 6): move(x + 10 * i, y + 40 * i)
+    mouse(2)
+    for i in range(1, 6): move(x + 50 + 6 * i, y + 200 + 4 * i)
+    mouse(4); mouse(0x10); e2e.key('lctrl', False); time.sleep(0.4); at = {n: rect(h) for n, h in w.thumbs().items()}; p = w.profile()['Thumbnail Positions']; assert {n: tuple(p[n][k] for k in ('x', 'y', 'width', 'height')) for n in NAMES} == at and at[NAMES[2]][1] >= 200, (p, at)
+
+def t_active_one_comes_back(w):
+    """The hidden thumbnail of the active client comes back when EVE is left, also when somebody logs in at that moment."""
+    s = new(Thumbnails_Behavior=dict(HideThumbForActiveWin=1)); s['_Profiles']['T']['Thumbnail Settings']['HideThumbnailsOnLostFocus'] = 0; o = w.client('Other program', w.other); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 4, 'thumbnails', 5); w.focus(w.clients[NAMES[0]]); until(lambda: not visible(w.thumbs()[NAMES[0]]), 'hidden')
+    w.focus(o); rename(w.clients[NAMES[1]], 'EVE - Finn Tarrow'); until(lambda: visible(w.thumbs()[NAMES[0]]), 'shown again', 2)
 
 def t_pile_of_login_screens(w):
     """Without the search for free places: login screens in a pile go to places of their own when somebody logs in there."""

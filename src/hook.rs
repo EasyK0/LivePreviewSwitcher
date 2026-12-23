@@ -15,8 +15,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 pub const OWN_INPUT: usize = 0x4C50_5357;
 /// Marks a key release that is only meant for Windows itself, see `keyboard`.
 const OWN_RELEASE: usize = 0x4C50_5358;
-/// Scan code of the left Ctrl that Windows adds to AltGr. Nobody has pressed this key.
-const ALTGR_CTRL: u32 = 0x21D;
+/// Scan codes of keys that nobody has pressed: the left Ctrl that Windows adds to AltGr, and the Shift keys it
+/// lets go for a moment for the number pad.
+const NOT_PRESSED: [u32; 3] = [0x21D, 0x22A, 0x236];
 static THREAD: AtomicU32 = AtomicU32::new(0);
 
 thread_local!(static ENGINE: RefCell<Engine> = RefCell::default());
@@ -46,7 +47,7 @@ unsafe extern "system" fn keyboard(code: i32, w: usize, l: isize) -> isize {
         if k.dwExtraInfo == OWN_RELEASE {
             return 1;
         }
-        if k.dwExtraInfo != OWN_INPUT && k.scanCode != ALTGR_CTRL {
+        if k.dwExtraInfo != OWN_INPUT && !NOT_PRESSED.contains(&k.scanCode) {
             let sc = (k.scanCode as u16 & 0xFF) | ((k.flags & LLKHF_EXTENDED != 0) as u16 * 0x100);
             let down = matches!(w as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
             if handle(Event { vk: k.vkCode as u16, sc, down, time: k.time }) {
@@ -123,7 +124,7 @@ pub fn start() {
                 }
             };
             set(&mut kb, keys().any(|k| !k.is_mouse()), WH_KEYBOARD_LL, keyboard);
-            set(&mut ms, keys().any(|k| k.is_mouse()), WH_MOUSE_LL, mouse);
+            set(&mut ms, keys().any(|k| k.is_mouse()) || list.iter().any(|h| h.is_modifier_alone()), WH_MOUSE_LL, mouse);
         }
     });
 }
