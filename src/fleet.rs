@@ -321,6 +321,86 @@ impl Data {
     fn name(&self, id: u64) -> String {
         self.names.get(&id).cloned().unwrap_or_else(|| format!("#{id}"))
     }
+    /// Saves a group; no pilots = deletes it.
+    pub fn set_group(&mut self, name: &str, ids: Vec<u64>) {
+        if ids.is_empty() {
+            self.groups.remove(name);
+            if self.group == name {
+                self.group.clear();
+            }
+        } else {
+            self.groups.insert(name.into(), ids);
+        }
+    }
+    pub fn rename_group(&mut self, old: &str, new: &str) {
+        if let Some(ids) = self.groups.remove(old) {
+            self.groups.insert(new.into(), ids);
+            if self.group == old {
+                self.group = new.into();
+            }
+        }
+    }
+    pub fn use_group(&mut self, name: &str) {
+        self.group = name.into();
+    }
+    /// Saves an empty folder, renames one (`old`) or deletes it (`new` is empty).
+    pub fn set_folder(&mut self, old: &str, new: &str) {
+        if !old.is_empty() && !self.folders.contains_key(old) {
+            return; // it has another name already
+        }
+        let ids = self.folders.remove(old).unwrap_or_default();
+        let shut = self.shut.remove(old);
+        if !new.is_empty() {
+            self.folders.insert(new.into(), ids);
+            if shut {
+                self.shut.insert(new.into());
+            }
+        }
+    }
+    pub fn toggle_folder(&mut self, name: &str) {
+        if !self.shut.remove(name) {
+            self.shut.insert(name.into());
+        }
+    }
+    /// A pilot is in one folder at most; "" = in none.
+    pub fn move_to_folder(&mut self, id: u64, to: &str) {
+        if !to.is_empty() && !self.folders.contains_key(to) {
+            return;
+        }
+        for (name, ids) in &mut self.folders {
+            if name != to {
+                ids.retain(|i| *i != id);
+            } else if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    /// Saves a layout. `old` = its name until now.
+    pub fn set_layout(&mut self, old: &str, name: &str, layout: Layout) {
+        if !old.is_empty() && old != name {
+            self.layouts.remove(old);
+            if self.layout == old {
+                self.layout = name.into();
+            }
+        }
+        self.layouts.insert(name.into(), layout);
+    }
+    pub fn delete_layout(&mut self, name: &str) {
+        self.layouts.remove(name);
+        if self.layout == name {
+            self.layout.clear();
+        }
+    }
+    pub fn use_layout(&mut self, name: &str) {
+        self.layout = name.into();
+    }
+    /// Who is in the fleet now stays in the history, as in the first fleet.
+    pub fn clear_history(&mut self, here: &[u64]) {
+        self.history.retain(|id, h| {
+            h.times = 1;
+            here.contains(id)
+        });
+    }
 }
 
 /// Status 0 = no answer.
@@ -1162,74 +1242,23 @@ impl Desk {
             Command::Arrange => self.arrange(&self.data.layout.clone()),
         }
         if self.log.first() == before.as_ref() {
-            self.say(match command {
+            let mut text = match command {
                 Command::KickGroup => "There is nobody to kick",
                 Command::Arrange => "Everybody has the right seat",
                 _ => "There is nobody to invite",
-            }.into());
+            }.to_string();
+            if command != Command::KickGroup && !self.pending.is_empty() {
+                text += &format!(", {} must still accept", self.pending.len());
+            }
+            self.say(text);
         }
     }
 
     // --- groups, folders, layouts, history ---
 
-    /// Saves a group; no pilots = deletes it.
-    pub fn set_group(&mut self, name: &str, ids: Vec<u64>) {
-        if ids.is_empty() {
-            self.data.groups.remove(name);
-            if self.data.group == name {
-                self.data.group.clear();
-            }
-        } else {
-            self.data.groups.insert(name.into(), ids);
-        }
-        self.save();
-    }
-    pub fn rename_group(&mut self, old: &str, new: &str) {
-        if let Some(ids) = self.data.groups.remove(old) {
-            self.data.groups.insert(new.into(), ids);
-            if self.data.group == old {
-                self.data.group = new.into();
-            }
-            self.save();
-        }
-    }
-    pub fn use_group(&mut self, name: &str) {
-        self.data.group = name.into();
-        self.save();
-    }
-    /// Saves an empty folder, renames one (`old`) or deletes it (`new` is empty).
-    pub fn set_folder(&mut self, old: &str, new: &str) {
-        if !old.is_empty() && !self.data.folders.contains_key(old) {
-            return; // it has another name already
-        }
-        let ids = self.data.folders.remove(old).unwrap_or_default();
-        let shut = self.data.shut.remove(old);
-        if !new.is_empty() {
-            self.data.folders.insert(new.into(), ids);
-            if shut {
-                self.data.shut.insert(new.into());
-            }
-        }
-        self.save();
-    }
-    pub fn toggle_folder(&mut self, name: &str) {
-        if !self.data.shut.remove(name) {
-            self.data.shut.insert(name.into());
-        }
-        self.save();
-    }
-    /// A pilot is in one folder at most; "" = in none.
-    pub fn move_to_folder(&mut self, id: u64, to: &str) {
-        if !to.is_empty() && !self.data.folders.contains_key(to) {
-            return;
-        }
-        for (name, ids) in &mut self.data.folders {
-            if name != to {
-                ids.retain(|i| *i != id);
-            } else if !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
+    /// Changes the saved lists.
+    pub fn change(&mut self, f: impl Fn(&mut Data)) {
+        f(&mut self.data);
         self.save();
     }
     pub fn save_layout(&mut self, name: &str) {
@@ -1253,36 +1282,10 @@ impl Desk {
         });
         self.set_layout("", name, Layout::new(wings.iter().map(|w| w.1.len()).collect(), seats.collect()));
     }
-    /// Saves a layout. `old` = its name until now.
     pub fn set_layout(&mut self, old: &str, name: &str, layout: Layout) {
-        if !old.is_empty() && old != name {
-            self.data.layouts.remove(old);
-            if self.data.layout == old {
-                self.data.layout = name.into();
-            }
-        }
-        self.data.layouts.insert(name.into(), layout);
+        self.data.set_layout(old, name, layout);
         self.save();
         self.say(format!("Layout {name} saved"));
-    }
-    pub fn delete_layout(&mut self, name: &str) {
-        self.data.layouts.remove(name);
-        if self.data.layout == name {
-            self.data.layout.clear();
-        }
-        self.save();
-    }
-    pub fn use_layout(&mut self, name: &str) {
-        self.data.layout = name.into();
-        self.save();
-    }
-    pub fn clear_history(&mut self) {
-        self.data.history.clear();
-        // who is in the fleet now is a pilot of a fleet all the same
-        for m in &self.members {
-            self.data.history.insert(m.id, Seen { name: self.data.name(m.id), last: self.now(), times: 1, fleet: self.fleet });
-        }
-        self.save();
     }
     /// Takes over everything that PochvenFleetMaker has saved. What is here already can be newer and stays.
     pub fn take_over(&mut self, from: &Value) {
@@ -1875,7 +1878,7 @@ mod tests {
         assert_eq!((t.inside(), t.d.log[0].text.as_str()), (vec![1000, 1002, 1003], "Kicked 8: Pilot 4, Pilot 5 and 6 more"));
         t.d.command(Command::InviteBack);
         t.d.command(Command::InviteBack); // sends nothing twice
-        assert_eq!(t.invited(), (1004..1012).collect::<Vec<_>>());
+        assert_eq!((t.invited(), t.d.log[0].text.as_str()), ((1004..1012).collect::<Vec<_>>(), "There is nobody to invite, 8 must still accept"));
         t.d.command(Command::InviteAll);
         // 1019 is refused
         assert_eq!(t.invited()[8..], [1001, 1012, 1013, 1014, 1015, 1016, 1017, 1018]);
@@ -2045,15 +2048,15 @@ mod tests {
     #[test]
     fn folders() {
         let mut t = Test::empty("folders");
-        t.d.set_folder("", "Logi");
-        t.d.move_to_folder(1001, "Logi");
-        t.d.set_folder("Logi", "Logistics");
-        t.d.set_folder("Logi", "Logistics"); // clicked twice
-        t.d.move_to_folder(1001, "Logi"); // it has another name now
+        t.d.data.set_folder("", "Logi");
+        t.d.data.move_to_folder(1001, "Logi");
+        t.d.data.set_folder("Logi", "Logistics");
+        t.d.data.set_folder("Logi", "Logistics"); // clicked twice
+        t.d.data.move_to_folder(1001, "Logi"); // it has another name now
         assert_eq!(t.d.data.folders, Lists::from([("Logistics".into(), vec![1001])]));
-        t.d.move_to_folder(1001, "");
+        t.d.data.move_to_folder(1001, "");
         assert!(t.d.data.folders["Logistics"].is_empty());
-        t.d.set_folder("Logistics", "");
+        t.d.data.set_folder("Logistics", "");
         assert!(t.d.data.folders.is_empty());
     }
     #[test]
@@ -2104,7 +2107,7 @@ mod tests {
     fn layout_for_every_invite() {
         let mut t = Test::new("seats");
         t.d.set_layout("", "L", Layout::new(vec![1, 2], vec![member(1012, Role::Member, 1, 1)]));
-        t.d.use_layout("L");
+        t.d.data.use_layout("L");
         t.d.invite(&[1013]);
         assert_eq!(t.game().wings.len(), 1); // nobody needs the second wing yet
         t.d.invite(&[1012]);
@@ -2119,7 +2122,7 @@ mod tests {
         assert_eq!((t.d.data.layout.as_str(), t.d.data.layouts.len()), ("M", 1));
         t.d.invite(&[1014]);
         assert!(t.game().moves.is_empty());
-        t.d.delete_layout("M");
+        t.d.data.delete_layout("M");
         assert_eq!(t.d.data.layout, "");
     }
     #[test]
@@ -2135,13 +2138,14 @@ mod tests {
         assert_eq!((t.d.log[1].text.as_str(), t.d.log[1].bad), ("Invited Pilot 14, waiting for Accept", false));
         // the seats cannot be made: invited all the same
         t.later(60);
-        t.d.use_layout("L");
+        t.d.data.use_layout("L");
         t.d.set_layout("L", "L", Layout::new(vec![1, 1, 1], vec![member(1015, Role::Member, 2, 0)]));
         t.game().broken = Some(("/wings", 520));
         t.d.invite(&[1015]);
         assert_eq!((t.invited().last(), t.d.log[0].text.starts_with("The layout could not be used"), t.d.log[0].bad), (Some(&1015), true, true));
         // clearing the history leaves the ones who are here
-        t.d.clear_history();
+        let here = t.inside();
+        t.d.data.clear_history(&here);
         assert_eq!((t.d.data.history.len(), t.d.data.history[&1001].name.as_str(), t.d.data.history[&1001].times), (12, "Pilot 1", 1));
     }
     #[test]
@@ -2242,7 +2246,7 @@ mod tests {
     fn saves_again() {
         let mut t = Test::new("again");
         let path = std::mem::replace(&mut t.d.path, PathBuf::from("no such folder/x.json"));
-        t.d.use_group("");
+        t.d.data.use_group("");
         t.d.save();
         assert_eq!((t.d.unsaved, t.fails(), t.d.rest() <= Duration::from_secs(5)), (true, 1, true));
         t.d.path = path;
@@ -2328,20 +2332,20 @@ mod tests {
     #[test]
     fn groups_and_folders() {
         let mut t = Test::new("lists");
-        t.d.set_folder("", "Friends");
-        t.d.set_folder("", "Logi");
-        t.d.move_to_folder(1003, "Friends");
-        t.d.move_to_folder(1003, "Logi");
-        t.d.move_to_folder(1003, "Logi");
-        t.d.toggle_folder("Logi");
-        t.d.set_folder("Logi", "Logistics");
+        t.d.data.set_folder("", "Friends");
+        t.d.data.set_folder("", "Logi");
+        t.d.data.move_to_folder(1003, "Friends");
+        t.d.data.move_to_folder(1003, "Logi");
+        t.d.data.move_to_folder(1003, "Logi");
+        t.d.data.toggle_folder("Logi");
+        t.d.data.set_folder("Logi", "Logistics");
         assert_eq!((&t.d.data.folders["Friends"], &t.d.data.folders["Logistics"], t.d.data.shut.contains("Logistics")), (&vec![], &vec![1003], true));
-        t.d.move_to_folder(1003, "");
-        t.d.set_folder("Friends", "");
+        t.d.data.move_to_folder(1003, "");
+        t.d.data.set_folder("Friends", "");
         assert_eq!(t.d.data.folders, Lists::from([("Logistics".into(), vec![])]));
-        t.d.rename_group("Out 8", "Eight");
+        t.d.data.rename_group("Out 8", "Eight");
         assert_eq!((t.d.data.group.as_str(), t.d.data.groups["Eight"].len()), ("Eight", 8));
-        t.d.set_group("Eight", vec![]);
+        t.d.data.set_group("Eight", vec![]);
         assert_eq!((t.d.data.group.as_str(), t.d.data.groups.len()), ("", 0));
         assert_eq!((clean_name("  a b  "), clean_name(" "), clean_name(&"x".repeat(60)).unwrap().len()), (Some("a b".into()), None, 40));
     }

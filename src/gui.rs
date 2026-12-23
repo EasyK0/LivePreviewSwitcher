@@ -1868,15 +1868,17 @@ pub fn is_dialog_message(msg: &MSG) -> bool {
     true
 }
 fn mouse_down(p: (i32, i32)) {
-    let hit = ui(|u| {
+    let Some((hit, waits)) = ui(|u| {
         u.keys = false;
-        u.hit(p)
-    })
-    .flatten();
+        (u.hit(p), u.items.iter().any(|i| i.off && i.zone == Zone::Fixed && inside(i.r, p)))
+    }) else { return };
     // the text that is being changed is finished first
     ui(|u| u.next = hit.map(|h| h.0));
     let fine = end_edit(true);
-    let hit = ui(|u| u.next.take()).flatten();
+    let hit = ui(|u| {
+        // the text was the first change, only now there is something to apply
+        u.next.take().or_else(|| u.hit(p).map(|h| h.0).filter(|a| waits && matches!(a, Act::Apply | Act::Discard)))
+    }).flatten();
     // SAFETY: our own window
     unsafe { SetFocus(WINDOW.get()) };
     let recording = ui(|u| u.record.clone()).flatten();

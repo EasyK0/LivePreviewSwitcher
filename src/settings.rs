@@ -704,6 +704,11 @@ mod tests {
         assert_eq!(s.thumb_pos("Abe"), None);
         assert!(c.hidden.contains("Abe"));
         assert_eq!(c.highlight_width, 4); // missing in the profile: default
+        // one switch of a section that is missing changes only this one
+        let mut t = s.clone();
+        t.set(&["p", "Tray Menu Settings", "TrayMenuShortcuts", "Hide Thumbnails"], 0.into());
+        let (all, less) = (c.extra.tray, Cfg::new(&t).extra.tray);
+        assert!(all.contains("Hide Thumbnails") && !less.contains("Hide Thumbnails") && less.len() + 1 == all.len());
         assert_eq!(load(&d).root, s.root);
     }
     #[test]

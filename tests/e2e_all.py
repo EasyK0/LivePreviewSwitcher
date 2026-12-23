@@ -84,6 +84,7 @@ def t_apply_and_discard(w):
     s.type('Edit(Path(["p", "Thumbnail Settings", "ClientHighligtBorderthickness"])', '9'); s.type('Edit(Path(["p", "Thumbnail Settings", "ClientHighligtColor"])', '#12aB34'); s.click(on)
     s.apply(); until(lambda: ts(w.saved())['ShowClientHighlightBorder'] == 0, 'saved'); t = ts(w.saved()); assert (t['ClientHighligtBorderthickness'], t['ClientHighligtColor']) == (9, '12AB34'), t
     assert not s.find('Apply') and not s.has('Changes not')
+    s.type('Edit(Path(["p", "Thumbnail Settings", "ClientHighligtBorderthickness"])', '7', 0); x, y, a, b = (int(v) for v in next(i for i in s.items() if i[5] == 'Main("Apply")')[:4]); u.SendMessageW(s.h, 0x201, 1, s.at(x + a // 2, y + b // 2)); until(lambda: ts(w.saved())['ClientHighligtBorderthickness'] == 7, 'one click applies what is still being typed')
 
 def t_wrong_input(w):
     w.start(new()); s = Gui(w); size = 'Edit(Path(["p", "Thumbnail Settings", "ClientHighligtBorderthickness"])'
@@ -258,7 +259,8 @@ def t_move_all(w):
 
 def t_apply_keeps_places(w):
     w.start(new()); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 50, c[1] + 200)); r = rect(w.thumbs()[NAMES[1]]); s = Gui(w); s.click('Toggle(Path(["p", "Thumbnail Settings", "ShowAllColoredBorders"]))'); s.apply(); assert rect(w.thumbs()[NAMES[1]]) == r
-    s.page('Layout'); s.click('Do(ResetSizes)'); s.apply(); until(lambda: {rect(h)[2:] for h in w.thumbs().values()} == {(250, 140)}, 'start size')
+    s.page('Layout'); s.click('Toggle(Path(["p", "Thumbnails Behavior", "AutoSaveThumbnailPositions"]))'); s.apply(); until(lambda: tuple(w.profile()['Thumbnail Positions'][NAMES[1]][k] for k in ('x', 'y', 'width', 'height')) == r, 'saved when it is turned on')
+    s.click('Do(ResetSizes)'); s.apply(); until(lambda: {rect(h)[2:] for h in w.thumbs().values()} == {(250, 140)}, 'start size')
 
 def t_logout(w):
     w.start(new(Thumbnails_Behavior=dict(PreserveCharNameOnLogout=1), Hotkeys_Settings=dict(PreserveHotkeysOnLogout=1))); h = w.clients[NAMES[1]]; r = rect(w.thumbs()[NAMES[1]]); w.focus(w.clients[NAMES[0]]); rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); assert rect(w.thumbs()['']) == r, 'the place stays'
@@ -377,7 +379,9 @@ def t_fleet_no_answer(w):
 def t_fleet_exit_while_waiting(w):
     """What was saved last is on the disk, also when the servers let the program wait."""
     s, game = fleet(w, saved={}); s.page('Layouts'); s.click('Fleet(Design(""))'); s.type('Edit(Fleet(Design)', 'Late'); drag_to(s, f'Fleet(Carry(Pilot({pid(PILOTS[4])}, true)', 'Fleet(Spot(Squad(0, 0)))'); n = len(game.calls); game.broken = 'slow'; until(lambda: len(game.calls) > n, 'request that hangs', 9)
-    s.click('Fleet(Save)'); assert s.has('Heading("Late")') and 'Late' not in json.load(open(w.fleet, encoding='utf-8')).get('layouts', {}), 'shown, not saved yet'; w.stop(); assert 'Late' in json.load(open(w.fleet, encoding='utf-8'))['layouts']
+    s.type('Edit(Fleet(Folder)', 'Pack'); assert s.has('Heading("Pack")'), 'folder shown at once'; open_ = str(s.items()).count('Caret(true)'); s.click('Fleet(Carry(Folder("Pack")'); assert str(s.items()).count('Caret(true)') != open_, 'shut at once'
+    s.click('Fleet(Save)'); s.click('Fleet(UseLayout("Late"))'); assert s.has('Heading("Late")') and s.has('Stop using it') and 'Late' not in json.load(open(w.fleet, encoding='utf-8')).get('layouts', {}), 'shown, not saved yet'
+    w.stop(); f = json.load(open(w.fleet, encoding='utf-8')); assert 'Late' in f['layouts'] and f['folders'] == {'Pack': []} and f['settings']['layout'] == 'Late', f
 
 def t_fleet_full(w):
     """256 pilots, also in the smallest window."""
