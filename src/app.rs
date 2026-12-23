@@ -29,6 +29,7 @@ pub const TIMER_SAVE: usize = 5;
 pub const TIMER_ALERT: usize = 6;
 
 const OWN_KEY: u8 = 0xE8;
+const NOT_SAVED: &str = "The settings could not be saved";
 /// Lists of clients in `App::positions`.
 const LOGIN: &str = "\0login";
 const LOGGED_IN: &str = "\0logged in";
@@ -305,14 +306,17 @@ impl App {
             return;
         }
         match self.settings.save() {
-            Ok(()) => self.save_errors = 0,
+            Ok(()) => {
+                self.save_errors = 0;
+                self.warnings.retain(|w| !w.starts_with(NOT_SAVED));
+            }
             Err(e) => {
                 // often another program only has the file open for a moment
                 self.save_errors += 1;
                 self.timer(TIMER_SAVE, 1000);
                 diag::log(&format!("save failed: {e}"));
                 if self.save_errors == 3 {
-                    self.warnings.push(format!("The settings could not be saved: {e}\n\nMove the program to a folder you can write to."));
+                    self.warnings.push(format!("{NOT_SAVED}: {e}\n\nMove the program to a folder you can write to."));
                     post(APP_WARN, 0, 0);
                 }
             }
@@ -986,10 +990,10 @@ impl App {
         let mut command = None;
         // a character can have two windows, for example a disconnected one: the one used last counts
         let order = self.find_clients();
-        let place = |h: HWND| order.iter().position(|o| *o == h).unwrap_or(usize::MAX);
+        let place = |h: HWND| [&self.history, &order].map(|list| list.iter().position(|o| *o == h).unwrap_or(usize::MAX));
         let keep = self.cfg.extra.keep_hotkeys;
         let online = |name: &str| {
-            let find = |f: &dyn Fn(&&Client) -> bool| self.clients.iter().filter(|c| !name.is_empty() && !c.is_program()).filter(f).min_by_key(|c| place(c.eve)).map(|c| c.eve);
+            let find = |f: &dyn Fn(&&Client) -> bool| self.clients.iter().filter(|c| !name.is_empty() && !c.is_program() && alive(c.eve)).filter(f).min_by_key(|c| place(c.eve)).map(|c| c.eve);
             find(&|c| same_name(&c.name, name)).or_else(|| find(&|c| keep && c.name.is_empty() && same_name(&c.was, name)))
         };
         // skips characters that are not in the groups right now
@@ -1023,7 +1027,7 @@ impl App {
                 let list = self.quick_group();
                 let targets: Vec<_> = list.iter().copied().map(Some).collect();
                 let at = at(&list);
-                let to = if self.too_fast() { None } else { next_in_group(list.len(), at, 1, |_| true).and_then(|i| targets[i]) };
+                let to = if self.too_fast() { None } else { next_in_group(list.len(), at, 1, |i| alive(list[i])).and_then(|i| targets[i]) };
                 if to.is_some() {
                     self.after_quick = Some(!self.cfg.extra.quick_restarts);
                     if self.cfg.extra.quick_restarts {
@@ -1033,7 +1037,7 @@ impl App {
                 to
             }
             Action::Previous => {
-                let to = self.history.iter().copied().find(|h| *h != now);
+                let to = self.history.iter().copied().find(|h| *h != now && alive(*h));
                 if self.too_fast() { None } else { to }
             }
             Action::LoggedIn => {
@@ -1515,7 +1519,9 @@ impl App {
             Some(false) => None,
             None => at,
         };
-        let i = next_in_group(targets.len(), at, step, |i| targets[i].is_some())?;
+        // the client that is in front already would be a press for nothing
+        let here = Some(front()).filter(|h| *h == self.current());
+        let i = next_in_group(targets.len(), at, step, |i| targets[i].is_some_and(alive) && targets[i] != here)?;
         self.positions.insert(id.to_string(), (i, targets[i]?));
         targets[i]
     }
@@ -1547,6 +1553,7 @@ impl App {
             Some(Gesture::Activate) => return self.activate(eve, false),
             Some(Gesture::Minimize) => {
                 self.clients[i].restoring = None;
+                self.switch.take_if(|s| s.to == eve);
                 // SAFETY: asks the client to minimize itself
                 unsafe { PostMessageW(eve, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) };
                 return;
@@ -1890,6 +1897,11 @@ fn client_place(eve: HWND) -> (Rect4, bool) {
         let (x, y) = place::bars(eve);
         (if snapped || moved { (now.0 - x, now.1 - y, now.2, now.3) } else { normal }, if small { p.flags & WPF_RESTORETOMAXIMIZED != 0 } else { big })
     }
+}
+/// A client that was closed stays in the list for a moment.
+fn alive(h: HWND) -> bool {
+    // SAFETY: state query
+    unsafe { IsWindow(h) != 0 }
 }
 /// Brings a minimized client back, maximized when it was. A client that is slow to answer is told only once:
 /// the second SW_RESTORE would take it off the screen edge it is snapped to.

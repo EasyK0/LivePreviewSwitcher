@@ -437,6 +437,21 @@ def t_logs_are_off(w):
     for p in ('DPS', 'Event alerts', 'Alert behavior'): s.page(p); assert s.has('The game logs are not read'), p
     s.page('Log sources'); s.click('Toggle(Path(["p", "Game Logs Monitoring", "gameLogsMonitoringEnabled"]))'); s.page('DPS'); assert not s.has('The game logs are not read'); s.click('Discard')
 
+def t_press_after_a_client_closed(w):
+    """A shortcut right after a client was closed goes on to the next one."""
+    s = new(Hotkeys_Settings=dict(SwitchToPreviousWindow_Hotkey='F17')); s['_Profiles']['T']['Hotkey Groups']['Main']['Characters'] = NAMES; w.start(s)
+    for n in (2, 0, 1): w.focus(w.clients[NAMES[n]])
+    u.PostMessageW(w.clients.pop(NAMES[1]), 0x10, 0, 0); time.sleep(0.05); w.focus(w.clients[NAMES[0]]); w.tap('ctrl', 'f13'); w.active(NAMES[2], 0.4)
+    time.sleep(0.8); w.focus(w.clients[NAMES[0]]); w.focus(w.clients[NAMES[3]]); u.PostMessageW(w.clients.pop(NAMES[0]), 0x10, 0, 0); time.sleep(0.05); w.tap('f17'); w.active(NAMES[2], 0.4)
+
+def t_minimize_right_after_a_switch(w):
+    w.start(new()); w.focus(w.clients[NAMES[0]]); h = w.clients[NAMES[1]]; w.click(NAMES[1]); w.active(NAMES[1]); key('lctrl', True); mouse(2); mouse(4); key('lctrl', False); until(lambda: u.IsIconic(h), 'minimized'); stays(lambda: u.IsIconic(h), 'and stays so', 0.8)
+
+def t_two_minimized_windows_of_one_character(w):
+    """Also when the clients are minimized the window used last counts."""
+    s = base(MinimizeInactiveClients=1); w.start(s); a = w.clients[NAMES[0]]; b = w.client('EVE - ' + NAMES[0]); until(lambda: len(wins('LpsThumb', w.app.pid)) == 5, 'five thumbnails'); time.sleep(0.3)
+    for h in (b, a, b, a): w.focus(h); time.sleep(0.4); w.tap('f14'); w.active(NAMES[1]); until(lambda: u.IsIconic(h), 'minimized'); time.sleep(0.3); w.tap('f13'); until(lambda: fg() == h, f'the window used last ({"first" if h == a else "second"})'); time.sleep(0.4)
+
 def t_maximized_and_minimized(w):
     """A maximized client that the program minimized comes back maximized."""
     s = base(MinimizeInactiveClients=1); w.start(s); a = w.clients[NAMES[0]]; w.focus(a); u.ShowWindow(a, 3); time.sleep(0.3); w.click(NAMES[1]); until(lambda: u.IsIconic(a), 'minimized'); w.click(NAMES[0]); w.active(NAMES[0]); time.sleep(0.3); assert u.IsZoomed(a)
@@ -462,7 +477,7 @@ def t_automatic_placement(w):
 
 def t_remembered_places(w):
     s = new(Hotkeys_Settings=dict(KeepGroupsPositions=1, QuickGroupHotkey='F17', Login_Screen_Cycle_Hotkey='F19')); s['_Profiles']['T']['Hotkey Groups']['Main'].update(Characters=NAMES, FirstCharHotkey='F22'); w.start(s); w.focus(w.clients[NAMES[3]]); go = lambda key_, n: (w.tap(*key_.split()), w.active(NAMES[n]), time.sleep(0.3))
-    go('ctrl f13', 0); go('ctrl f13', 1); g = Gui(w); g.type('Edit(Path(["p", "Thumbnail Settings", "ClientHighligtBorderthickness"])', '9'); g.apply(); w.focus(w.clients[NAMES[1]]); go('f16', 3); go('ctrl f13', 2); go('f22', 0); go('ctrl f13', 1); shift_click(w, NAMES[3], True); go('f17', 3); go('ctrl f13', 0)
+    go('ctrl f13', 0); go('ctrl f13', 1); g = Gui(w); g.type('Edit(Path(["p", "Thumbnail Settings", "ClientHighligtBorderthickness"])', '9'); g.apply(); w.focus(w.clients[NAMES[1]]); go('f16', 3); go('ctrl f13', 2); go('f16', 3); go('ctrl f13', 0); go('ctrl f13', 1); go('f22', 0); go('ctrl f13', 1); shift_click(w, NAMES[3], True); go('f17', 3); go('ctrl f13', 0)
     a, b, c = (w.client('EVE') for _ in range(3)); w.clients.pop('EVE'); until(lambda: len(wins('LpsThumb', w.app.pid)) == 7, 'login screens'); w.focus(w.clients[NAMES[0]]); seen = []
     for n in ('Gwen Holt', 'Finn Tarrow', 'Elin Marsh'): w.tap('f19'); until(lambda: fg() in (a, b, c) and fg() not in seen, 'next login screen'); h = fg(); seen.append(h); w.clients[n] = h; rename(h, 'EVE - ' + n); until(lambda: n in w.thumbs(), 'logged in'); time.sleep(0.3)
 
