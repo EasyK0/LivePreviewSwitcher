@@ -1093,7 +1093,8 @@ pub fn open() {
         };
         UI.with(|u| *u.borrow_mut() = Some(new));
         update();
-        ShowWindow(h, SW_SHOW);
+        // the first ShowWindow of a program follows the shortcut it was started with, which can say "Minimized"
+        SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
         SetForegroundWindow(h);
     }
 }

@@ -117,8 +117,8 @@ def t_rows_that_move(w):
 
 def t_apply_leaves_the_clients(w):
     """Saved positions come back after a login, a reload and with another profile, not with every changed setting."""
-    place = dict(x=333, y=222, width=700, height=400, IsMaximized=0); s = new(Client_Possitions={n: place for n in NAMES[:2]}, Client_Settings=dict(TrackClientPossitions=1), Tray_Menu_Settings=dict(TrayMenuShortcuts={'Show Thumbnails Always on Top': 1})); a, b = (w.clients[n] for n in NAMES[:2]); w.start(s); until(lambda: rect(a) == rect(b) == (333, 222, 700, 400), 'restored')
-    u.SetWindowPos(a, None, 500, 500, 640, 360, 0x14); u.ShowWindow(b, 6); g = Gui(w); g.click('Toggle(Path(["p", "Thumbnail Settings", "ShowThumbnailTextOverlay"]))'); g.apply(); w.menu('Show Thumbnails Always on Top'); stays(lambda: rect(a) == (500, 500, 640, 360) and u.IsIconic(b), 'the clients stay', 0.6)
+    place = dict(x=333, y=222, width=700, height=400, IsMaximized=0); s = new(Client_Possitions={n: place for n in NAMES[:2]}, Client_Settings=dict(TrackClientPossitions=1), Tray_Menu_Settings=dict(TrayMenuShortcuts={'Show Thumbnails Always on Top': 1})); a, b = (w.clients[n] for n in NAMES[:2]); w.start(s); until(lambda: rect(a) == rect(b) == (333, 222, 700, 400), 'restored'); top = lambda: bool(u.GetWindowLongW(w.thumbs()[NAMES[2]], -20) & 8); assert top()
+    u.SetWindowPos(a, None, 500, 500, 640, 360, 0x14); u.ShowWindow(b, 6); g = Gui(w); g.click('Toggle(Path(["p", "Thumbnail Settings", "ShowThumbnailTextOverlay"]))'); g.apply(); w.menu('Show Thumbnails Always on Top'); until(lambda: not top(), 'no longer on top'); stays(lambda: rect(a) == (500, 500, 640, 360) and u.IsIconic(b), 'the clients stay', 0.6)
     w.menu('Reload'); until(lambda: rect(a) == (333, 222, 700, 400) and not u.IsIconic(b), 'restored')
 
 def t_rename_profile(w):
@@ -282,6 +282,7 @@ def t_character_tables(w):
     s.page('Labels'); s.pick('Add(Labels)', NAMES[2]); s.type('Edit(Cell(Labels, 0, 1)', 'Boss'); s.page('Visibility'); s.pick('Add(Hidden)', NAMES[3])
     s.apply(); w.focus(w.clients[NAMES[1]]); w.tap('f17'); until(lambda: not visible(w.thumbs()[NAMES[3]]), 'hidden'); w.focus(w.clients[NAMES[0]]); until(lambda: edge(w, NAMES[0]) == '00FF00', 'own border color')
     p = w.profile(); assert p['Hotkeys'][1] == {NAMES[1]: 'F17'} and p['Thumbnails Visuals']['CustomThumbnailNames'] == dict(Characters=NAMES[2], Names='Boss') and p['Thumbnail Visibility'] == {NAMES[3]: 1}, p
+    assert ink(w, NAMES[2], 'FFFFFF', 0) and columns(ink(w, NAMES[2], 'FFFFFF', 0)) != columns(ink(w, NAMES[0], 'FFFFFF', 0)), 'own label'
 
 def t_profiles(w):
     w.start(new()); s = Gui(w); s.page('Profile management'); s.pick('NewProfile', 'Copy of this profile'); s.type('', 'Mining'); s.type('Edit(Path(["p", "ActivationHotkey"])', 'F21'); s.page('Shared sections'); s.click('Toggle(Share(false, "Thumbnail Settings"))')
@@ -737,6 +738,188 @@ def t_alert_and_active_border(w):
     s = new(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), flashBorderInterval=60000, eventDisplayDuration=3000, monitoringInterval=100, supressForFocused=0)); log = Log(w, NAMES[0]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5)
     log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[0], 5) == '2196F3', 'inside'); assert edge(w, NAMES[0]) == 'E36A0D'
 
+# ---------------------------------------------------------------- what is drawn on the thumbnails
+
+u.WindowFromPoint.argtypes = [W.POINT]
+for f in ('CreateCompatibleDC', 'CreateCompatibleBitmap', 'SelectObject'): getattr(g, f).restype = C.c_void_p
+g.CreateCompatibleDC.argtypes = [W.HDC]; g.CreateCompatibleBitmap.argtypes = [W.HDC, C.c_int, C.c_int]; g.SelectObject.argtypes = [C.c_void_p, C.c_void_p]; g.DeleteObject.argtypes = g.DeleteDC.argtypes = [C.c_void_p]
+g.BitBlt.argtypes = [C.c_void_p] + [C.c_int] * 4 + [W.HDC, C.c_int, C.c_int, W.DWORD]; g.GetDIBits.argtypes = [C.c_void_p, C.c_void_p, W.UINT, W.UINT, C.c_void_p, C.c_void_p, W.UINT]
+def picture(h):
+    """All pixels of a window as they are on the screen: {(x, y): color}."""
+    x, y, a, b = rect(h); screen = u.GetDC(None); dc = g.CreateCompatibleDC(screen); bmp = g.CreateCompatibleBitmap(screen, a, b); old = g.SelectObject(dc, bmp); g.BitBlt(dc, 0, 0, a, b, screen, x, y, 0xCC0020); g.SelectObject(dc, old)
+    head = (C.c_int32 * 10)(40, a, -b, 1 | 32 << 16); data = (C.c_uint32 * (a * b))(); g.GetDIBits(dc, bmp, 0, b, data, head, 0); g.DeleteObject(bmp); g.DeleteDC(dc); u.ReleaseDC(None, screen)
+    return {(i % a, i // a): f'{c & 0xFFFFFF:06X}' for i, c in enumerate(data)}
+def ink(w, name, color, part=None):
+    """Pixels of a color in a thumbnail without its border; part 0-2 = only the upper, middle or lower third."""
+    h = w.thumbs()[name]; _, _, a, b = rect(h); return {(x, y) for (x, y), c in picture(h).items() if c == color and 12 <= x < a - 12 and 6 <= y < b - 6 and part in (None, 3 * y // b)}
+def rows(pixels): return max(y for _, y in pixels) - min(y for _, y in pixels) + 1
+def columns(pixels): return max(x for x, _ in pixels) - min(x for x, _ in pixels) + 1
+def looks(look=(), **sections):
+    """Test settings with thumbnails that show nothing of what is behind them."""
+    s = new(**sections); ts(s).update(ThumbnailOpacity=100, **dict(look)); return s
+def said(w): return open(os.path.join(w.dir, 'EVE-X-diag.log')).read().count('sound could not')
+JUMP = '(None) Jumping from Kino to Archee'; SCRAM = '(combat) <b>Warp scramble attempt</b> from <b>Test Pilot</b> to <b>you!</b>'
+def hit(damage, way, weapon='Gun'): return f'(combat) <color=0xff00ffff><b>{damage}</b> <color=0x77ffffff><font size=10>{way}</font> <b><color=0xffffffff>Test Target</b><font size=10><color=0x77ffffff> - {weapon} - Hits'
+def system(log, name):
+    with open(log.chat, 'a', encoding='utf-16-le', newline='') as f: f.write(f'\ufeff[ {log.now()} ] EVE System > Channel changed to Local : {name}\r\n')
+
+def t_alert_as_text(w):
+    """The text of an alert, in both ways to write on a thumbnail. It has priority when there is little room."""
+    for fit, color in ((1, 'FFFFFF'), (0, '00FF80')):
+        s = looks(dict(FitText=fit, ThumbnailTextColor=color, ThumbnailTextSize=16), Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped={}), eventDisplayDuration=1200, monitoringInterval=100, showEventText=1, flashBorderEnabled=0)); log = Log(w, NAMES[1]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5)
+        part = 1 if fit else 2; assert ink(w, NAMES[1], color, 0) and not ink(w, NAMES[1], color, part), 'only the name'; b = edge(w, NAMES[1]); log.write(JUMP); until(lambda: ink(w, NAMES[1], color, part), 'the text'); assert edge(w, NAMES[1]) == b, 'no border when it is turned off'; assert not ink(w, NAMES[2], color, part)
+        until(lambda: not ink(w, NAMES[1], color, part), 'it ends'); w.stop()
+        s['_Profiles']['T']['Game Logs Monitoring']['showEventText'] = 0; w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5); log.write(JUMP); stays(lambda: not ink(w, NAMES[1], color, part), 'turned off', 0.7); w.stop()
+    s['_Profiles']['T']['Game Logs Monitoring'].update(showEventText=1); s['_Profiles']['T']['Thumbnail Positions'][NAMES[1]]['height'] = 75; system(log, 'Kino'); w.start(s); w.focus(w.clients[NAMES[0]]); until(lambda: ink(w, NAMES[1], color, 2), 'system name'); a = ink(w, NAMES[1], color)
+    log.write(JUMP); until(lambda: columns(ink(w, NAMES[1], color, 2)) > 2 * columns(a & {p for p in a if p[1] > 40}), 'the alert instead of the system when there is room for one line')
+
+def t_own_text(w):
+    """Size, color and margins of the text."""
+    s = looks(dict(FitText=0, ThumbnailTextColor='00FF80', ThumbnailTextSize=10, ThumbnailTextMargins=dict(x=20, y=10))); w.start(s); w.focus(w.clients[NAMES[1]]); time.sleep(0.3); a = ink(w, NAMES[0], '00FF80'); w.stop()
+    ts(s).update(ThumbnailTextSize=20, ThumbnailTextMargins=dict(x=40, y=30)); s['_Profiles']['T']['Custom Colors'] = dict(cColorActive=1, cColors=dict(CharNames=[NAMES[2]], TextColor=['FF20FF'], Bordercolor=['FFFFFF'], IABordercolor=['FFFFFF'])); w.start(s); w.focus(w.clients[NAMES[1]]); time.sleep(0.3); b = ink(w, NAMES[0], '00FF80')
+    assert rows(b) > 1.6 * rows(a), (rows(a), rows(b)); left, top = (min(p[i] for p in b) - min(p[i] for p in a) for i in (0, 1)); scale = u.GetDpiForSystem() / 96; assert 17 * scale < left < 25 * scale and 18 * scale < top < 32 * scale, (left, top)
+    assert ink(w, NAMES[2], 'FF20FF') and not ink(w, NAMES[2], '00FF80'), 'own color of a character'
+
+def t_labels_and_other_names(w):
+    """A label, a made-up name and the name kept on the login screen are what the thumbnail really shows."""
+    look = lambda n: ink(w, n, 'FFFFFF', 0); start = lambda **k: (w.start(looks(**k)), w.focus(w.clients[NAMES[3]]), time.sleep(0.3)); start(); real = {n: look(n) for n in NAMES}; assert len(set(map(frozenset, real.values()))) == 4; w.stop()
+    start(Thumbnails_Visuals=dict(CustomThumbnailNames=dict(Characters=NAMES[1], Names=NAMES[0]))); assert look(NAMES[1]) == real[NAMES[0]] and look(NAMES[2]) == real[NAMES[2]]; w.stop()
+    start(Thumbnails_Visuals=dict(AnonymizeThumbnails=1, AnonymousNames='\n'.join(NAMES[::-1])), Tray_Menu_Settings=dict(TrayMenuShortcuts={'Anonymize Thumbnails': 1})); assert {frozenset(look(n)) for n in NAMES} == set(map(frozenset, real.values())) and any(look(n) != real[n] for n in NAMES), 'names from the list'
+    assert w.menu('Anonymize Thumbnails'); until(lambda: all(look(n) == real[n] for n in NAMES), 'real names again'); assert not w.menu('Anonymize Thumbnails'); until(lambda: any(look(n) != real[n] for n in NAMES), 'made-up names'); w.stop()
+    for keep in (1, 0):
+        start(Thumbnails_Behavior=dict(PreserveCharNameOnLogout=keep)); h = w.clients[NAMES[1]]; rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); time.sleep(0.2); assert (look('') == real[NAMES[1]]) == bool(keep), keep; rename(h, 'EVE - ' + NAMES[1]); until(lambda: NAMES[1] in w.thumbs(), 'back'); w.stop()
+
+def t_flashing_border(w):
+    """The border changes at the chosen speed and is gone at the end."""
+    s = looks(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), flashBorderInterval=400, eventDisplayDuration=2600, monitoringInterval=100)); log = Log(w, NAMES[1]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5); log.write(JUMP); until(lambda: edge(w, NAMES[1]) == '2196F3', 'alert'); seen, end = [True], time.perf_counter() + 2.4
+    while time.perf_counter() < end:
+        if (now := edge(w, NAMES[1]) == '2196F3') != seen[-1]: seen.append(now)
+        time.sleep(0.01)
+    assert 5 <= len(seen) <= 7, f'{len(seen)} changes in 2.4 s'; time.sleep(0.5); stays(lambda: edge(w, NAMES[1]) != '2196F3', 'it has ended', 0.6)
+
+def t_two_alerts_in_a_row(w):
+    """The newest alert or the first one until it ends. Both can be heard."""
+    for latest, color in ((1, 'F2FF00'), (0, '2196F3')):
+        s = looks(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3', sound='no1.wav'), warpDisrupted=dict(color='F2FF00', sound='no2.wav')), flashBorderInterval=60000, eventDisplayDuration=1500, monitoringInterval=100, lastEventPriority=latest)); log = Log(w, NAMES[1]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5); n = said(w)
+        log.write(JUMP); until(lambda: edge(w, NAMES[1]) == '2196F3', 'first'); time.sleep(0.4); log.write(SCRAM); until(lambda: said(w) == n + 2, lambda: f'both sounds, not {said(w) - n}'); time.sleep(0.2); assert edge(w, NAMES[1]) == color, latest; until(lambda: edge(w, NAMES[1]) not in ('2196F3', 'F2FF00'), 'it ends'); w.stop()
+
+def t_alert_border_of_the_active_client(w):
+    for mode, (outside, inside) in {2: ('2196F3', 'E36A0D'), 3: ('2196F3', None)}.items():
+        s = looks(Thumbnails_Visuals=dict(EventActiveBorderMode=mode), Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), flashBorderInterval=60000, eventDisplayDuration=800, monitoringInterval=100, supressForFocused=0)); log = Log(w, NAMES[0]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5); assert edge(w, NAMES[0]) == 'E36A0D'
+        log.write(JUMP); until(lambda: edge(w, NAMES[0]) == outside, 'alert'); assert edge(w, NAMES[0], 5) == inside if inside else edge(w, NAMES[0], 5) not in ('2196F3', 'E36A0D'), mode; until(lambda: edge(w, NAMES[0]) == 'E36A0D' and edge(w, NAMES[0], 5) != 'E36A0D', 'as before'); w.stop()
+
+def t_inactive_borders(w):
+    s = looks(dict(ShowAllColoredBorders=1, InactiveClientBorderColor='10C020', InactiveClientBorderthickness=7, ClientHighligtBorderthickness=3)); s['_Profiles']['T']['Custom Colors'] = dict(cColorActive=1, cColors=dict(CharNames=[NAMES[2]], TextColor=['FFFFFF'], Bordercolor=['FF20FF'], IABordercolor=['2020FF'])); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.3)
+    look = lambda n: [edge(w, n, i) for i in (0, 2, 3, 6, 7)]; assert look(NAMES[1]) == ['10C020'] * 4 + ['2D1B33'], look(NAMES[1]); assert look(NAMES[2]) == ['2020FF'] * 4 + ['13332B'], look(NAMES[2]); assert look(NAMES[0]) == ['E36A0D'] * 2 + ['1B2A41'] * 3, look(NAMES[0]); w.click(NAMES[2]); w.active(NAMES[2]); until(lambda: edge(w, NAMES[2]) == 'FF20FF' and edge(w, NAMES[0]) == '10C020', 'the other way round')
+
+def t_dps_settings(w):
+    """Incoming damage, the lowest values that are shown, and nothing for the client in use."""
+    s = looks(DPS_Monitoring=dict(incomingDPSEnabled=1, incomingDPSThreshold=20, outgoingDPSEnabled=1, outgoingDPSThreshold=100, dpsAverageSeconds=10, hideDPSForFocused=1, showIncomingDPSResistances=0), Game_Logs_Monitoring=dict(monitoringInterval=100)); logs = [Log(w, n) for n in NAMES[:3]]; w.start(s); w.focus(w.clients[NAMES[3]]); time.sleep(0.5); look = lambda n: ink(w, n, 'FFFFFF', 1)
+    logs[0].write(hit(500, 'from')); logs[1].write(hit(500, 'to')); logs[2].write(hit(100, 'from')); until(lambda: look(NAMES[0]), 'incoming'); time.sleep(0.4); assert not look(NAMES[1]) and not look(NAMES[2]), 'below the lowest value'; one = columns(look(NAMES[0]))
+    logs[1].write(hit(900, 'to')); logs[0].write(hit(5000, 'to')); until(lambda: look(NAMES[1]), 'outgoing'); until(lambda: columns(look(NAMES[0])) > one, 'both'); w.focus(w.clients[NAMES[0]]); until(lambda: not look(NAMES[0]), 'hidden for the client in use'); assert look(NAMES[1]); w.focus(w.clients[NAMES[3]]); until(lambda: look(NAMES[0]), 'shown again'); until(lambda: not look(NAMES[0]), 'it ends', 12)
+
+def t_system_colors(w):
+    """The same color for the same system, another one for another system."""
+    from collections import Counter
+    s = looks(Game_Logs_Monitoring=dict(systemColorsEnabled=1)); logs = [Log(w, n) for n in NAMES[:3]]; [system(l, n) for l, n in zip(logs, ('Kino', 'Archee', 'Kino'))]; w.start(s); w.focus(w.clients[NAMES[3]]); back = ('1B2A41', '2D1B33', '13332B')
+    def color(i): h = w.thumbs()[NAMES[i]]; c = Counter(c for (x, y), c in picture(h).items() if 12 < x < 248 and 100 < y < 144 and c != back[i]); return c.most_common(1)[0][0] if c else None
+    until(lambda: all(color(i) for i in range(3)), 'system names'); time.sleep(0.3); a, b, c = map(color, range(3)); assert a == c != b and 'FFFFFF' not in (a, b), (a, b, c); system(logs[1], 'Kino'); until(lambda: color(1) == a, 'the color changes with the system')
+
+def t_chosen_characters_only(w):
+    s = looks(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3', sound='no1.wav')), flashBorderInterval=60000, eventDisplayDuration=3000, monitoringInterval=100, monitorOnlySelectedChars=1, charsToMonitor=[NAMES[2].upper()])); a, b = Log(w, NAMES[1]), Log(w, NAMES[2]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5)
+    a.write(JUMP); time.sleep(0.5); b.write(JUMP); until(lambda: edge(w, NAMES[2]) == '2196F3', 'the chosen one'); assert edge(w, NAMES[1]) != '2196F3' and said(w) == 1
+
+def t_shooting_stopped(w):
+    s = looks(Game_Logs_Monitoring=dict(monitoredEvents=events(stoppedShooting=dict(color='2196F3')), flashBorderInterval=60000, eventDisplayDuration=1000, monitoringInterval=100, shootingInterval=1500)); log = Log(w, NAMES[1]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5); on = lambda: edge(w, NAMES[1]) == '2196F3'
+    for _ in range(4): log.write(hit(50, 'to')); stays(lambda: not on(), 'still shooting', 0.7)
+    t = time.perf_counter(); until(on, 'stopped', 2); assert time.perf_counter() - t > 0.4; until(lambda: not on(), 'it ends'); stays(lambda: not on(), 'told once', 2)
+
+def t_sound_settings(w):
+    """Which sounds are played: not again within the chosen time, none for the client in use, at most the chosen number at once."""
+    logs = dict(monitoredEvents=events(gateJumped=dict(sound='no1.wav')), monitoringInterval=100, suppressFocusedEventSounds=1, supressForFocused=0, flashBorderInterval=60000, eventDisplayDuration=3000); s = looks(Game_Logs_Monitoring=logs); s['global_Settings']['SoundRepeatTimeout'] = 1500; a, b = Log(w, NAMES[0]), Log(w, NAMES[1]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5)
+    b.write(JUMP); until(lambda: said(w) == 1, 'sound'); time.sleep(0.3); b.write(JUMP); time.sleep(0.5); assert said(w) == 1, 'not again so soon'; time.sleep(1); b.write(JUMP); until(lambda: said(w) == 2, 'again'); time.sleep(1.6); a.write(JUMP); until(lambda: edge(w, NAMES[0], 5) != '1B2A41', 'the client in use shows it'); time.sleep(0.3); assert said(w) == 2, 'without a sound'
+
+# ---------------------------------------------------------------- options that had no test yet
+
+def t_always_on_top(w):
+    for top in (1, 0):
+        s = looks(dict(ShowThumbnailsAlwaysOnTop=top), Tray_Menu_Settings=dict(TrayMenuShortcuts={'Show Thumbnails Always on Top': 1})); x, y, *_ = rect(w.clients[NAMES[0]]); s['_Profiles']['T']['Thumbnail Positions'][NAMES[1]].update(x=x + 100, y=y + 100); w.start(s); a = w.clients[NAMES[0]]; t = lambda: w.thumbs()[NAMES[1]]; on = lambda: at_point(*middle(t())) != a
+        w.focus(w.clients[NAMES[2]]); w.focus(a); time.sleep(0.4); assert on() == bool(top), top; assert w.menu('Show Thumbnails Always on Top') == bool(top); w.focus(w.clients[NAMES[2]]); w.focus(a); time.sleep(0.4); assert on() != bool(top), f'changed in the menu from {top}'; w.stop()
+
+def t_clients_that_stay_open(w):
+    """Excluded clients and the ones of the Quick Group can be left out of closing all."""
+    s = new(Hotkeys_Settings=dict(DontCloseDisabledClients=1, DontCloseQuickGroupClients=1)); w.start(s); w.focus(w.clients[NAMES[0]]); shift_click(w, NAMES[1]); shift_click(w, NAMES[2], True); w.menu('Close all EVE Clients'); until(lambda: not any(u.IsWindow(w.clients[NAMES[i]]) for i in (0, 3)), 'closed'); time.sleep(0.4); assert all(u.IsWindow(w.clients[NAMES[i]]) for i in (1, 2))
+    w.stop(); [w.clients.pop(NAMES[i]) for i in (0, 3)]; s['_Profiles']['T']['Hotkeys Settings'].update(DontCloseDisabledClients=0, DontCloseQuickGroupClients=0); w.start(s); w.focus(w.clients[NAMES[1]]); shift_click(w, NAMES[1]); shift_click(w, NAMES[2], True); w.menu('Close all EVE Clients'); until(lambda: not any(map(u.IsWindow, w.clients.values())), 'all closed'); w.clients = {}
+
+def t_quick_group_options(w):
+    keys = dict(QuickGroupHotkey='F17', QuickGroupColor='00ffff', dynamicGroupsColor='ff00ff'); start = lambda **k: (w.start(looks(Hotkeys_Settings=dict(keys, **k))), w.focus(w.clients[NAMES[3]])); again = lambda n: (rename(w.clients[n], 'EVE'), until(lambda: '' in w.thumbs(), 'login screen'), time.sleep(0.2), rename(w.clients[n], 'EVE - ' + n), until(lambda: n in w.thumbs(), 'back'), time.sleep(0.3))
+    start(QuickGroupSortOrder='Name', QuickGroupIgnoredInOtherGroups=0, PreserveQuickGroupOnLogout=1); [shift_click(w, NAMES[i], True) for i in (2, 0, 1)]
+    for n in (0, 1, 2, 0): w.tap('f17'); w.active(NAMES[n]); time.sleep(0.1)
+    w.tap('ctrl', 'f13'); w.active(NAMES[1]); again(NAMES[2]); assert edge(w, NAMES[2]) == '00FFFF', 'still in the Quick Group'; w.stop()
+    start(PreserveQuickGroupOnLogout=0, PreserveDisabledOnLogout=0); shift_click(w, NAMES[2], True); shift_click(w, NAMES[1]); until(lambda: edge(w, NAMES[2]) == '00FFFF' and edge(w, NAMES[1]) == 'FF00FF', 'marked'); [again(NAMES[i]) for i in (1, 2)]; assert edge(w, NAMES[2]) != '00FFFF' and edge(w, NAMES[1]) != 'FF00FF', 'not after a logout'
+
+def t_order_of_login_screens(w):
+    late = [w.client('EVE')]; time.sleep(1.1); late.append(w.client('EVE')); time.sleep(1.1); late.append(w.client('EVE')); w.clients.pop('EVE')
+    for oldest in (1, 0):
+        w.start(new(Hotkeys_Settings=dict(Login_Screen_Cycle_Hotkey='F19', LoginScreenCycleDirection=oldest)), wait=False); until(lambda: w.app and w.main() and len(wins('LpsThumb', w.app.pid)) == 7, 'thumbnails', 5); w.focus(w.clients[NAMES[0]])
+        for h in late if oldest else late[::-1]: w.tap('f19'); until(lambda: fg() == h, f'{"oldest" if oldest else "newest"} first'); time.sleep(0.15)
+        w.stop()
+
+def t_commands_of_the_tray_menu(w):
+    """The switches in the menu do what they say, also after the program is started again."""
+    names = ('Lock Thumbnail Positions', 'Minimize Inactive Clients', "Don't Close Active Client", 'Auto Save Thumbnail Positions', 'Suspend All Hotkeys', 'Pause Live Previews', 'Click Through Thumbnails'); s = looks(Tray_Menu_Settings=dict(TrayMenuShortcuts={n: 1 for n in names})); w.start(s); a = w.clients[NAMES[0]]; w.focus(a)
+    w.menu('Pause Live Previews'); until(lambda: not any(map(visible, w.thumbs().values())), 'paused'); assert w.menu('Pause Live Previews'); until(lambda: all(map(visible, w.thumbs().values())), 'on again'); time.sleep(0.2); x, y, *_ = rect(w.thumbs()[NAMES[2]]); assert color_at(x + 130, y + 60) == '13332B', 'with a picture'
+    w.menu('Suspend All Hotkeys'); w.focus(a); w.tap('f14'); stays(lambda: fg() == a, 'suspended'); assert w.menu('Suspend All Hotkeys'); w.focus(a); w.tap('f14'); w.active(NAMES[1]); w.focus(a)
+    for n in names[:4]: assert not w.menu(n), n
+    p = until(lambda: (p := w.profile()) and p['Thumbnails Behavior'].get('AutoSaveThumbnailPositions') and p, 'saved'); assert p['Client Settings']['MinimizeInactiveClients'] and p['Client Settings']['dontCloseActiveClient'] and p['Thumbnails Behavior']['LockThumbnailPositions']; w.stop(); w.start(keep=True); w.focus(a)
+    r = rect(w.thumbs()[NAMES[1]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 50, c[1] + 200)); assert rect(w.thumbs()[NAMES[1]]) == r, 'locked'; assert w.menu(names[0]); w.focus(a); e2e.drag(w, c, (c[0] + 50, c[1] + 200)); until(lambda: w.profile()['Thumbnail Positions'][NAMES[1]]['y'] == r[1] + 200, 'saved by itself')
+    w.click(NAMES[2]); w.active(NAMES[2]); until(lambda: u.IsIconic(a), 'the one before is minimized'); w.menu('Close all EVE Clients'); until(lambda: not u.IsWindow(a), 'closed'); time.sleep(0.4); assert u.IsWindow(w.clients[NAMES[2]]), 'the active one stays'; w.clients = {NAMES[2]: w.clients[NAMES[2]]}
+
+def t_pictures_one_after_another(w):
+    """They come one by one at the start, but are not taken away for a changed setting."""
+    s = looks(Other=dict(SlowThumbnailCreation=1)); w.start(s); w.focus(w.clients[NAMES[0]]); back = {NAMES[1]: '2D1B33', NAMES[2]: '13332B', NAMES[3]: '3A2614'}
+    def shown(): return [n for n, c in back.items() if (r := rect(w.thumbs()[n])) and color_at(r[0] + 130, r[1] + 60) == c]
+    assert not shown(), 'not at once'; until(lambda: len(shown()) == 3, lambda: f'all, not {shown()}', 6); s = Gui(w); s.type('Edit(Path(["p", "Thumbnail Settings", "ClientHighligtBorderthickness"])', '9'); s.apply(); time.sleep(0.2); assert len(shown()) == 3, f'after a changed setting: {shown()}'
+
+def t_shared_colors(w):
+    """Profiles that share a section have the same colors, also after a change in one of them. Another profile keeps its own."""
+    s = looks()
+    for i, n in enumerate(('Mining', 'Own')): s['_Profiles'][n] = json.loads(json.dumps(s['_Profiles']['T'])); s['_Profiles'][n]['ActivationHotkey'] = f'F{21 + i}'
+    w.start(s); g_ = Gui(w)
+    for n in ('T', 'Mining'): g_.pick('PickProfile', n) if n != 'T' else None; g_.page('Shared sections'); g_.click('Toggle(Share(false, "Thumbnail Settings"))')
+    g_.page('Appearance'); g_.type('Edit(Path(["p", "Thumbnail Settings", "ClientHighligtColor"])', '20FF20'); g_.apply(); g_.pick('PickProfile', 'T'); g_.apply(); w.focus(w.clients[NAMES[0]]); until(lambda: edge(w, NAMES[0]) == '20FF20', 'the color that was changed in the other profile')
+    w.tap('f22'); until(lambda: edge(w, NAMES[0]) == 'E36A0D', 'not shared'); w.tap('f21'); until(lambda: edge(w, NAMES[0]) == '20FF20', 'shared'); w.stop(); w.start(keep=True); w.focus(w.clients[NAMES[0]]); until(lambda: edge(w, NAMES[0]) == '20FF20', 'also after a new start')
+
+def t_click_on_a_note(w):
+    """A note next to the mouse does not take the clicks for the game."""
+    w.start(new(Hotkeys_Settings=dict(HideThumbnailsHotkey='F18', Suspend_Hotkeys_Hotkey='F19'))); a = w.clients[NAMES[0]]; w.focus(a); x, y = middle(a); move(x - 100, y - 30); w.tap('f20'); tip = until(lambda: next((h for h in wins('tooltips_class32', w.app.pid) if visible(h)), None), 'note'); clicks = lambda: open(e2e.h_log[a]).read().count('mouse'); n = clicks()
+    p = middle(tip); u.SetCursorPos(*p); mouse(2); mouse(4); until(lambda: clicks() == n + 1, f'the click in the game, note {rect(tip)}, window there {at_point(*p) == a}', 1); w.tap('f20')
+
+def real(w, h, *keys):
+    """Real keys for a window of the program."""
+    for k in keys: assert fg() == h, 'the settings window is not in front'; u.keybd_event(k, u.MapVirtualKeyW(k, 0), 0, 0); time.sleep(0.03); u.keybd_event(k, u.MapVirtualKeyW(k, 0), 2, 0); time.sleep(0.05)
+def t_menu_by_keyboard(w):
+    s = new(); s['_Profiles']['Other'] = json.loads(json.dumps(s['_Profiles']['T'])); w.start(s); s = Gui(w); w.focus(s.h); menu = lambda: next((h for h in wins('#32768', w.app.pid) if visible(h)), None)
+    for key_, arrow in ((0x0D, 0x28), (0x20, 0x26)):
+        s.click('PickProfile', False); until(menu, 'menu'); time.sleep(0.2); u.keybd_event(0x1B, 1, 0, 0); u.keybd_event(0x1B, 1, 2, 0); until(lambda: not menu(), 'closed'); real(w, s.h, key_); until(menu, 'menu by keyboard'); stays(menu, 'it stays open', 0.4)
+        now = next(i[5] for i in s.items() if i[6].startswith('Some(PickProfile')); u.keybd_event(0x1B, 1, 0, 0); u.keybd_event(0x1B, 1, 2, 0); until(lambda: not menu(), 'closed again'); real(w, s.h, key_); until(menu, 'menu'); time.sleep(0.2)
+        for k in (arrow, 0x0D): u.keybd_event(k, u.MapVirtualKeyW(k, 0), k == arrow, 0); u.keybd_event(k, u.MapVirtualKeyW(k, 0), 2 | (k == arrow), 0); time.sleep(0.1)
+        until(lambda: not menu(), 'chosen'); time.sleep(0.2); assert next(i[5] for i in s.items() if i[6].startswith('Some(PickProfile')) != now, 'another profile is shown'
+
+def t_started_minimized(w):
+    """A shortcut with "Run: Minimized" is not for the windows of the program."""
+    for clients in (True, False):
+        with open(w.json, 'w', encoding='utf-8') as f: json.dump(new(), f)
+        if not clients: [u.PostMessageW(h, 0x10, 0, 0) for h in w.clients.values()]; w.clients = {}; time.sleep(0.3)
+        w.app = subprocess.Popen([w.exe, '--diag'], env=dict(os.environ, LPS_TEST_LOGS=w.logs, APPDATA=w.dir), startupinfo=subprocess.STARTUPINFO(dwFlags=1, wShowWindow=7)); until(lambda: w.main() and len(w.thumbs()) == len(w.clients), 'thumbnails', 5); time.sleep(0.4); assert all(visible(h) and not u.IsIconic(h) for h in w.thumbs().values())
+        s = Gui(w); time.sleep(0.2); assert not u.IsIconic(s.h) and rect(s.h)[2] > 300 and at_point(*middle(s.h)) == s.h, (rect(s.h), title(at_point(*middle(s.h))), title(fg())); s.click('Edit(Search'); f = until(s.field, 'input field'); assert visible(f) and rect(f)[2] > 50; w.stop()
+
+def t_end_behind_a_dialog(w):
+    """A second start while a dialog of Windows is open."""
+    s = new(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped={})))
+    for page, act in (('Appearance', 'Pick(Path(["p", "Thumbnail Settings", "ClientHighligtColor"])'), ('Appearance', 'Font('), ('Log sources', 'Folder('), ('Event alerts', 'EventSound(')):
+        w.start(s); g_ = Gui(w); g_.page(page); g_.pick(act, 'Choose a file\u2026') if page == 'Event alerts' else g_.click(act, False); until(lambda: box(w), f'dialog of {act}', 5); time.sleep(0.5); old = w.app; w.start(keep=True, wait=False); until(lambda: old.poll() is not None, f'the old one ends, {act}', 5); assert old.returncode == 0, (act, old.returncode); until(lambda: w.main() and len(w.thumbs()) == 4, 'the new one runs', 5); w.stop()
+
 # ---------------------------------------------------------------- the fleet
 
 def protect(text):
@@ -833,6 +1016,25 @@ def t_fleet_full(w):
     s.page('Layouts'); s.type('Edit(Fleet(Layout)', 'Full'); until(lambda: s.has('Heading("Full")'), 'saved', 5); s.click('Fleet(Design("Full"))'); assert s.has('256 of 256 pilots'); t = time.perf_counter()
     for _ in range(10): u.SendMessageW(s.h, 0x20A, (-120 & 0xFFFF) << 16, s.at(400, 300, True)); u.UpdateWindow(s.h)
     assert time.perf_counter() - t < 1.5, f'slow: {time.perf_counter() - t:.2f} s'; s.click('Fleet(AddSquad(0))'); s.click('Fleet(Cancel)', False); w.answer(1)
+
+def t_fleet_logins_and_old_connections(w):
+    """A browser keeps a connection to the login address open; the game server closes one that is not used."""
+    import socket
+    s, game = fleet(w); s.page('Members'); game.broken = 0; idle = []; old = game.RequestHandlerClass.timeout
+    try:
+        game.RequestHandlerClass.timeout = 2; authorize = game.RequestHandlerClass.authorize
+        def slow(self, q): c = socket.create_connection(('127.0.0.1', 8766)); idle.append(c); authorize(self, q)
+        game.RequestHandlerClass.authorize = slow; s.click('Fleet(Login)'); until(lambda: s.has('"In the fleet"') and not s.has('Working'), 'fleet', 14); assert len(idle) == 1
+        game.login = pid('Bram Kestrel'); s.page('Characters and shortcuts'); s.click('Fleet(Login)'); until(lambda: len(json.load(open(w.fleet, encoding='utf-8'))['chars']) == 2, lambda: f'second login, {[i[5] for i in s.items() if "8766" in i[5]]}', 14); assert not s.has('8766')
+        s.page('Groups'); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); time.sleep(4); w.focus(w.clients[NAMES[0]]); n = len(game.invites); w.tap('ctrl', 'alt', 'f10'); until(lambda: pid(NAMES[3]) in game.invites, 'invited after a pause', 6)
+    finally: game.RequestHandlerClass.timeout = old; game.RequestHandlerClass.authorize = authorize; [c.close() for c in idle]
+
+def t_fleet_layout_by_shortcut(w):
+    """Invite all and arrange the fleet by shortcut: straight into the seats of the layout, with a note about it."""
+    seat = lambda n, role, wing, squad: dict(id=pid(n), role=role, wing=wing, squad=squad); lay = dict(squads=[1, 2], pilots=[seat(NAMES[0], 'fleet_commander', 0, 0), seat(NAMES[1], 'wing_commander', 1, 0), seat(NAMES[2], 'squad_member', 0, 0), seat(NAMES[3], 'squad_commander', 1, 1), seat('Elin Marsh', 'squad_member', 1, 0)])
+    s, game = fleet(w, saved=dict(layouts={'Site': lay}, settings=dict(layout='Site'))); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); w.focus(w.clients[NAMES[0]]); note = lambda: next((h for h in wins('tooltips_class32', w.app.pid) if visible(h)), None)
+    w.tap('ctrl', 'alt', 'f10'); until(lambda: pid(NAMES[3]) in game.invites, 'invited', 6); i = game.invites[pid(NAMES[3])]; assert i['role'] == 'squad_commander' and list(game.wings).index(i['wing_id']) == 1 and game.wings[i['wing_id']].index(i['squad_id']) == 1, i; until(note, 'note')
+    w.tap('ctrl', 'alt', 'f11'); until(lambda: [game.seat(n) for n in (*NAMES[:3], 'Elin Marsh')] == [('fleet_commander', -1, -1), ('wing_commander', 1, -1), ('squad_member', 0, 0), ('squad_member', 1, 0)], lambda: f'seats {[game.seat(n) for n in (*NAMES[:3], "Elin Marsh")]}', 8); assert set(game.inside()) >= set(PILOTS[4:10]), 'the ones without a seat stay in the fleet'
 
 def main():
     here = {n: f for n, f in globals().items() if getattr(f, '__module__', '') == __name__}

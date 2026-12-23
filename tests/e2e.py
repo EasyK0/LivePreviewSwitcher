@@ -273,7 +273,7 @@ def t_hide_on_lost_focus(w):
 
 def t_login_and_logout(w):
     w.start(base()); h = w.client('EVE'); w.focus(h); until(lambda: '' in w.thumbs(), 'login thumbnail'); t = w.thumbs()['']
-    until(lambda: visible(t), 'login thumbnail visible'); assert rect(t)[2:] == (280, 180) or True
+    until(lambda: visible(t), 'login thumbnail visible'); assert rect(t)[2:] == (250, 140), rect(t)
     w.clients['Dax Orrin Two'] = w.clients.pop('')if '' in w.clients else h
     b = C.create_unicode_buffer('EVE - Elin Marsh'); u.SendMessageW(h, 0xC, 0, C.addressof(b)); until(lambda: w.thumbs().get('Elin Marsh') == t, 'renamed')
     b = C.create_unicode_buffer('EVE'); u.SendMessageW(h, 0xC, 0, C.addressof(b)); until(lambda: w.thumbs().get('') == t, 'login screen again')
