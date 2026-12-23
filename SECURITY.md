@@ -12,7 +12,7 @@ LivePreviewSwitcher is a local Windows tool. It:
 - writes only its own `EVE-X-Preview.json` settings file with its backups (names that start with `EVE-X-Preview.json`), plus `EVE-X-diag.log` when started with `--diag`;
 - does not use the network or the registry, does not start other programs and sends no keys or clicks to the game. The one key it presses (code E8, on no keyboard) is caught by the program itself, see "Fair play" in the [README](README.md).
 
-A report is a security issue if a build does anything outside this list, for example a network connection, writing other files, or reading files other than the EVE logs.
+A report is a security issue if a build does anything outside this list, for example a network connection, writing other files, or reading files other than the EVE logs and the sound files you choose.
 
 ## Reporting a problem
 

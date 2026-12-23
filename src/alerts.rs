@@ -1,4 +1,4 @@
-//! Alerts and damage meter of the variant New: what happens to a character, read from its game log.
+//! Alerts and damage meter: what happens to a character, read from its game log.
 use crate::logs::{Folder, log_time, now_utc};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;

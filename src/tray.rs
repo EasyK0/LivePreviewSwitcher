@@ -13,15 +13,7 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub const TIMER_TIP: usize = 10;
-const NAME: &str = if cfg!(feature = "new") {
-    "EVE-X-Preview-New"
-} else if cfg!(feature = "dps") {
-    "EVE-X-Preview-Ultimate"
-} else if cfg!(feature = "systems") {
-    "EVE-X-Preview-Systems"
-} else {
-    "EVE-X-Preview-High"
-};
+const NAME: &str = "EVE-X-Preview";
 
 const OPEN: usize = 1;
 const SUSPEND: usize = 2;
@@ -31,7 +23,6 @@ const SAVE_CLIENTS: usize = 5;
 const SAVE_THUMBS: usize = 6;
 pub const RELOAD: usize = 7;
 pub const EXIT: usize = 8;
-// variant New
 pub const SUSPEND_ALL: usize = 9;
 pub const HIDE: usize = 10;
 pub const PAUSE: usize = 11;
@@ -139,7 +130,7 @@ pub fn hide_tip() {
 }
 
 pub fn menu() {
-    let Some((profiles, current, tracks)) = app::with(|a| (a.settings.profiles(), a.settings.profile(), a.tracks_positions())) else { return };
+    let Some((profiles, current)) = app::with(|a| (a.settings.profiles(), a.settings.profile())) else { return };
     let optional = app::with(|a| optional(a)).unwrap_or_default();
     let main = main_window();
     // SAFETY: menus are destroyed at the end, texts live until the calls return
@@ -158,31 +149,20 @@ pub fn menu() {
         line();
         AppendMenuW(m, MF_POPUP, sub as usize, windows_sys::w!("Profiles"));
         line();
-        if cfg!(feature = "new") {
-            let mut pending = false;
-            for (name, id, checked) in &optional {
-                if name.is_empty() {
-                    line();
-                    continue;
-                }
-                pending |= *id == PAUSE;
-                add(*id, name, *checked);
+        let mut pending = false;
+        for (name, id, checked) in &optional {
+            if name.is_empty() {
+                line();
+                continue;
             }
-            if !pending && app::with(|a| a.paused) == Some(true) {
-                add(PAUSE, "Pause Live Previews", true); // paused with a hotkey or by itself
-            }
-            add(RECOVER, "Recover Off-Screen Thumbnails", false);
-            line();
-        } else {
-            add(SUSPEND, "Suspend Hotkeys", SUSPENDED.load(Relaxed));
-            line();
-            add(CLOSE_ALL, "Close all EVE Clients", false);
-            line();
-            add(TRACK, "Restore Client Positions", tracks);
-            add(SAVE_CLIENTS, "Save Client Positions", false);
-            line();
-            add(SAVE_THUMBS, "Save Thumbnail Positions", false);
+            pending |= *id == PAUSE;
+            add(*id, name, *checked);
         }
+        if !pending && app::with(|a| a.paused) == Some(true) {
+            add(PAUSE, "Pause Live Previews", true); // paused with a hotkey or by itself
+        }
+        add(RECOVER, "Recover Off-Screen Thumbnails", false);
+        line();
         add(RELOAD, "Reload", false);
         line();
         add(EXIT, "Exit", false);
@@ -195,7 +175,7 @@ pub fn menu() {
     };
     command(chosen);
 }
-/// The commands of the variant New that are switched on: name, command, checked. No line at the end or twice.
+/// The commands that are switched on: name, command, checked. No line at the end or twice.
 fn optional(a: &app::App) -> Vec<(&'static str, usize, bool)> {
     let mut list: Vec<(&'static str, usize, bool)> = vec![];
     for (name, id) in OPTIONAL {
@@ -244,21 +224,16 @@ pub fn command(id: usize) {
             app::with(|a| a.toggle(s.1, s.2));
         }
         RELOAD => {
-            #[cfg(not(feature = "new"))]
-            gui::close();
             app::with(|a| a.reload());
         }
         // the settings window can have changes that are not applied yet
-        #[cfg(feature = "new")]
         EXIT if !gui::close() => {}
         // SAFETY: our own window
         EXIT => _ = unsafe { DestroyWindow(main_window()) },
         id if id >= PROFILE => {
             if let Some(name) = profiles.get(id - PROFILE) {
-                #[cfg(not(feature = "new"))]
-                gui::close();
                 app::with(|a| {
-                    if a.settings.profile() == *name && cfg!(feature = "new") {
+                    if a.settings.profile() == *name {
                         return;
                     }
                     a.settings.set(&["g", "LastUsedProfile"], name.as_str().into());
@@ -269,6 +244,5 @@ pub fn command(id: usize) {
         }
         _ => {}
     }
-    #[cfg(feature = "new")]
     gui::refresh();
 }

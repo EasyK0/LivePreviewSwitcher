@@ -6,13 +6,6 @@ body:
     attributes:
       value: |
         Please don't paste real character names, full log files or your `EVE-X-Preview.json`. Replace names with placeholders such as `Pilot A`.
-  - type: dropdown
-    id: variant
-    attributes:
-      label: Variant
-      options: [High, Systems, Ultimate]
-    validations:
-      required: true
   - type: input
     id: version
     attributes:

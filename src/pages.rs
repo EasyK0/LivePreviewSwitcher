@@ -1,4 +1,4 @@
-//! What the settings window of the variant New shows: pages with their settings, and how a text in the window
+//! What the settings window shows: pages with their settings, and how a text in the window
 //! belongs to the settings file.
 use crate::extra::{GESTURES, gesture_bits, program_rows};
 use crate::hotkeys::{Action, Hotkey, OTHER_LAYOUTS, Scope};
@@ -675,6 +675,9 @@ impl Slot {
             Slot::Path(p) => {
                 let path: Vec<&str> = p.iter().map(String::as_str).collect();
                 let v = match kind {
+                    // keeps the type, or going back to the old choice would count as a change
+                    Switch if s.get(&path).is_boolean() => (value == "1").into(),
+                    Switch if s.get(&path).is_string() => value.into(),
                     Switch | Int(..) | Slider(..) => whole(value).unwrap_or(0).into(),
                     Choice(_) => value.parse::<i32>().map_or_else(|_| value.into(), Value::from),
                     _ => value.into(),
@@ -857,7 +860,12 @@ mod tests {
                 assert!(f.needs.is_empty() || !s.default_value(&f.needs.trim_start_matches('!').split('/').collect::<Vec<_>>()).is_null(), "{}", f.needs);
                 match f.kind {
                     Choice(c) => assert!(c.iter().any(|c| c.1 == v), "{}: {v}", f.path),
-                    Switch => {}
+                    Switch => {
+                        let before = s.clone();
+                        slot.write(&mut s, Switch, if v == "1" { "0" } else { "1" });
+                        slot.write(&mut s, Switch, &v);
+                        assert!(s.same(&before), "{}: {v}", f.path);
+                    }
                     k => _ = slot.check(&s, k, &v).unwrap_or_else(|e| panic!("{}: {e}", f.path)),
                 }
                 let new = match f.kind {

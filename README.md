@@ -4,17 +4,17 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/EasyK0/LivePreviewSwitcher)](https://github.com/EasyK0/LivePreviewSwitcher/releases)
 
-A small Windows program for playing EVE Online with several clients. It shows a live thumbnail of every game client (through Windows DWM), switches clients with a click or a hotkey, minimizes inactive clients and keeps a layout per profile. On the thumbnails you can also see each character's **solar system** and **live DPS**.
+A small Windows program for playing EVE Online with several clients. It shows a live thumbnail of every game client (through Windows DWM), switches clients with a click or a hotkey, minimizes inactive clients and keeps a layout per profile. On the thumbnails you can also see each character's **solar system**, **live DPS** and **alerts** from the game logs.
 
-Since version 2.0 it is written in Rust: one exe of about 750 KB, nothing to install. It is based on **[EVE-X-Preview](https://github.com/g0nzo83/EVE-X-Preview)** v1.0.4 by **g0nzo83** (AutoHotkey, MIT). All credit for the original program and its design goes to its author.
+It is written in Rust: one small exe, nothing to install. It is based on **[EVE-X-Preview](https://github.com/g0nzo83/EVE-X-Preview)** v1.0.4 by **g0nzo83** (AutoHotkey, MIT). All credit for the original program and its design goes to its author.
 
 ## Download
 
-Get `EVE-X-Preview-Ultimate.exe` (or New / High / Systems, see the table below) from the [latest release](https://github.com/EasyK0/LivePreviewSwitcher/releases/latest) and run it; no install is needed. The settings file is created next to the exe, so put the exe in a folder of its own. The exes are not code-signed, so Windows SmartScreen may warn the first time: choose "More info", then "Run anyway".
+Get `EVE-X-Preview.exe` from the [latest release](https://github.com/EasyK0/LivePreviewSwitcher/releases/latest) and run it; no install is needed. The settings file is created next to the exe, so put the exe in a folder of its own. The exe is not code-signed, so Windows SmartScreen may warn the first time: choose "More info", then "Run anyway".
 
 ### Keep your settings from an older version
 
-Your profiles, hotkeys, colours and thumbnail positions are in the file `EVE-X-Preview.json` next to the old exe. It works with the new version as it is, also when it comes from the original EVE-X-Preview.
+Your profiles, hotkeys, colours and thumbnail positions are in the file `EVE-X-Preview.json` next to the old exe. It works with the new version as it is, whether it comes from High, Systems, Ultimate or the original EVE-X-Preview.
 
 1. Close the old program (right-click its tray icon, Exit).
 2. Do one of these:
@@ -23,8 +23,7 @@ Your profiles, hotkeys, colours and thumbnail positions are in the file `EVE-X-P
 
 Files of the [EVE-X-Preview by khivus](https://github.com/khivus/EVE-X-Preview) (settings version 1 to 3) work too. Settings that belong to a whole profile there but to the whole program here (thumbnail snapping, start position, delay before minimizing, "Suspend Hotkeys") are taken from the profile that was active. The file as it was is kept as `EVE-X-Preview.json.original`.
 
-- **New** takes over all settings except the ones for things it does not have: colour themes, update check, switch counter, debug tooltips and the number of attempts to activate a window.
-- **High, Systems and Ultimate** take over profiles, character and group hotkeys, thumbnail and client positions, colours and text settings. They do not have the login screen hotkey, mouse actions, sounds, alerts and hotkeys for other programs. For these, choose the `.original` file in New.
+All settings are taken over except the ones for things this program does not have: colour themes, update check, switch counter, debug tooltips and the number of attempts to activate a window.
 
 To move to another PC, copy `EVE-X-Preview.json` next to the exe there.
 
@@ -38,21 +37,10 @@ Screenshots use made-up demo windows, not real game clients.
 | --- | --- | --- |
 | ![Thumbnails over the desktop](docs/thumbnails.png) | ![Active-client border moved to another client](docs/switching.png) | ![Settings window](docs/settings.png) |
 
-## Variants
+## What it does
 
-| Variant | What it shows |
-|---|---|
-| **High** | Thumbnails with the character name, in your font, size and colour |
-| **Systems** | Also the character's current solar system, read from the Local chat logs |
-| **Ultimate** | Also live DPS per character, read from the combat logs |
-| **New** | Everything in Ultimate and the functions of the EVE-X-Preview by khivus, with a new settings window |
-
-In High, Systems and Ultimate everything else is the same. In Systems and Ultimate the text is always white and sized to fit the thumbnail; in New you choose. Started with `--diag`, each of them writes a diagnostic log (`EVE-X-diag.log`, next to the exe).
-
-### New
-
-New is for players who come from the EVE-X-Preview by khivus or want more than thumbnails and hotkeys. It adds:
-
+- **Live thumbnails** with the character name, the current **solar system** (from the Local chat logs) and the **DPS** (from the combat logs). The text is white and sized to fit the thumbnail, or in the font, size and colour you choose.
+- **Switching** with a click, a hotkey per character or a hotkey per group.
 - **Alerts** from the game logs: attacked by a player, an NPC or a capital ship, warp disrupted, decloaked, gate jump, fleet invite, mining stopped and more. Each one can show a text, flash the border and play a sound (WAV or MP3).
 - **DPS** in both directions, with an estimate of the incoming damage types.
 - **More hotkeys**: previous client, every logged-in character, login screens, first of a group, hide or pause the thumbnails, click through them, close clients.
@@ -62,9 +50,15 @@ New is for players who come from the EVE-X-Preview by khivus or want more than t
 - **Profiles** that can share parts of their settings and have their own hotkey.
 - A **settings window** with search, light and dark, where changes count after "Apply".
 
+Started with `--diag`, it writes a diagnostic log (`EVE-X-diag.log`, next to the exe).
+
+### High, Systems and Ultimate
+
+Up to version 1.5.2 there were three AutoHotkey builds. Version 2 replaces them and does everything they did. Their scripts are in [`legacy/`](legacy), their exes in the [older releases](https://github.com/EasyK0/LivePreviewSwitcher/releases/tag/v1.5.2); they get no more changes.
+
 ### Live DPS from combat logs
 
-The DPS counter tails every character's `Documents\EVE\logs\Gamelogs` file and averages outgoing damage over the current fight. A gap of more than 20 s starts a new fight, and the overlay hides when the fight ends. It handles the awkward parts of tailing a live log: half-written lines, hits logged out of order, several weapon groups landing in the same second, incoming damage and misses (ignored), and skipping old history at startup. Each of these is covered by a test.
+The program reads every character's `Documents\EVE\logs\Gamelogs` file while the game writes it and shows the average damage of the last 10 seconds. The number of seconds, incoming damage and the smallest value to show are settings.
 
 DPS and alerts understand the log lines of the English game client only.
 
@@ -74,7 +68,7 @@ Like the original, this tool **does not play for you**. There is no key or mouse
 
 Windows only lets a program change the active window right after input. For that the program presses a key that exists on no keyboard (code E8) and catches it itself. Windows may pass the release of this key to the active window; it has no meaning there. Nothing else is ever sent as a key or mouse click.
 
-The program reads only the game's own log files and its settings file (on the first start also an older one, if you choose one). New also reads the sound files you choose, the window titles of the other programs you list, and whether Windows is set to light or dark. No variant uses the network, writes to the registry or starts other programs. The program only writes its settings file `EVE-X-Preview.json` with its backups (plus the diagnostic log, if you ask for one).
+The program reads only the game's own log files and its settings file (on the first start also an older one, if you choose one). It also reads the sound files you choose, the window titles of the other programs you list, and whether Windows is set to light or dark. It does not use the network, write to the registry or start other programs. The program only writes its settings file `EVE-X-Preview.json` with its backups (plus the diagnostic log, if you ask for one).
 
 ## Repository layout
 
@@ -83,26 +77,24 @@ The program reads only the game's own log files and its settings file (on the fi
 | `src/` | The program |
 | `assets/` | Icons and the Windows manifest |
 | `examples/fake_client.rs` | A made-up game window for the tests |
-| `tests/e2e.py`, `tests/e2e_new.py` | End-to-end tests: use the program like a player, with made-up game windows. The second one is for New |
+| `tests/e2e.py`, `tests/e2e_all.py` | End-to-end tests: use the program like a player, with made-up game windows |
 | `tools/` | Switching speed test, load generator for combat logs, process monitor |
 | `legacy/` | The AutoHotkey version (up to 1.5.2) with its build script and tests, and the [original script](legacy/upstream) |
 
 ## Building
 
-Requires [Rust](https://rustup.rs) 1.88 or newer. This builds all four variants into `dist\`:
+Requires [Rust](https://rustup.rs) 1.88 or newer. This builds `dist\EVE-X-Preview.exe`:
 
 ```
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-One variant only: add its name, for example `High`. The variants are the same code with Cargo features: `systems`, `dps` and `new`.
-
 ## Tests
 
-GitHub Actions runs the unit tests and the linter and builds all variants for each push to main and each pull request (`.github/workflows/tests.yml`).
+GitHub Actions runs the unit tests and the linter and builds the exe for each push to main and each pull request (`.github/workflows/tests.yml`).
 
-- **Unit tests:** `cargo test`. Settings files, hotkey syntax and behaviour, log reading, DPS counter (13 cases and a recorded fight).
-- **End-to-end test:** `cargo build`, `cargo build --example fake_client`, `python tests\e2e.py`. Starts the program with made-up game windows and clicks, drags, types and opens every settings page. Takes over the screen for about a minute. For New: `cargo build --features new --target-dir target/new` and `python tests\e2e_new.py`.
+- **Unit tests:** `cargo test`. Settings files, hotkey syntax and behaviour, log reading, DPS and alerts.
+- **End-to-end test:** `cargo build`, `cargo build --example fake_client`, `python tests\e2e_all.py`. Starts the program with made-up game windows and clicks, drags, types and opens every settings page. Takes over the screen for a few minutes.
 - **Load test** (in PowerShell): `.\tools\loadgen.ps1 -Chars 14 -Names <client names>` writes combat logs for a running preview and removes them afterwards. Meanwhile, `.\tools\monitor.ps1 -ProcId <pid>` logs CPU, memory, handles and hung or error windows.
 - **Switching test** (in PowerShell, needs AutoHotkey v2): with the EVE clients of a profile running, `.\tools\rapid.ps1 -Exes <exe>,<exe> -Labels <name>,<name> -Config <path to EVE-X-Preview.json> -PreviewProfile <profile>` clicks 60 random thumbnails at 166 ms and 100 ms intervals and measures how long until the client is in front and its border is visible.
 
@@ -129,4 +121,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security problems: [SECURITY.md](SECURIT
 
 ## License
 
-[MIT](LICENSE), like the original. The lists of NPC names and damage types in New come from the [EVE-X-Preview by khivus](https://github.com/khivus/EVE-X-Preview) (MIT), made from [EVE Ref](https://docs.everef.net/datasets/reference-data) data. EVE Online is a trademark of CCP hf. This project is not affiliated with or endorsed by CCP.
+[MIT](LICENSE), like the original. The lists of NPC names and damage types come from the [EVE-X-Preview by khivus](https://github.com/khivus/EVE-X-Preview) (MIT), made from [EVE Ref](https://docs.everef.net/datasets/reference-data) data. EVE Online is a trademark of CCP hf. This project is not affiliated with or endorsed by CCP.

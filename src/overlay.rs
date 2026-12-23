@@ -15,14 +15,14 @@ pub struct Text {
     pub name: String,
     pub system: String,
     pub dps: String,
-    pub types: String, // from here on New only
+    pub types: String,
     pub event: String,
     pub system_color: Option<u32>, // 0xRRGGBB
     pub fit: bool,
     pub font: String,
-    pub size: i32,          // High and New
-    pub color: COLORREF,    // High and New
-    pub margin: (i32, i32), // High and New
+    pub size: i32,
+    pub color: COLORREF,
+    pub margin: (i32, i32),
 }
 thread_local! {
     /// Kept outside the program state: painting can happen inside other window calls.
@@ -123,53 +123,34 @@ pub unsafe fn paint(hwnd: HWND) {
         SetBkMode(dc, TRANSPARENT as i32);
         t.font = installed(dc, &t.font);
         let system_color = t.system_color.map(|c| (c & 0xFF) << 16 | c & 0xFF00 | c >> 16);
-        if cfg!(feature = "new") && !t.fit {
+        if !t.fit {
             lines(dc, &t, w, h, system_color.unwrap_or(t.color));
-        } else if cfg!(feature = "systems") {
+        } else {
             // white text sized to the thumbnail: name at the top, system at the bottom, DPS in the middle
             SetTextColor(dc, 0xFFFFFF);
             let pad = ((w as f64 * 0.04).round() as i32).max(2);
             let avail = w - 2 * pad;
             let y0 = ((h as f64 * 0.02).round() as i32).max(1);
             let line = |y, height| RECT { left: pad, top: y, right: pad + avail, bottom: y + height + 2 };
-            if cfg!(feature = "dps") {
-                let slot = (h as f64 * 0.28).round() as i32;
-                let (pt, nh) = fit(dc, &t.name, &t.font, avail, slot);
-                draw(dc, &t.name, &t.font, (pt, 700), line(y0, nh), DT_CENTER | DT_SINGLELINE);
-                let (pt, sh) = fit(dc, &t.system, &t.font, avail, slot);
-                SetTextColor(dc, system_color.unwrap_or(0xFFFFFF));
-                draw(dc, &t.system, &t.font, (pt, 700), line(h - y0 - sh - 2, sh), DT_CENTER | DT_SINGLELINE);
-                SetTextColor(dc, 0xFFFFFF);
-                if cfg!(feature = "new") {
-                    // an alert, or the DPS with the damage types below
-                    let room = (h - 2 * (y0 + slot + 2)).max(8);
-                    let types = if t.event.is_empty() { t.types.as_str() } else { "" };
-                    let (text, widest) = match (t.event.as_str(), t.dps.contains('|')) {
-                        ("", true) => (&t.dps, "DPS: In: 88888 | Out: 88888"),
-                        ("", false) => (&t.dps, "DPS: Out: 88888"),
-                        (e, _) => (&t.event, e),
-                    };
-                    let (pt, dh) = fit(dc, widest, &t.font, avail, if types.is_empty() { room } else { room * 3 / 5 });
-                    let (pt2, th) = if types.is_empty() { (pt, 0) } else { fit(dc, types, &t.font, avail, room - dh) };
-                    draw(dc, text, &t.font, (pt, 700), line((h - dh - th) / 2, dh), DT_CENTER | DT_SINGLELINE);
-                    draw(dc, types, &t.font, (pt2, 700), line((h - dh - th) / 2 + dh, th), DT_CENTER | DT_SINGLELINE);
-                    finish(hwnd, &ps, screen, dc, (bmp, old), (w, h));
-                    return;
-                }
-                let (pt, dh) = fit(dc, "88888 DPS", &t.font, avail, (h - 2 * (y0 + slot + 2)).max(8));
-                draw(dc, &t.dps, &t.font, (pt, 700), line((h - dh) / 2, dh), DT_CENTER | DT_SINGLELINE);
-            } else {
-                let slot = (h as f64 * 0.30).round() as i32;
-                let (pt, nh) = fit(dc, &t.name, &t.font, avail, slot);
-                draw(dc, &t.name, &t.font, (pt, 700), line(y0, nh), DT_CENTER | DT_SINGLELINE);
-                let (pt, sh) = fit(dc, &t.system, &t.font, avail, (h - 2 * (y0 + slot + 2)).max(8));
-                draw(dc, &t.system, &t.font, (pt, 700), line((h - sh) / 2, sh), DT_CENTER | DT_SINGLELINE);
-            }
-        } else {
-            SetTextColor(dc, t.color);
-            let dpi = GetDeviceCaps(dc, LOGPIXELSX as i32);
-            let r = RECT { left: t.margin.0 * dpi / 96, top: t.margin.1 * dpi / 96, right: w, bottom: h };
-            draw(dc, &t.name, &t.font, (t.size, 500), r, DT_WORDBREAK);
+            let slot = (h as f64 * 0.28).round() as i32;
+            let (pt, nh) = fit(dc, &t.name, &t.font, avail, slot);
+            draw(dc, &t.name, &t.font, (pt, 700), line(y0, nh), DT_CENTER | DT_SINGLELINE);
+            let (pt, sh) = fit(dc, &t.system, &t.font, avail, slot);
+            SetTextColor(dc, system_color.unwrap_or(0xFFFFFF));
+            draw(dc, &t.system, &t.font, (pt, 700), line(h - y0 - sh - 2, sh), DT_CENTER | DT_SINGLELINE);
+            SetTextColor(dc, 0xFFFFFF);
+            // an alert, or the DPS with the damage types below
+            let room = (h - 2 * (y0 + slot + 2)).max(8);
+            let types = if t.event.is_empty() { t.types.as_str() } else { "" };
+            let (text, widest) = match (t.event.as_str(), t.dps.contains('|')) {
+                ("", true) => (&t.dps, "DPS: In: 88888 | Out: 88888"),
+                ("", false) => (&t.dps, "DPS: Out: 88888"),
+                (e, _) => (&t.event, e),
+            };
+            let (pt, dh) = fit(dc, widest, &t.font, avail, if types.is_empty() { room } else { room * 3 / 5 });
+            let (pt2, th) = if types.is_empty() { (pt, 0) } else { fit(dc, types, &t.font, avail, room - dh) };
+            draw(dc, text, &t.font, (pt, 700), line((h - dh - th) / 2, dh), DT_CENTER | DT_SINGLELINE);
+            draw(dc, types, &t.font, (pt2, 700), line((h - dh - th) / 2 + dh, th), DT_CENTER | DT_SINGLELINE);
         }
         finish(hwnd, &ps, screen, dc, (bmp, old), (w, h));
     }

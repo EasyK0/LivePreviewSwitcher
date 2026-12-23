@@ -1,7 +1,7 @@
 # Rapid switching test: starts each preview exe in its own folder with a copy of your
 # settings, runs tools\tester3.ahk against it at each interval and prints the results.
 # Example:
-#   .\tools\rapid.ps1 -Exes old\EVE-X-Preview-Ultimate.exe,dist\EVE-X-Preview-Ultimate.exe `
+#   .\tools\rapid.ps1 -Exes old\EVE-X-Preview.exe,dist\EVE-X-Preview.exe `
 #     -Labels old,new -Config "$env:USERPROFILE\Desktop\EVE-X\EVE-X-Preview.json" -PreviewProfile <profile name>
 # EVE clients of the chosen profile must be running. Results go to tools\rapid_result.txt (ignored by git).
 param(
