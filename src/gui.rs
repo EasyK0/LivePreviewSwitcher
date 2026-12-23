@@ -15,6 +15,7 @@ use serde_json::json;
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::Ordering::Relaxed;
+use std::time::Instant;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -227,6 +228,8 @@ struct Ui {
     record: Option<Slot>,
     /// A modifier key that was pressed alone while recording.
     modifier: Option<u16>,
+    /// Time and place of the last mouse click.
+    pressed: Option<(Instant, (i32, i32))>,
     drag: Option<Drag>,
     /// What was wrong with the last input.
     note: String,
@@ -812,8 +815,8 @@ impl Ui {
         }
         let dirty = self.dirty();
         let fleet = matches!(page.more, More::Fleet(_)) && self.search.is_empty();
-        // the page Members has a list of its own
-        let news = self.fleet.state.log.first().filter(|_| fleet && page.name != "Members");
+        // the page Members has a list of its own after a login
+        let news = self.fleet.state.log.first().filter(|_| fleet && (page.name != "Members" || self.fleet.state.data.logins.is_empty()));
         let status = if !self.note.is_empty() {
             Look::Warn(self.note.clone())
         } else if let (false, Some(e)) = (dirty, news) {
@@ -1068,6 +1071,7 @@ pub fn open() {
             edit: None,
             record: None,
             modifier: None,
+            pressed: None,
             drag: None,
             note: String::new(),
             sample: null_mut(),
@@ -1119,7 +1123,7 @@ pub fn refresh() {
 /// There is something new about the fleet.
 pub fn fleet_changed() {
     if ui(|u| {
-        u.fleet.state = fleet::state();
+        u.fleet.state = fleet::state_after(&u.fleet.state);
         matches!(PAGES[u.page].more, More::Fleet(_)) && u.search.is_empty()
     }) == Some(true)
     {
@@ -1376,7 +1380,8 @@ fn record_key(m: u32, w: usize, l: isize) {
     let sc = (l >> 16 & 0xFF) as u32;
     let vk = match w as u16 {
         // SAFETY: plain lookup
-        VK_SHIFT => unsafe { MapVirtualKeyW(sc, MAPVK_VSC_TO_VK_EX) as u16 },
+        // (a Chinese or Japanese input method hides the key behind VK_PROCESSKEY)
+        VK_SHIFT | VK_PROCESSKEY => unsafe { MapVirtualKeyW(if ext { 0xE000 | sc } else { sc }, MAPVK_VSC_TO_VK_EX) as u16 },
         VK_CONTROL => if ext { VK_RCONTROL } else { VK_LCONTROL },
         VK_MENU => if ext { VK_RMENU } else { VK_LMENU },
         vk => vk,
@@ -1399,6 +1404,8 @@ fn record_key(m: u32, w: usize, l: isize) {
     } else if down || vk == VK_SNAPSHOT {
         // Windows only tells when Print Screen is let go
         recorded(key_name(vk, ext));
+        // SAFETY: takes the text of the key out of the queue, or Alt+Space would open the menu of the window
+        unsafe { PeekMessageW(&mut std::mem::zeroed(), WINDOW.get(), WM_SYSCHAR, WM_SYSCHAR, PM_REMOVE) };
     }
 }
 
@@ -1875,6 +1882,13 @@ fn mouse_down(p: (i32, i32)) {
     let recording = ui(|u| u.record.clone()).flatten();
     stop_record();
     let Some(act) = hit.filter(|a| fine || *a == Act::Discard) else { return };
+    // SAFETY: state query
+    let double = unsafe { GetDoubleClickTime() } as u128;
+    let last = ui(|u| u.pressed.replace((Instant::now(), p))).flatten();
+    let again = last.is_some_and(|(t, q)| t.elapsed().as_millis() < double && (p.0 - q.0).abs().max((p.1 - q.1).abs()) <= d(4));
+    if again && matches!(act, Act::Fleet(Do::Kick(_) | Do::RemoveWing(_) | Do::RemoveSquad(..))) {
+        return; // the next one has moved under the mouse
+    }
     // it can have moved or gone
     let Some(Some((r, _))) = ui(|u| u.rect_of(&act)) else { return };
     ui(|u| u.focus = Some(act.clone()));

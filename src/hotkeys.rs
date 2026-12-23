@@ -354,6 +354,8 @@ pub struct Engine {
     prefixes: Vec<(Event, bool, Option<usize>)>,
     /// The key that went down last.
     last: (u16, bool),
+    /// The key that went down last, when its first press was not swallowed.
+    through: Option<(u16, bool)>,
     /// The last event was the repeat of a held key.
     pub held: bool,
     down: bool,
@@ -367,7 +369,14 @@ impl Engine {
     }
     /// `mods`: held modifiers, two bits (left, right) each for Ctrl, Alt, Shift, Win.
     pub fn on_event(&mut self, list: &[Hotkey], e: Event, mods: u8, live: impl Fn(&Hotkey) -> bool) -> Outcome {
-        if e.down { self.on_down(list, e, mods, live) } else { self.on_up(list, e, mods, live) }
+        if !e.down {
+            return self.on_up(list, e, mods, live);
+        }
+        let out = self.on_down(list, e, mods, live);
+        if !self.held {
+            self.through = (!out.swallow).then_some(e.id());
+        }
+        out
     }
     fn on_down(&mut self, list: &[Hotkey], e: Event, mods: u8, live: impl Fn(&Hotkey) -> bool) -> Outcome {
         self.held = self.down && self.last == e.id();
@@ -436,8 +445,9 @@ impl Engine {
         let own = Key { vk: e.vk, ..Key::default() }.mod_bits();
         self.held = false;
         self.down &= self.last != e.id();
-        // a modifier whose press got through (its hotkey only matched later) must not stay down
-        let swallow = self.swallowed.remove(&e.id()).is_some() && mods & own == 0;
+        // a key whose press got through (its hotkey only matched later) must not stay down
+        let through = self.through.take_if(|k| *k == e.id()).is_some() || mods & own != 0;
+        let swallow = self.swallowed.remove(&e.id()).is_some() && !through;
         let mods = mods & !own;
         let mut fire = None;
         if let Some(n) = self.prefixes.iter().position(|(pe, ..)| pe.id() == e.id()) {
@@ -642,6 +652,17 @@ mod tests {
         assert_eq!(e.on_event(&l, ev(0xA4, true, 10), LCTRL, |_| true), out(false, None));
         assert_eq!(e.on_event(&l, ev(0xA4, true, 40), LALT, |_| true), out(true, Some(0)));
         assert_eq!(e.on_event(&l, ev(0xA4, false, 60), LALT, |_| true), out(false, None));
+    }
+    #[test]
+    fn hotkey_that_matches_while_the_key_is_held() {
+        let l = [hk("F1")];
+        let mut e = Engine::default();
+        assert_eq!(e.on_event(&l, ev(0x70, true, 0), LCTRL, |_| true), out(false, None));
+        e.on_event(&l, ev(0xA2, false, 10), 0, |_| true);
+        assert_eq!(e.on_event(&l, ev(0x70, true, 40), 0, |_| true), out(true, Some(0)));
+        assert_eq!(e.on_event(&l, ev(0x70, false, 60), 0, |_| true), out(false, None));
+        assert_eq!(e.on_event(&l, ev(0x70, true, 90), 0, |_| true), out(true, Some(0)));
+        assert_eq!(e.on_event(&l, ev(0x70, false, 99), 0, |_| true), out(true, None));
     }
     #[test]
     fn same_key_for_two_characters() {

@@ -451,7 +451,7 @@ def t_random_actions(w):
         if fg() not in w.clients.values(): w.focus(w.clients[NAMES[0]])
         if a == 'key': i = r.randrange(4); w.tap(f'f{13 + i}'); w.active(NAMES[i], 1.5)
         elif a == 'group': [w.tap('ctrl', r.choice(['f13', 'f14'])) or time.sleep(r.random() / 10) for _ in range(5) if fg() in w.clients.values()]
-        elif a == 'click': until(lambda: visible(w.thumbs()[n]), 'thumbnail to click'); u.SendMessageW(w.thumbs()[n], 0x201, 1, 0); w.active(n, 1.5)
+        elif a == 'click': until(lambda: visible(w.thumbs()[n]), 'thumbnail to click'); u.PostMessageW(w.thumbs()[n], 0x201, 1, 0); w.active(n, 1.5)
         elif a == 'drag': c = w.center(n); drag(w, c, (c[0] + r.randint(-60, 60), c[1] + r.randint(-15, 90)), ctrl=r.random() < .3, both=r.random() < .3)
         elif a == 'login':
             for x in ('EVE', 'EVE - ' + n): b = C.create_unicode_buffer(x); u.SendMessageW(h, 0xC, 0, C.addressof(b)); time.sleep(r.random() / 5)

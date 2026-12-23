@@ -113,18 +113,28 @@ fn read_logs() {
         if own.is_empty() { beside().or_else(|| win::logs_dir(sub)) } else { Some(own.into()) }
     };
     let mut cfg = alerts::LogCfg::default();
+    let (mut chats, mut fights) = (None, None);
     let mut systems = logs::Systems::new(None);
     let mut games = alerts::Watch::new(None);
     let (mut scanned, mut read): (Option<Instant>, Option<Instant>) = (None, None);
     loop {
         let new = lock(&LOG_CFG).clone();
         if (new.systems, new.games, &new.chat_dir, &new.game_dir) != (cfg.systems, cfg.games, &cfg.chat_dir, &cfg.game_dir) {
-            systems = logs::Systems::new(if new.systems { folder(&new.chat_dir, &new.game_dir, "Chatlogs") } else { None });
-            games = alerts::Watch::new(if new.games { folder(&new.game_dir, &new.chat_dir, "Gamelogs") } else { None });
             (scanned, read) = (None, None);
         }
         cfg = new;
         if scanned.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
+            // EVE makes the folders when it writes the first log
+            let dir = if cfg.systems { folder(&cfg.chat_dir, &cfg.game_dir, "Chatlogs") } else { None };
+            if dir != chats && (dir.is_some() || !cfg.systems) {
+                systems = logs::Systems::new(dir.clone());
+                chats = dir;
+            }
+            let dir = if cfg.games { folder(&cfg.game_dir, &cfg.chat_dir, "Gamelogs") } else { None };
+            if dir != fights && (dir.is_some() || !cfg.games) {
+                games = alerts::Watch::new(dir.clone());
+                fights = dir;
+            }
             systems.scan(logs::now_utc());
             games.scan();
             scanned = Some(Instant::now());
