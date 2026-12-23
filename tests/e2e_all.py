@@ -182,6 +182,7 @@ def t_every_page(w):
         assert not s.find('Apply'), f'{p}: on and off again is no change'
     s.click('Test'); t = until(lambda: next(iter(h for h in wins('LpsThumb', w.app.pid) if title(h) == 'Test thumbnail'), None), 'test thumbnail'); assert visible(t)
     s.page('Appearance'); s.click('Slide('); s.click('Test'); until(lambda: 'Test thumbnail' not in w.thumbs(), 'closed'); s.click('Discard'); u.SetWindowPos(s.h, None, 0, 0, 500, 300, 6); time.sleep(0.1); assert rect(s.h)[2] >= 780
+    u.ShowWindow(s.h, 6); time.sleep(0.1); u.ShowWindow(s.h, 9); assert s.has('Title(')
 
 # ---------------------------------------------------------------- thumbnails and switching
 
