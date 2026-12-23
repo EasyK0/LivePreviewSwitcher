@@ -26,8 +26,8 @@ pub static ALL_SUSPENDED: AtomicBool = AtomicBool::new(false);
 /// The settings window waits for a new shortcut, which must not do anything else.
 pub static RECORDING: AtomicBool = AtomicBool::new(false);
 pub static GLOBAL_HOTKEYS: AtomicBool = AtomicBool::new(true);
-/// Running clients: (window, character name).
-pub static CLIENTS: Mutex<Vec<(isize, String)>> = Mutex::new(vec![]);
+/// Running clients: window, character name, is the character logged in. At the login screen it can be the name from before.
+pub static CLIENTS: Mutex<Vec<(isize, String, bool)>> = Mutex::new(vec![]);
 /// The Quick Group has members.
 pub static QUICK: AtomicBool = AtomicBool::new(false);
 /// Open windows of the other programs in the settings.
@@ -61,8 +61,8 @@ pub fn live(h: &Hotkey) -> bool {
     let clients = lock(&CLIENTS);
     let (possible, game) = match &h.scope {
         Scope::Suspend => (!clients.is_empty(), false),
-        Scope::Names(names) => (clients.iter().any(|(_, n)| !n.is_empty() && names.contains(n)), true),
-        Scope::Login => (clients.iter().any(|(_, n)| n.is_empty()), true),
+        Scope::Names(names) => (clients.iter().any(|(_, n, _)| !n.is_empty() && names.contains(n)), true),
+        Scope::Login => (clients.iter().any(|(_, n, _)| n.is_empty()), true),
         Scope::Clients => (!clients.is_empty(), true),
         Scope::Quick => (QUICK.load(Relaxed), true),
         Scope::Programs(list) => (lock(&PROGRAMS).iter().any(|(p, _)| list.contains(p)), false),
@@ -88,6 +88,6 @@ pub fn live(h: &Hotkey) -> bool {
             own == 0 || (active != own && GetWindow(active as _, GW_OWNER) as isize != own)
         }
     } else {
-        clients.iter().any(|(w, _)| *w == active)
+        clients.iter().any(|c| c.0 == active)
     }
 }

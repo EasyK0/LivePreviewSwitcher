@@ -1149,11 +1149,11 @@ impl App {
 
     // --- groups, alerts and the other functions of version 2 ---
 
-    /// Tells the keyboard hook and the log reader about the clients.
+    /// Tells the keyboard hook, the log reader and the fleet about the clients.
     fn share_clients(&self) {
         let keep = self.cfg.extra.keep_hotkeys;
         let name = |c: &Client| if keep && c.name.is_empty() { c.was.clone() } else { c.name.clone() };
-        *lock(&CLIENTS) = self.clients.iter().filter(|c| !c.is_program()).map(|c| (c.eve as isize, name(c))).collect();
+        *lock(&CLIENTS) = self.clients.iter().filter(|c| !c.is_program()).map(|c| (c.eve as isize, name(c), !c.name.is_empty())).collect();
     }
     /// The windows of the other programs in the settings, looked for once a second.
     fn find_programs(&mut self) -> Vec<(HWND, String)> {
