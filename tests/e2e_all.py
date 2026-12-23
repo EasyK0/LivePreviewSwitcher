@@ -393,9 +393,14 @@ def t_logout(w):
     w.tap('f14'); until(lambda: fg() == h, 'the shortcut still finds it'); rename(h, 'EVE - ' + NAMES[1])
 
 def t_same_character_again(w):
-    """A thumbnail moved by hand but not saved stays there when the character logs out and in again."""
-    s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1)); s['_Profiles']['T']['Thumbnail Positions'] = {}; w.start(s); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 60, c[1] + 330)); h, r = w.clients[NAMES[1]], rect(w.thumbs()[NAMES[1]])
+    """A thumbnail moved by hand but not saved stays there when the character logs out and in again, also when it covers a bit of the next one."""
+    s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1)); s['_Profiles']['T']['Thumbnail Positions'] = {}; w.start(s); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 60, c[1] + 330)); e2e.drag(w, w.center(NAMES[2]), (c[0] + 270, c[1] + 330)); h, r = w.clients[NAMES[1]], rect(w.thumbs()[NAMES[1]])
     rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); rename(h, 'EVE - ' + NAMES[1]); until(lambda: NAMES[1] in w.thumbs(), 'logged in'); time.sleep(0.2); assert rect(w.thumbs()[NAMES[1]]) == r, (rect(w.thumbs()[NAMES[1]]), r)
+
+def t_places_of_offline_characters(w):
+    """A new character does not get the place of one that is not running. Saved, both would be at the same place."""
+    s = new(Thumbnails_Behavior=dict(AutoSaveThumbnailPositions=1)); s['_Profiles']['T']['Thumbnail Positions'] = {}; w.start(s); first, moved, *_ = sorted(NAMES, key=lambda n: rect(w.thumbs()[n])); w.focus(w.clients[moved]); old = rect(w.thumbs()[first]); c = w.center(moved); e2e.drag(w, c, (c[0] + 60, c[1] + 330)); until(lambda: first in w.profile()['Thumbnail Positions'], 'saved')
+    u.PostMessageW(w.clients.pop(first), 0x10, 0, 0); until(lambda: len(w.thumbs()) == 3, 'closed'); w.client('EVE - Finn Tarrow'); until(lambda: 'Finn Tarrow' in w.thumbs(), 'another one'); time.sleep(0.2); assert rect(w.thumbs()['Finn Tarrow']) not in (old, *(rect(h) for n, h in w.thumbs().items() if n != 'Finn Tarrow')), rect(w.thumbs()['Finn Tarrow'])
 
 def t_place_taken_meanwhile(w):
     """Login screens have no thumbnail. Somebody else got the place of the character that logs in again."""
