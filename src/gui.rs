@@ -1284,10 +1284,13 @@ fn end_edit(keep: bool) -> bool {
         match ui(|u| e.slot.check(&u.draft, e.kind, &value)) {
             Some(Ok(mut v)) => {
                 if e.kind == Kind::Name
-                    && let Some(names) = ui(|u| u.draft.clone()).map(|s| known_names(&s))
-                    && let Some(n) = names.iter().flatten().find(|n| n.to_lowercase() == v.to_lowercase())
+                    && let Some(mut names) = app::with(|a| a.names())
                 {
-                    v.clone_from(n); // upper and lower case as in EVE
+                    // upper and lower case as in EVE, from the clients that were seen; what was typed elsewhere can be wrong
+                    names.extend(ui(|u| ["Thumbnail Positions", "Client Possitions"].map(|k| u.draft.keys(&["p", k]))).into_iter().flatten().flatten());
+                    if let Some(n) = names.into_iter().find(|n| n.to_lowercase() == v.to_lowercase()) {
+                        v = n;
+                    }
                 }
                 ui(|u| match &e.slot {
                     Slot::Group(old) | Slot::AppGroup(old) => {
