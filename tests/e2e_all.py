@@ -259,7 +259,9 @@ def t_alerts(w):
     wav = os.path.join(w.dir, 'a.wav')
     import wave
     with wave.open(wav, 'wb') as f: f.setparams((1, 2, 22050, 0, 'NONE', '')); f.writeframes(b'\0\0' * 11025)
-    s = new(Game_Logs_Monitoring=dict(monitoredEvents=events(warpDisrupted=dict(color='F2FF00', sound=wav), gateJumped=dict(color='2196F3')), flashBorderInterval=60000, eventDisplayDuration=1500, monitoringInterval=100, showEventText=1, stopDisplayingOnSwitch=1))
+    mp3 = os.path.join(w.dir, 'b.mp3')
+    with open(mp3, 'wb') as f: f.write((b'\xff\xfb\x90\x00' + bytes(413)) * 40)  # one second of silence
+    s = new(Game_Logs_Monitoring=dict(monitoredEvents=events(warpDisrupted=dict(color='F2FF00', sound=wav), gateJumped=dict(color='2196F3', sound=mp3)), flashBorderInterval=60000, eventDisplayDuration=1500, monitoringInterval=100, showEventText=1, stopDisplayingOnSwitch=1))
     log = Log(w, NAMES[1]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5)
     log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[1]) == '2196F3', 'alert border'); until(lambda: edge(w, NAMES[1]) != '2196F3', 'it ends'); assert edge(w, NAMES[2]) != '2196F3'
     log.write('(combat) <color=0xffffffff><b>Warp scramble attempt</b> <color=0x77ffffff><font size=10>from</font> <b>Test Pilot</b> <font size=10>to <b>you!</b>'); until(lambda: edge(w, NAMES[1]) == 'F2FF00', 'second alert')
