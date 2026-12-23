@@ -47,6 +47,8 @@ struct Client {
     border: HWND,
     dwm: isize,
     source: (i32, i32),
+    /// Where the client was before it was minimized, and whether it was maximized.
+    place: Option<(Rect4, bool)>,
     /// The border and the window size they were last shaped for.
     frame: Option<(Border, i32, i32)>,
     missing: Option<Instant>,
@@ -116,6 +118,8 @@ pub struct App {
     hiding: bool,
     active: HWND,
     switch: Option<Switch>,
+    /// The client that was told to come back from minimized and has not done it yet.
+    restoring: Option<(HWND, Instant)>,
     keep: HWND,
     drag: Option<Drag>,
     warned: HashSet<String>,
@@ -171,6 +175,7 @@ pub fn init(main: HWND, settings: Settings) {
         hiding: false,
         active: null_mut(),
         switch: None,
+            restoring: None,
         keep: null_mut(),
         drag: None,
         warned: HashSet::new(),
@@ -463,6 +468,11 @@ impl App {
                         changed = true;
                     }
                     self.fit_source(i);
+                    // SAFETY: state query
+                    if unsafe { IsIconic(eve) } == 0 {
+                        self.clients[i].place = Some(client_place(eve));
+                        self.restoring.take_if(|r| r.0 == eve);
+                    }
                 }
             }
         }
@@ -506,6 +516,7 @@ impl App {
         // SAFETY: state query
         let in_game = self.clients.iter().any(|c| c.eve == fg) && unsafe { IsIconic(fg) } == 0;
         if in_game {
+            self.restoring.take_if(|r| r.0 == fg);
             if let Some(s) = self.switch.as_mut().filter(|s| s.to == fg && !s.arrived) {
                 s.arrived = true;
                 diag::log(&format!("switch {:.1} ms", s.started.elapsed().as_secs_f64() * 1000.0));
@@ -584,6 +595,7 @@ impl App {
             border,
             dwm: 0,
             source: (0, 0),
+            place: None,
             frame: None,
             missing: None,
             program: program.to_string(),
@@ -824,7 +836,7 @@ impl App {
         // SAFETY: calls on another program's window only fail when it is gone
         unsafe {
             if IsIconic(eve) != 0 {
-                restore(eve, maximize);
+                restore(&mut self.restoring, eve, maximize);
             } else if maximize && IsZoomed(eve) == 0 {
                 ShowWindowAsync(eve, SW_SHOWMAXIMIZED);
             }
@@ -850,7 +862,7 @@ impl App {
                 if s.tries <= 6 && IsWindow(s.to) != 0 && !elsewhere {
                     done = false;
                     if IsIconic(s.to) != 0 {
-                        restore(s.to, maximize);
+                        restore(&mut self.restoring, s.to, maximize);
                     } else if fg != s.to && !s.retried && (s.tries == 1 || !s.arrived) {
                         (s.retried, s.waiting, press) = (true, true, true);
                         diag::log("switch repeated");
@@ -1074,25 +1086,10 @@ impl App {
     }
     pub fn save_client_positions(&mut self) {
         for c in self.clients.iter().filter(|c| !c.name.is_empty() && !c.is_program()) {
-            // SAFETY: p is valid for writing
-            let (r, max) = unsafe {
-                let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..std::mem::zeroed() };
-                let now = window_rect(c.eve);
-                let (small, big) = (IsIconic(c.eve) != 0, IsZoomed(c.eve) != 0);
-                if GetWindowPlacement(c.eve, &mut p) == 0 {
-                    (now, big)
-                } else {
-                    // the coordinates `restore_client` needs, which leave out a taskbar at the top or left
-                    let n = p.rcNormalPosition;
-                    let normal = (n.left, n.top, n.right - n.left, n.bottom - n.top);
-                    // a window snapped to a screen edge has another size than its normal position
-                    let snapped = !small && !big && (now.2, now.3) != (normal.2, normal.3);
-                    // and a maximized one can have it on another monitor
-                    let moved = big && MonitorFromWindow(c.eve, MONITOR_DEFAULTTONEAREST) != MonitorFromRect(&n, MONITOR_DEFAULTTONEAREST);
-                    let (x, y) = place::bars(c.eve);
-                    (if snapped || moved { (now.0 - x, now.1 - y, now.2, now.3) } else { normal }, if small { p.flags & WPF_RESTORETOMAXIMIZED != 0 } else { big })
-                }
-            };
+            // SAFETY: state query
+            let small = unsafe { IsIconic(c.eve) } != 0;
+            // Windows does not tell for a minimized window that it was snapped to a screen edge
+            let (r, max) = c.place.filter(|_| small).unwrap_or_else(|| client_place(c.eve));
             self.settings.set_client_pos(&c.name, r, max);
         }
         self.changed();
@@ -1413,6 +1410,7 @@ impl App {
             _ if self.drag.is_some() => return,
             Some(Gesture::Activate) => return self.activate(eve, false),
             Some(Gesture::Minimize) => {
+                self.restoring = None;
                 // SAFETY: asks the client to minimize itself
                 unsafe { PostMessageW(eve, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) };
                 return;
@@ -1723,9 +1721,34 @@ fn destroy(c: &Client) {
         DestroyWindow(c.thumb);
     }
 }
-/// Brings a minimized client back, maximized when it was. Harmless to repeat, unlike SW_RESTORE,
-/// which makes a window that is maximized again small.
-unsafe fn restore(eve: HWND, maximize: bool) {
+/// Where a client is and whether it is maximized, in the coordinates `restore_client` needs, which leave out
+/// a taskbar at the top or left.
+fn client_place(eve: HWND) -> (Rect4, bool) {
+    // SAFETY: p is valid for writing
+    unsafe {
+        let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..std::mem::zeroed() };
+        let now = window_rect(eve);
+        let (small, big) = (IsIconic(eve) != 0, IsZoomed(eve) != 0);
+        if GetWindowPlacement(eve, &mut p) == 0 {
+            return (now, big);
+        }
+        let n = p.rcNormalPosition;
+        let normal = (n.left, n.top, n.right - n.left, n.bottom - n.top);
+        // a window snapped to a screen edge has another size than its normal position
+        let snapped = !small && !big && (now.2, now.3) != (normal.2, normal.3);
+        // and a maximized one can have it on another monitor
+        let moved = big && MonitorFromWindow(eve, MONITOR_DEFAULTTONEAREST) != MonitorFromRect(&n, MONITOR_DEFAULTTONEAREST);
+        let (x, y) = place::bars(eve);
+        (if snapped || moved { (now.0 - x, now.1 - y, now.2, now.3) } else { normal }, if small { p.flags & WPF_RESTORETOMAXIMIZED != 0 } else { big })
+    }
+}
+/// Brings a minimized client back, maximized when it was. A client that is slow to answer is told only once:
+/// the second SW_RESTORE would take it off the screen edge it is snapped to.
+fn restore(last: &mut Option<(HWND, Instant)>, eve: HWND, maximize: bool) {
+    if last.is_some_and(|(h, t)| h == eve && t.elapsed() < Duration::from_secs(5)) {
+        return;
+    }
+    *last = Some((eve, Instant::now()));
     // SAFETY: p is initialized; the restore is asynchronous
     unsafe {
         let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..std::mem::zeroed() };
