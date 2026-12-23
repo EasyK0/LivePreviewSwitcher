@@ -416,6 +416,27 @@ def t_warning_in_front(w):
     for _ in range(45): w.tap('f24'); time.sleep(0.07)
     b = until(lambda: next((h for h in wins('#32770', w.app.pid) if visible(h)), None), 'message', 3); assert fg() == a and at_point(*middle(b)) == b; k32.CloseHandle(f); w.answer(2)
 
+def box(w): return next((h for h in wins('#32770', w.app.pid) if visible(h)), None)
+def t_exit_question_in_front(w):
+    """The question about changes that are not applied yet is in front of the game, and there is only one."""
+    s = new(Hotkeys_Settings=dict(Exit_Program_Hotkey='F23')); w.start(s); s = Gui(w); s.type('Edit(Path(["p", "Thumbnail Settings", "ClientHighligtBorderthickness"])', '9'); a = w.clients[NAMES[0]]; u.ShowWindow(a, 3); w.focus(a)
+    w.tap('f23'); b = until(lambda: box(w), 'question'); time.sleep(0.3); assert at_point(*middle(b)) == b, title(at_point(*middle(b))); w.focus(a); w.tap('f23'); time.sleep(0.4); assert len([h for h in wins('#32770', w.app.pid) if visible(h)]) == 1; w.answer(2); time.sleep(0.2); assert w.app.poll() is None and not box(w)
+    u.ShowWindow(s.h, 6); w.focus(a); w.menu('Exit'); b = until(lambda: box(w), 'question'); time.sleep(0.3); assert at_point(*middle(b)) == b, 'also while the settings window is minimized'; w.answer(7); assert w.app.wait(3) == 0
+
+def t_save_fails_at_exit(w):
+    """Settings that cannot be saved at the end are not lost without a word."""
+    w.start(new()); w.focus(w.clients[NAMES[0]]); k32 = C.WinDLL('kernel32'); k32.CreateFileW.restype = W.HANDLE; f = W.HANDLE(k32.CreateFileW(w.json, 0x80000000, 0, None, 3, 0, None)); w.menu('Save Thumbnail Positions'); w.menu('Exit')
+    assert 'could not be saved' in w.answer(2); k32.CloseHandle(f); assert w.app.wait(3) == 0
+
+def t_suspended_by_the_other_switch(w):
+    w.start(new(Hotkeys_Settings=dict(Suspend_All_Hotkeys_Hotkey='F17'))); w.focus(w.clients[NAMES[0]]); tips = lambda: [ctext(h) for h in wins('tooltips_class32', w.app.pid) if visible(h)]
+    for k, said in (('f20', 'Hotkeys disabled'), ('f17', 'Hotkeys disabled'), ('f17', 'Still disabled by "Suspend Hotkeys"'), ('f20', 'Hotkeys enabled')): w.tap(k); until(lambda: tips() == [said], lambda: f'{said}, not {tips()}'); time.sleep(0.05)
+
+def t_logs_are_off(w):
+    s = new(Game_Logs_Monitoring=dict(gameLogsMonitoringEnabled=0)); w.start(s); s = Gui(w)
+    for p in ('DPS', 'Event alerts', 'Alert behavior'): s.page(p); assert s.has('The game logs are not read'), p
+    s.page('Log sources'); s.click('Toggle(Path(["p", "Game Logs Monitoring", "gameLogsMonitoringEnabled"]))'); s.page('DPS'); assert not s.has('The game logs are not read'); s.click('Discard')
+
 def t_maximized_and_minimized(w):
     """A maximized client that the program minimized comes back maximized."""
     s = base(MinimizeInactiveClients=1); w.start(s); a = w.clients[NAMES[0]]; w.focus(a); u.ShowWindow(a, 3); time.sleep(0.3); w.click(NAMES[1]); until(lambda: u.IsIconic(a), 'minimized'); w.click(NAMES[0]); w.active(NAMES[0]); time.sleep(0.3); assert u.IsZoomed(a)
@@ -779,7 +800,7 @@ def t_fleet_no_answer(w):
 
 def t_fleet_marks_and_messages(w):
     """Each list keeps its own marks. What went wrong is told, also while a setting waits for Apply."""
-    s, game = fleet(w, saved=dict(groups={'Out': [1005]})); s.click('Fleet(Mark(1004))'); s.click('Fleet(Mark(1003))'); s.click('Fleet(KickMarked)'); until(lambda: 1004 not in game.rows and 'Elin Marsh' not in names_of(s), 'kicked', 5); assert s.has('"Invite 1"')
+    s, game = fleet(w, saved=dict(groups={'Out': [1005]})); x, y, *_ = rect(s.h); told = lambda: any('Muted("Kicked' in i[5] and i[4] == 'Fixed' for i in s.items()); s.click('Fleet(Mark(1004))'); s.click('Fleet(Mark(1003))'); s.click('Fleet(KickMarked)'); until(lambda: 1004 not in game.rows and 'Elin Marsh' not in names_of(s), 'kicked', 5); assert not told(); u.SetWindowPos(s.h, None, x, y, 880, 640, 4); until(told, 'news below a narrow page'); u.SetWindowPos(s.h, None, x, y, 1180, 700, 4); assert s.has('"Invite 1"')
     s.click('Fleet(InviteMarked)'); until(lambda: 1003 in game.invites, 'invited', 5); assert not s.has('"Invite 1"')
     s.page('Characters and shortcuts'); s.pick('Choose(Path(["g", "Fleet", "BossPosition"])', 'Stays where it is'); assert s.find('Apply'); s.page('Groups'); game.broken = 503; s.click('Fleet(KickGroup("Out"))'); until(lambda: any('Warn("' in i[5] and 'Finn Tarrow' in i[5] for i in s.items()), 'the problem is told', 5); game.broken = 0; s.click('Discard')
 

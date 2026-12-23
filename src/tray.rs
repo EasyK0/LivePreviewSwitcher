@@ -104,11 +104,17 @@ pub fn remove() {
 }
 pub fn suspended(on: bool) {
     notify(NIM_MODIFY);
-    tip(if on { "Hotkeys disabled" } else { "Hotkeys enabled" });
+    let still = if ALL_SUSPENDED.load(Relaxed) { "Suspend All Hotkeys" } else { "Suspend Hotkeys" };
+    tip(&match on {
+        true => "Hotkeys disabled".to_string(),
+        false if ALL_SUSPENDED.load(Relaxed) || SUSPENDED.load(Relaxed) => format!("Still disabled by \"{still}\""),
+        false => "Hotkeys enabled".to_string(),
+    });
 }
 
-/// Shows a note next to the mouse for 1.5 s.
+/// Shows a note next to the mouse, a long one longer than 1.5 s.
 pub fn tip(text: &str) {
+    let ms = (text.chars().count() as u32 * 50).clamp(1500, 10_000);
     let text = wide(text);
     let (x, y) = cursor();
     // SAFETY: the text lives until the calls are done, the tooltip copies it
@@ -122,6 +128,8 @@ pub fn tip(text: &str) {
         i.lpszText = text.as_ptr() as _;
         let p = &i as *const _ as isize;
         SendMessageW(h, TTM_ADDTOOLW, 0, p);
+        // with a width for the text it gets several lines
+        SendMessageW(h, TTM_SETMAXTIPWIDTH, 0, 600);
         // it has a size only when it is shown
         SendMessageW(h, TTM_TRACKACTIVATE, 1, p);
         let size = SendMessageW(h, TTM_GETBUBBLESIZE, 0, p) as i32;
@@ -130,7 +138,7 @@ pub fn tip(text: &str) {
         let y = if y + 16 + (size >> 16) > bottom { y - 4 - (size >> 16) } else { y + 16 };
         SendMessageW(h, TTM_TRACKPOSITION, 0, (y << 16 | x & 0xFFFF) as isize);
         TIP.set(h);
-        SetTimer(main_window(), TIMER_TIP, 1500, None);
+        SetTimer(main_window(), TIMER_TIP, ms, None);
     }
 }
 pub fn hide_tip() {

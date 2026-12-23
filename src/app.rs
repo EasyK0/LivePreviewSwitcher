@@ -1314,6 +1314,7 @@ impl App {
             c.dwm = 0;
             if self.cfg.extra.pause_on_failure && !self.paused {
                 self.pause();
+                tray::tip("Live previews paused: Windows cannot show them now");
                 return;
             }
         }

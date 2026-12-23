@@ -534,8 +534,10 @@ impl Desk {
         }
         let saved = replace_file(&self.path, self.data.write().to_string().as_bytes(), false);
         let before = std::mem::replace(&mut self.unsaved, saved.is_err());
-        if let (Err(e), false) = (saved, before) {
-            self.fail(format!("The fleet file could not be saved, the program tries again: {e}"));
+        match saved {
+            Err(e) if !before => self.fail(format!("The fleet file could not be saved, the program tries again: {e}")),
+            Ok(()) if before => self.say("The fleet file is saved now".into()),
+            _ => {}
         }
     }
     fn note(&mut self, text: String, bad: bool) {
@@ -2363,6 +2365,7 @@ mod tests {
         assert!(t.d.log[0].bad && t.d.log[0].text.contains("not on the disk"));
         t.d.path = path;
         t.d.save();
+        assert_eq!((t.d.log[0].text.as_str(), t.d.log[0].bad), ("The fleet file is saved now", false));
         assert!(!t.d.unsaved && Data::read(&serde_json::from_slice(&std::fs::read(&t.d.path).unwrap()).unwrap()).group.is_empty());
     }
     #[test]

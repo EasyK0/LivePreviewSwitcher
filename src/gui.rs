@@ -803,6 +803,9 @@ impl Ui {
             if !shared.is_empty() {
                 p.note(&format!("Shared with the profile Default: {}. A change counts for every profile that shares this.", shared.join(", ")), Look::Warn);
             }
+            if matches!(page.name, "Alert behavior" | "Event alerts" | "DPS") && !on(p.ui.draft.get(&["p", "Game Logs Monitoring", "gameLogsMonitoringEnabled"])) {
+                p.note("The game logs are not read, so nothing of this happens. Turn them on first, on the page Log sources.", Look::Warn);
+            }
             p.note(if designing { "" } else { page.help }, Look::Muted);
             if !matches!(page.more, More::Fleet(_)) {
                 p.fields(page);
@@ -824,8 +827,8 @@ impl Ui {
         }
         let dirty = self.dirty();
         let fleet = matches!(page.more, More::Fleet(_)) && self.search.is_empty();
-        // the page Members has a list of its own after a login
-        let news = self.fleet.state.log.first().filter(|_| fleet && (page.name != "Members" || self.fleet.state.data.logins.is_empty()));
+        // the page Members has a list of its own after a login, far below when the window is narrow
+        let news = self.fleet.state.log.first().filter(|_| fleet && (page.name != "Members" || self.fleet.state.data.logins.is_empty() || width < d(fleet_pages::TWO_COLUMNS)));
         let status = if !self.note.is_empty() {
             Look::Warn(self.note.clone())
         } else if let Some(e) = news {
@@ -1094,6 +1097,16 @@ pub fn open() {
         SetForegroundWindow(h);
     }
 }
+/// Asks something, in front of the game. 0 = another question is still open.
+fn question(text: &str, buttons: MESSAGEBOX_STYLE) -> i32 {
+    thread_local!(static OPEN: Cell<bool> = const { Cell::new(false) });
+    if OPEN.replace(true) {
+        return 0;
+    }
+    let answer = message(WINDOW.get(), text, buttons | MB_ICONQUESTION | MB_TOPMOST);
+    OPEN.set(false);
+    answer
+}
 /// Closes the window. False = the user wants to go on.
 pub fn close() -> bool {
     let h = WINDOW.get();
@@ -1110,7 +1123,7 @@ pub fn close() -> bool {
     if ui(|u| u.dirty()) == Some(true) {
         // SAFETY: our own window
         unsafe { SetForegroundWindow(h) };
-        match message(h, "Do you want to apply the changes in the settings?", MB_YESNOCANCEL | MB_ICONQUESTION) {
+        match question("Do you want to apply the changes in the settings?", MB_YESNOCANCEL) {
             IDYES => apply(),
             IDNO => {}
             _ => return false,
@@ -1529,7 +1542,6 @@ fn play(path: &str, event_volume: i32) {
         sound::play(path, sound::volume(master, own, event_volume), 1);
     } else {
         ui(|u| u.note = format!("The file {path} is not there."));
-        update();
     }
 }
 /// "Name", "Name 2" and so on: the first one that is free.
@@ -1787,13 +1799,11 @@ fn run(act: Act, r: Box4) {
             if let Some((file, volume)) = ui(|u| (event(&u.draft, e, "sound"), event(&u.draft, e, "soundVolume"))) {
                 play(&file, volume.parse().unwrap_or(100));
             }
-            return;
         }
         Act::Play(i) => {
             if let Some(Some(file)) = ui(|u| u.draft.list(&["g", "SoundLibrary"]).get(i).cloned()) {
                 play(&file, 100);
             }
-            return;
         }
         Act::Do(order) => {
             let other = ui(|u| u.draft.profile() != u.base.profile()) == Some(true);

@@ -397,7 +397,7 @@ impl Page_<'_> {
         }
         self.tiles(&s, ok);
         let (x, w, gap) = (self.x, self.w, d(11));
-        if w >= d(760) {
+        if w >= d(TWO_COLUMNS) {
             let left = (w - gap) * 59 / 100;
             let a = self.column(x, left, |p| p.inside(&s));
             let b = self.column(x + left + gap, w - left - gap, |p| {
@@ -862,6 +862,8 @@ impl Page_<'_> {
         self.items[first].r.3 = self.y - y;
     }
 }
+/// The page Members is this wide or wider when it has two columns.
+pub const TWO_COLUMNS: i32 = 760;
 fn chip_width(name: &str, take: bool) -> i32 {
     width(name, NORMAL) + d(if take { 35 + 16 } else { 35 })
 }
@@ -869,7 +871,7 @@ fn chip_width(name: &str, take: bool) -> i32 {
 // --- actions ---
 
 fn sure(text: &str) -> bool {
-    message(WINDOW.get(), text, MB_OKCANCEL | MB_ICONQUESTION) == IDOK
+    question(text, MB_OKCANCEL) == IDOK
 }
 fn tell(text: String) {
     ui(|u| u.note = text);
