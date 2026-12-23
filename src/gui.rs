@@ -26,6 +26,7 @@ use windows_sys::Win32::UI::Controls::{EM_SETSEL, WM_MOUSELEAVE};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+pub mod buttons;
 mod fleet_pages;
 
 const SIDE: i32 = 226;
@@ -368,6 +369,7 @@ impl Page_<'_> {
         if let Kind::Int(min, max, unit) = kind {
             help = format!("{help} {min} to {max} {unit}").trim().to_string();
         }
+        let button = buttons::switch(slot).filter(|_| kind == Kind::Key);
         let controls = match kind {
             Kind::Switch => 38,
             Kind::Int(..) => 110,
@@ -375,7 +377,7 @@ impl Page_<'_> {
             Kind::Slider(..) => 180 + 8 + 56,
             Kind::Color => 92 + 8 + 22 + 8 + 84,
             Kind::Font => 170 + 8 + 84,
-            Kind::Key => 160 + 8 + 74 + 6 + LINE,
+            Kind::Key => 160 + 8 + 74 + 6 + LINE + if button.is_some() { 14 + 62 + 38 } else { 0 },
             Kind::Folder => 220 + 8 + 84,
             Kind::Lines => 260,
             _ => 240,
@@ -440,6 +442,12 @@ impl Page_<'_> {
                 self.put(place(220, 0), if value.is_empty() { Look::Hint("automatic") } else { Look::Input(value) }, edit, off);
             }
             Kind::Key => {
+                if let Some(b) = button {
+                    let r = place(38, 0);
+                    self.put((r.0, r.1 + d(4), r.2, d(19)), Look::Switch(on(&b.read(&self.ui.draft).into())), Some(Act::Toggle(b)), off);
+                    let r = place(62, 14);
+                    self.put((r.0, r.1 + d(5), r.2, d(18)), Look::Muted("On screen".into()), None, off);
+                }
                 self.put(place(LINE, 6), Look::Button("\u{2715}".into()), Some(Act::Clear(slot.clone())), off || value.is_empty());
                 self.record_button(place(74, 8), slot, off);
                 self.put(place(160, 0), Look::Input(readable(&value)), edit, off);

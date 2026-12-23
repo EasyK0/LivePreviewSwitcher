@@ -130,6 +130,7 @@ pub const GESTURE_CHOICES: Choices = &[
     ("Ctrl + Shift + left + right drag", "15"),
 ];
 const BOSS: Choices = &[("Becomes wing commander", "wing"), ("Becomes squad commander", "squad"), ("Stays where it is", "none")];
+const BUTTONS: Choices = &[("In a row", "bar"), ("In a column", "column"), ("Two by two", "square"), ("Separate, each at its own place", "separate")];
 const PX: i32 = 16_384;
 const FAR: i32 = 100_000;
 const TEXT_ON: &str = "p/Thumbnail Settings/ShowThumbnailTextOverlay";
@@ -177,12 +178,13 @@ pub static PAGES: &[Page] = &[
         group: "Fleet",
         name: "Characters and shortcuts",
         help: "Log in every character that can be the fleet boss, one for each pack is enough. The login opens the EVE website in your browser, the program never sees your password.",
-        words: "login boss hotkey pochvenfleetmaker",
+        words: "login boss hotkey button overlay always on top pochvenfleetmaker",
         fields: &[
             f("g/Fleet/KickGroupHotkey", "Kick the group", Key, "The group that is marked for the shortcuts on the page Groups."),
             f("g/Fleet/InviteBackHotkey", "Invite back", Key, "The pilots of the last kick, or else the group for the shortcuts."),
             f("g/Fleet/InviteAllHotkey", "Invite all", Key, "Every running client that is not in the fleet."),
             f("g/Fleet/ArrangeHotkey", "Arrange the fleet", Key, "Invites and moves everybody into the layout for the invites (page Layouts)."),
+            f("g/Fleet/ButtonLayout", "Buttons on the screen", Choice(BUTTONS), "The shortcuts with \"On screen\" are also buttons in front of the game while a client is open. Hold the right mouse button to move them. \"Kick\" asks for a second click."),
             f("g/Fleet/BossPosition", "The boss, when pilots are invited", Choice(BOSS), "When the boss becomes a commander, pilots without a seat in the layout land next to the boss, so one right click in the game adds them all to the watch list."),
             f("g/Fleet/ClientID", "Application ID", Text, "Only for an application of your own at developers.eveonline.com. Empty = the built-in one."),
         ],

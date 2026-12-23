@@ -304,6 +304,14 @@ impl State {
     pub fn inside(&self, id: u64) -> bool {
         self.members.iter().any(|m| m.id == id)
     }
+    /// Pilots "Kick the group" would kick.
+    pub fn to_kick(&self) -> usize {
+        self.data.groups.get(&self.data.group).into_iter().flatten().filter(|id| self.inside(**id) && Some(**id) != self.boss).count()
+    }
+    /// Pilots "Invite all" would invite.
+    pub fn to_invite(&self) -> usize {
+        self.outside.iter().filter(|o| !o.1).count()
+    }
     /// In one of the two lists: in the fleet, or running or invited.
     pub fn listed(&self, id: u64) -> bool {
         self.inside(id) || self.outside.iter().any(|o| o.0 == id)

@@ -13,7 +13,7 @@ pub fn inside((x, y, w, h): Box4, p: (i32, i32)) -> bool {
 fn cover(d: f32) -> f32 {
     (0.5 - d).clamp(0.0, 1.0)
 }
-fn blend(under: u32, over: u32, a: f32) -> u32 {
+pub fn blend(under: u32, over: u32, a: f32) -> u32 {
     let part = |shift: u32| {
         let (u, o) = ((under >> shift & 0xFF) as f32, (over >> shift & 0xFF) as f32);
         ((u + (o - u) * a).round() as u32) << shift

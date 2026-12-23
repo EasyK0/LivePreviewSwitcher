@@ -424,8 +424,7 @@ impl Page_<'_> {
     /// The four things the shortcuts do too.
     fn tiles(&mut self, s: &State, ok: bool) {
         let group = s.data.groups.get(&s.data.group);
-        let there = group.map_or(0, |g| g.iter().filter(|id| s.inside(**id) && Some(**id) != s.boss).count());
-        let free = s.outside.iter().filter(|o| !o.1).count();
+        let (there, free) = (s.to_kick(), s.to_invite());
         let layout = &s.data.layout;
         let first = if s.data.groups.is_empty() { "Save a group first".into() } else { "Choose a group on the page Groups".into() };
         let tiles = [

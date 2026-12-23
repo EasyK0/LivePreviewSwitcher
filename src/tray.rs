@@ -66,7 +66,7 @@ pub const PROFILE: usize = 100;
 
 thread_local!(static TIP: Cell<HWND> = const { Cell::new(null_mut()) });
 
-fn main_window() -> HWND {
+pub fn main_window() -> HWND {
     MAIN.load(Relaxed) as HWND
 }
 fn notify(action: NOTIFY_ICON_MESSAGE) -> bool {

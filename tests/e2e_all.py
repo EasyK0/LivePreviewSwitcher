@@ -1080,6 +1080,34 @@ def t_fleet_shortcuts(w):
     w.tap('ctrl', 'alt', 'f8'); until(lambda: len(game.inside()) == 7, 'group kicked', 5); w.tap('ctrl', 'alt', 'f9'); until(lambda: set(game.invites) == {1004, 1005}, 'invited back', 5); w.tap('ctrl', 'alt', 'f10'); until(lambda: pid(NAMES[3]) in game.invites, 'running clients invited', 5)
     assert game.seat(NAMES[0])[0] == 'wing_commander', 'the boss makes room'; assert not [k for k in w.keys(w.clients[NAMES[0]]) if k.split()[1] in ('77', '78', '79')], 'the game does not see the shortcuts'
 
+def on_screen(w): return {title(h): h for h in wins('LpsButtons', w.app.pid)}
+def push(h, n, of, out=False):
+    """Clicks button n of a window with `of` columns and rows; `out` = the mouse leaves it before the release."""
+    _, _, a, b = rect(h); x, y = a * (2 * (n % of[0]) + 1) // (2 * of[0]), b * (2 * (n // of[0]) + 1) // (2 * of[1]); u.SendMessageW(h, 0x201, 1, y << 16 | x); u.SendMessageW(h, 0x202, 0, 1 if out else y << 16 | x)
+SWITCHES = [f'Toggle(Path(["g", "Fleet", "{k}Button"]))' for k in ('KickGroup', 'InviteBack', 'InviteAll', 'Arrange')]; LOOK = 'Choose(Path(["g", "Fleet", "ButtonLayout"])'
+
+def t_fleet_buttons(w):
+    """The shortcuts as buttons on the screen: off at first, kicking takes two clicks, four ways to arrange them."""
+    s, game = fleet(w, saved=dict(groups={'Out': [1004, 1005]}, settings=dict(hotkey_group='Out', layout=''))); s.page('Characters and shortcuts'); time.sleep(0.2); assert not on_screen(w)
+    for b in SWITCHES: s.click(b)
+    time.sleep(0.2); assert not on_screen(w), 'only after Apply'; s.apply(); h = until(lambda: on_screen(w).get('Together'), 'buttons'); x, y, a, b = rect(h); assert visible(h) and a > 7 * b, 'a row'; assert u.GetWindowLongW(h, -20) & 0x8000088 == 0x8000088, 'on top, without the focus'; row = (4, 1)
+    push(h, 0, row); push(h, 0, row); stays(lambda: len(game.inside()) == 9, 'a double-click does not kick', 0.6); push(h, 0, row); until(lambda: len(game.inside()) == 7 and 1004 not in game.rows and 1005 not in game.rows, 'kicked by the second click', 5)
+    push(h, 1, row, True); stays(lambda: not game.invites, 'the mouse has left the button', 0.5); until(lambda: push(h, 1, row) or game.invites, 'invited back', 5); assert set(game.invites) == {1004, 1005}; time.sleep(0.5); until(lambda: push(h, 2, row) or pid(NAMES[3]) in game.invites, 'invited all', 5)
+    time.sleep(0.5); push(h, 0, row); time.sleep(3.3); n = len(game.inside()); push(h, 0, row); stays(lambda: len(game.inside()) == n, 'asks again after a while', 0.6)
+    for name, shape in ('In a column', (1, 4)), ('Two by two', (2, 2)), ('In a row', (4, 1)): s.pick(LOOK, name); s.apply(); until(lambda: 'Together' in on_screen(w) and (r := rect(on_screen(w)['Together'])) and abs(r[2] / shape[0] / (a / 4) - 1) < 0.1 and abs(r[3] / shape[1] / b - 1) < 0.2, lambda: f'{name}: {[rect(i) for i in on_screen(w).values()]}')
+    s.pick(LOOK, 'Separate, each at its own place'); s.apply(); until(lambda: set(on_screen(w)) == {'KickGroup', 'InviteBack', 'InviteAll', 'Arrange'}, 'four windows'); places = [rect(i) for i in on_screen(w).values()]; assert len(set(places)) == 4 and len({i[1] for i in places}) == 1 and all(j[0] - i[0] >= i[2] for i, j in zip(sorted(places), sorted(places)[1:])), places
+    s.click(SWITCHES[0]); s.apply(); until(lambda: set(on_screen(w)) == {'InviteBack', 'InviteAll', 'Arrange'}, 'one less'); f = w.saved()['global_Settings']['Fleet']; assert (f['KickGroupButton'], f['ArrangeButton'], f['ButtonLayout']) == (0, 1, 'separate'), 'for all profiles'
+    s.click(f'Fleet(Forget({FIRST}))', False); w.answer(1); until(lambda: not on_screen(w), 'gone without a login')
+
+def t_fleet_buttons_moved(w):
+    """The buttons are moved like thumbnails, snap to each other, keep their place in all profiles and hide together with the thumbnails."""
+    c = new(); c['global_Settings']['Fleet'] = dict(KickGroupButton=1, ArrangeButton=1, ButtonLayout='separate'); ts(c)['HideThumbnailsOnLostFocus'] = 1; s, game = fleet(w, saved={}, settings=c); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); w.focus(w.clients[NAMES[0]]); until(lambda: len(on_screen(w)) == 2, 'shown with a client in front')
+    place = lambda n: rect(on_screen(w)[n]); x, y, a, b = place('KickGroup'); drag(w, (x + 20, y + 10), (420, 510)); until(lambda: place('KickGroup') == (400, 500, a, b), lambda: f"moved, {place('KickGroup')}"); assert fg() == w.clients[NAMES[0]], 'the game keeps the focus'
+    x, y, _, _ = place('Arrange'); drag(w, (x + 20, y + 10), (400 + a + 20 + 6, 510 + 5)); until(lambda: place('Arrange') == (400 + a, 500, a, b), lambda: f"snapped, {place('Arrange')}"); until(lambda: w.saved()['global_Settings']['Fleet'].get('ButtonPlaces', {}).get('Arrange') == dict(x=400 + a, y=500), 'saved')
+    w.menu('Profiles', 'Default'); w.focus(w.clients[NAMES[1]]); until(lambda: len(on_screen(w)) == 2 and place('KickGroup')[:2] == (400, 500), 'the same place in another profile'); w.menu('Profiles', 'T'); o = w.client('Other', w.other); w.focus(o); until(lambda: not on_screen(w), 'hidden with the thumbnails'); w.focus(w.clients[NAMES[1]]); until(lambda: len(on_screen(w)) == 2, 'back')
+    for n in NAMES: u.PostMessageW(w.clients[n], 0x10, 0, 0)
+    until(lambda: not on_screen(w), 'gone without a client', 5)
+
 def t_fleet_layout(w):
     s, game = fleet(w, saved={}); s.page('Layouts'); s.click('Fleet(Design(""))'); s.type('Edit(Fleet(Design)', 'Site'); s.click('Fleet(AddWing)'); s.click('Fleet(AddSquad(1))'); assert s.has('Wing 2') and s.has('Squad 2')
     for _ in range(3): s.click('Fleet(AddSquad(0))')
