@@ -994,8 +994,12 @@ impl Desk {
         let Ok(wings) = self.wings(token) else { return PLAIN };
         let Some((wing, squads)) = wings.iter().find(|w| w.0 == me.wing).or(wings.first()) else { return PLAIN };
         let Some(squad) = squads.iter().find(|s| **s == me.squad).or(squads.first()) else { return PLAIN };
-        if move_boss && me.role != want {
-            let to = Spot { role: want, wing: *wing, squad: if want == Role::Squad { *squad } else { -1 } };
+        let to = Spot { role: want, wing: *wing, squad: if want == Role::Squad { *squad } else { -1 } };
+        // a seat that somebody else has, or gets from the layout, is left alone
+        let has = |m: &Member| m.id != me.id && (m.role, m.wing, m.squad) == (to.role, to.wing, to.squad);
+        let gets = |s: &Seat| s.role == want && wings.get(s.wing).is_some_and(|w| w.0 == to.wing && (want == Role::Wing || w.1.get(s.squad) == Some(&to.squad)));
+        let taken = self.members.iter().any(has) || self.data.layouts.get(&self.data.layout).is_some_and(|l| l.pilots.iter().any(gets));
+        if move_boss && me.role != want && !taken {
             match self.move_pilot(token, me.id, to) {
                 Ok(()) => self.say(format!("{} is now {}", self.data.name(me.id), want.name().to_lowercase())),
                 Err(e) => self.fail(format!("The boss could not be moved: {}", e.text)),
@@ -1232,7 +1236,7 @@ impl Desk {
         if self.boss.is_none() {
             let ended = self.expired.first().map(|id| format!("The login of {} has ended. Log this character in again", self.data.name(*id)));
             let reason = match self.status {
-                Status::NotBoss => "Your logged-in character is not the boss of its fleet",
+                Status::NotBoss => "Your logged-in character is not the boss of its fleet. EVE reports a new boss up to a minute late",
                 Status::Offline => "The EVE servers do not answer",
                 _ => "No fleet found. Form a fleet in the game first",
             };
@@ -2160,8 +2164,16 @@ mod tests {
             json!({"role": "squad_member", "wing_id": 11, "squad_id": 111, "character_id": 1012}),
         ]);
         assert_eq!(t.game().moves, [json!({"role": "wing_commander", "wing_id": 10})]);
-        // a boss with a seat in the layout stays there
+        // a boss with a seat in the layout stays there, and so does one whose place somebody else has or gets
         t.game().moves.clear();
+        t.d.members.iter_mut().find(|m| m.id == 1000).unwrap().role = Role::Fleet;
+        t.d.set_layout("L", "L", Layout::new(vec![1, 2], vec![member(1015, Role::Wing, 0, 0)]));
+        t.d.invite(&[1016]);
+        t.d.set_layout("L", "L", Layout::new(vec![1, 2], vec![]));
+        t.d.members[1].role = Role::Wing;
+        (t.d.members[1].wing, t.d.members[1].squad) = (10, -1);
+        t.d.invite(&[1017]);
+        assert!(t.game().moves.is_empty() && !t.d.log[0].bad);
         t.d.set_layout("L", "M", Layout::new(vec![1], vec![member(1000, Role::Squad, 0, 0)]));
         assert_eq!((t.d.data.layout.as_str(), t.d.data.layouts.len()), ("M", 1));
         t.d.invite(&[1014]);

@@ -1849,6 +1849,10 @@ fn key(vk: u16) {
         _ => {}
     }
 }
+/// More than the hand moves during a click.
+fn away(from: (i32, i32), to: (i32, i32)) -> bool {
+    (to.0 - from.0).abs().max((to.1 - from.1).abs()) > d(4)
+}
 fn double_click() -> Duration {
     // SAFETY: state query
     Duration::from_millis(unsafe { GetDoubleClickTime() } as u64)
@@ -1926,9 +1930,11 @@ fn mouse_down(p: (i32, i32)) {
     let recording = ui(|u| u.record.clone()).flatten();
     stop_record();
     let Some(act) = hit.filter(|a| fine || *a == Act::Discard) else { return };
-    let last = ui(|u| u.pressed.clone()).flatten().filter(|(t, q, _)| t.elapsed() < double_click() && (p.0 - q.0).abs().max((p.1 - q.1).abs()) <= d(4));
-    if last.as_ref().is_some_and(|l| l.2 != act) {
-        return; // the first press of a double click has put something else under the mouse
+    let last = ui(|u| u.pressed.clone()).flatten().filter(|(t, q, _)| t.elapsed() < double_click() && !away(*q, p));
+    // the first press of a double click has put something else under the mouse; pilots are often taken one after the other
+    let carry = |a: &Act| matches!(a, Act::Fleet(Do::Carry(_)));
+    if last.as_ref().is_some_and(|l| l.2 != act && !(carry(&l.2) && carry(&act))) {
+        return;
     }
     ui(|u| u.pressed = Some((Instant::now(), p, act.clone())));
     if last.is_some() && matches!(act, Act::DeleteGroup(_) | Act::Remove(..) | Act::Fleet(Do::Kick(_) | Do::RemoveWing(_) | Do::RemoveSquad(..) | Do::Take(_) | Do::Invite(_) | Do::Login)) {
@@ -1989,6 +1995,8 @@ fn mouse_move(p: (i32, i32)) {
         Slide(Slot, Kind, Box4),
         Scroll,
     }
+    // after a way to somewhere else and back it is no double click any more
+    ui(|u| u.pressed.take_if(|l| away(l.1, p)));
     let next = ui(|u| match &mut u.drag {
         Some(Drag::Slider(slot, kind, r)) => Next::Slide(slot.clone(), *kind, *r),
         Some(Drag::Bar(zone, from, start)) => {
@@ -2002,7 +2010,7 @@ fn mouse_move(p: (i32, i32)) {
         }
         Some(Drag::Menu(..)) => Next::Nothing,
         Some(Drag::Carry(_, from, at, moved)) => {
-            *moved |= (p.0 - from.0).abs().max((p.1 - from.1).abs()) > d(4);
+            *moved |= away(*from, p);
             *at = p;
             if *moved { Next::Paint } else { Next::Nothing }
         }

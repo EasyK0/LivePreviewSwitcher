@@ -189,7 +189,7 @@ def t_snapped_client(w):
         w.focus(h); u.keybd_event(0x5B, 0, 0, 0); u.keybd_event(0x25, 0, 0, 0); u.keybd_event(0x25, 0, 2, 0); u.keybd_event(0x5B, 0, 2, 0); until(lambda: u.IsWindowArranged(h), 'at the edge', 3); time.sleep(0.6); key('esc', True); key('esc', False); time.sleep(0.6)
     place = rect(b); assert rect(a) == place; w.click(NAMES[0]); w.active(NAMES[0]); until(lambda: u.IsIconic(b), 'minimized', 3)
     u.PostMessageW(b, 0x8001, 400, 0); time.sleep(0.05); w.click(NAMES[1]); time.sleep(0.15); w.click(NAMES[1]); until(lambda: not u.IsIconic(b), 'back', 3); w.active(NAMES[1]); time.sleep(0.5); assert rect(b) == place, (rect(b), place)
-    until(lambda: u.IsIconic(a), 'minimized', 3); w.menu('Save Client Positions'); time.sleep(0.3); at = w.profile()['Client Possitions']; assert at[NAMES[0]] == at[NAMES[1]], at
+    until(lambda: u.IsIconic(a), 'minimized', 3); w.menu('Reload'); time.sleep(1); w.menu('Save Client Positions'); time.sleep(0.3); at = w.profile()['Client Possitions']; assert at[NAMES[0]] == at[NAMES[1]], at
 
 def t_invisible_thumbnails(w):
     s = base(); ts(s)['ThumbnailOpacity'] = 0; w.start(s); w.focus(w.clients[NAMES[0]]); w.click(NAMES[1]); w.active(NAMES[1])
@@ -397,6 +397,13 @@ def t_alerts_at_once(w):
     scram = '(combat) <b>Warp scramble attempt</b> from <b>Test Pilot</b> to <b>you!</b>'; log.write('\r\n'.join([scram] + [f'[ {log.now()} ] {t}' for t in ('(None) Jumping from Kino to Archee', scram)])); time.sleep(1)
     said = open(os.path.join(w.dir, 'EVE-X-diag.log')).read().count('sound could not'); assert said == 2, said
 
+def t_hidden_active_thumbnail(w):
+    """It comes back while another program is active, so an alert is seen, and while the client is minimized."""
+    s = new(Thumbnails_Behavior=dict(HideThumbForActiveWin=1), Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), flashBorderInterval=60000, eventDisplayDuration=3000, monitoringInterval=100))
+    other = w.client('Other program', w.other); log = Log(w, NAMES[0]); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 4, 'thumbnails'); a = w.clients[NAMES[0]]; w.focus(a); until(lambda: not visible(w.thumbs()[NAMES[0]]), 'hidden')
+    w.focus(other); until(lambda: visible(w.thumbs()[NAMES[0]]), 'shown again'); log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[0]) == '2196F3', 'alert border')
+    w.focus(a); until(lambda: not visible(w.thumbs()[NAMES[0]]), 'hidden again'); w.click(NAMES[1]); w.active(NAMES[1]); until(lambda: visible(w.thumbs()[NAMES[0]]) and not visible(w.thumbs()[NAMES[1]]), 'the other one')
+
 def t_alert_and_active_border(w):
     s = new(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), flashBorderInterval=60000, eventDisplayDuration=3000, monitoringInterval=100, supressForFocused=0)); log = Log(w, NAMES[0]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5)
     log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[0], 5) == '2196F3', 'inside'); assert edge(w, NAMES[0]) == 'E36A0D'
@@ -471,7 +478,7 @@ def t_fleet_take_over(w):
     old = os.path.join(w.dir, 'PochvenFleetMaker', 'data.json'); os.makedirs(os.path.dirname(old))
     with open(old, 'w', encoding='utf-8') as f: json.dump(dict(chars={str(FIRST): dict(name=PILOTS[0], refresh=protect(f'token {FIRST}'))}, groups={'Out': [1004]}, settings=dict(boss_position='squad', hotkeys=dict(kick_group='Ctrl+Alt+K', invite_back='Ctrl+Shift+F9'))), f)
     before = open(old, 'rb').read(); s, game = fleet(w); s.page('Members'); s.click('Fleet(TakeOver)'); until(lambda: s.has('"In the fleet"'), 'fleet', 8); f = until(lambda: (f := w.saved()['global_Settings'].get('Fleet')) and f.get('BossPosition') == 'squad' and f, 'settings saved'); assert (f['InviteBackHotkey'], f.get('KickGroupHotkey', '^!F8')) == ('^+F9', '^!F8'), f
-    s.page('Groups'); assert s.has('Input("Out")') and open(old, 'rb').read() == before; s.page('Characters and shortcuts'); assert s.has('Input("Ctrl + Shift + F9")') and not s.find('Apply')
+    s.page('Groups'); assert s.has('Input("Out")') and open(old, 'rb').read() == before; s.page('Characters and shortcuts'); assert s.has('Input("Ctrl + Shift + F9")') and not s.find('Apply') and s.find('Fleet(TakeOver)'), 'also after a login'
 
 def t_fleet_no_answer(w):
     s, game = fleet(w, saved={}); game.broken = 503; until(lambda: s.has('do not answer'), 'message', 9); assert {*PILOTS[:3], *PILOTS[4:10]} <= set(names_of(s)), 'the list stays'; s.click('Fleet(Kick(1004))'); until(lambda: s.has('Warn("That did not work') or s.has('Elin Marsh could not') or s.has('not kicked'), lambda: str([i[5] for i in s.items() if 'Warn' in i[5]]), 3)
