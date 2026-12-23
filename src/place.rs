@@ -145,6 +145,11 @@ mod tests {
         let end = Grid { first: (999, 999, 100, 50), ..g(4, (0, 0)) };
         assert_eq!(all(&end), [(200, 50), (100, 50), (0, 50), (200, 0), (100, 0), (0, 0)]);
         assert_eq!(all(&Grid { direction: 8, ..end })[..3], [(200, 50), (200, 0), (100, 50)]);
+        for (direction, first, second, third) in [(2, (0, 50), (100, 50), (0, 0)), (3, (200, 0), (100, 0), (200, 50)), (6, (200, 0), (200, 50), (100, 0)), (7, (0, 50), (0, 0), (100, 50))] {
+            let list = all(&Grid { first: (first.0, first.1, 100, 50), ..g(direction, (0, 0)) });
+            assert_eq!((list[0], list[1], list.contains(&third)), (first, second, true), "{direction}");
+            assert_eq!(list[if direction < 5 { 3 } else { 2 }], third, "{direction}");
+        }
         assert_eq!(g(1, (0, 0)).free(&[(10, 10, 100, 10), (250, 0, 10, 10)]), Some((0, 50)));
         assert_eq!(g(1, (0, 0)).free(&[(0, 0, 300, 100)]), None);
         // the last row only, then the rest of the screen, then the other one
