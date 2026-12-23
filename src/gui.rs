@@ -1958,7 +1958,7 @@ fn mouse_down(p: (i32, i32)) {
         return;
     }
     ui(|u| u.pressed = Some((Instant::now(), p, act.clone())));
-    if last.is_some() && matches!(act, Act::DeleteGroup(_) | Act::Remove(..) | Act::Fleet(Do::Kick(_) | Do::RemoveWing(_) | Do::RemoveSquad(..) | Do::Take(_) | Do::Invite(_) | Do::Login)) {
+    if last.is_some() && matches!(act, Act::NewGroup(_) | Act::DeleteGroup(_) | Act::Remove(..) | Act::Fleet(Do::Kick(_) | Do::RemoveWing(_) | Do::RemoveSquad(..) | Do::Take(_) | Do::Invite(_) | Do::Login)) {
         return; // the next one has moved under the mouse, or it would be done twice
     }
     // it can have moved or gone

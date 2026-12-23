@@ -169,6 +169,7 @@ def t_double_clicks(w):
     def twice(at): move(*at); mouse(2); mouse(4); mouse(2); mouse(4); time.sleep(0.2)
     w.start(new()); s = Gui(w); w.focus(s.h); s.page('Event alerts'); at = spot(s, 'EditEvent'); time.sleep(0.6); twice(at); assert s.has('All alerts'), 'the second press does not go back'
     s.page('Layout'); time.sleep(0.6); twice(spot(s, 'Edit(Path(["g", "ThumbnailStartLocation", "width"])', 40)); [(key(k, True), key(k, False)) for k in '345']; time.sleep(0.1); b = C.create_unicode_buffer(20); u.SendMessageW(s.field(), 0xD, 20, C.addressof(b)); assert b.value == '345', b.value; key('esc', True); key('esc', False); time.sleep(0.1)
+    s.page('Character groups'); at = spot(s, 'NewGroup(false)'); time.sleep(0.6); twice(at); assert s.has('New group') and not s.has('New group 2'), 'one group'; s.click('Discard')
     s.page('Mouse actions'); at = spot(s, 'Choose(Gesture("CloseClient")'); menu = lambda: any(map(visible, wins('#32768', w.app.pid))); time.sleep(0.6); move(*at); mouse(2); mouse(4); until(menu, 'menu'); time.sleep(0.6); mouse(2); mouse(4); time.sleep(0.3); assert not menu(), 'the second click closes it'
 
 def t_open_field(w):
@@ -396,6 +397,8 @@ def t_same_character_again(w):
     """A thumbnail moved by hand but not saved stays there when the character logs out and in again, also when it covers a bit of the next one."""
     s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1)); s['_Profiles']['T']['Thumbnail Positions'] = {}; w.start(s); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 60, c[1] + 330)); e2e.drag(w, w.center(NAMES[2]), (c[0] + 270, c[1] + 330)); h, r = w.clients[NAMES[1]], rect(w.thumbs()[NAMES[1]])
     rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); rename(h, 'EVE - ' + NAMES[1]); until(lambda: NAMES[1] in w.thumbs(), 'logged in'); time.sleep(0.2); assert rect(w.thumbs()[NAMES[1]]) == r, (rect(w.thumbs()[NAMES[1]]), r)
+    w.stop(); s['_Profiles']['T']['Thumbnails Behavior'].update(ShiftThumbsCollisionCheck=0, ShiftThumbHorizontalStep=100); w.start(s); w.focus(w.clients[NAMES[0]]); r = {n: rect(h) for n, h in w.thumbs().items()}; assert sorted(q[0] for q in r.values()) == [20, 120, 220, 320], r
+    for n in NAMES[1:]: h = w.clients[n]; rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); rename(h, 'EVE - ' + n); until(lambda: n in w.thumbs(), 'logged in'); time.sleep(0.2); assert rect(w.thumbs()[n]) == r[n], 'placed over each other on purpose'
 
 def t_places_of_offline_characters(w):
     """A new character does not get the place of one that is not running. Saved, both would be at the same place."""
