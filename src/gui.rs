@@ -1038,12 +1038,7 @@ fn blend_half(a: u32, b: u32) -> u32 {
 pub fn open() {
     let h = WINDOW.get();
     if !h.is_null() {
-        // SAFETY: our own window
-        unsafe {
-            ShowWindow(h, if IsIconic(h) != 0 { SW_RESTORE } else { SW_SHOW });
-            SetForegroundWindow(h);
-        }
-        return;
+        return bring_up(h);
     }
     let Some(s) = app::with(|a| a.settings.clone()) else { return };
     register_class("LpsSettings", window_proc, null_mut());
@@ -1093,7 +1088,16 @@ pub fn open() {
         };
         UI.with(|u| *u.borrow_mut() = Some(new));
         update();
-        // the first ShowWindow of a program follows the shortcut it was started with, which can say "Minimized"
+    }
+    bring_up(WINDOW.get());
+}
+fn bring_up(h: HWND) {
+    // SAFETY: our own window
+    unsafe {
+        if IsIconic(h) != 0 {
+            ShowWindow(h, SW_RESTORE);
+        }
+        // not SW_SHOW: the first one of a program follows the shortcut it was started with, which can say "Minimized"
         SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
         SetForegroundWindow(h);
     }
@@ -1623,7 +1627,11 @@ fn add(t: &Table, r: Box4) {
     } else {
         let last = t.columns().len() - 1;
         ui(|u| u.reveal(&Act::Edit(Slot::Cell(t.clone(), row, last), t.columns()[last].1)));
-        change(|_| {});
+        change(|u| {
+            if second {
+                u.note = "Shorten the window title to a part that always stays, or the window is lost when its title changes.".into();
+            }
+        });
     }
 }
 fn event_sound(e: usize, r: Box4) {

@@ -269,6 +269,7 @@ impl App {
             if let Some(i) = self.clients.iter().position(|c| c.eve == o.eve) {
                 let c = &mut self.clients[i];
                 (c.excluded, c.quick) = (o.excluded, o.quick);
+                c.alert = o.alert.filter(|_| stay && c.name == o.name);
                 c.place = c.place.or(o.place);
                 c.restoring = o.restoring;
                 c.hidden = keep && o.hidden;
@@ -1261,7 +1262,7 @@ impl App {
             let old = lock(&PROGRAMS).clone();
             let windows = program_windows();
             for p in wanted {
-                let fits = |w: &&(HWND, String, String)| w.1 == p.0.to_lowercase() && w.2.contains(&p.1) && !self.clients.iter().any(|c| c.eve == w.0 && !c.is_program());
+                let fits = |w: &&(HWND, String, String)| w.1 == p.0.to_lowercase() && w.2.to_lowercase().contains(&p.1.to_lowercase()) && !self.clients.iter().any(|c| c.eve == w.0 && !c.is_program());
                 // the same window as before, the one with exactly this title, or the top one
                 let same = old.iter().find(|o| o.0 == *p).and_then(|o| windows.iter().filter(fits).find(|w| w.0 as isize == o.1));
                 let free = |w: &&(HWND, String, String)| !open.iter().any(|o| o.1 == w.0 as isize);
@@ -1630,6 +1631,7 @@ impl App {
             if !mute && !done.contains(&(first, event)) {
                 sound::play_alert(x, event);
             }
+            done.push((first, event));
             if !x.latest_alert && self.clients[first].alert.as_ref().is_some_and(|a| a.visible) {
                 continue;
             }
