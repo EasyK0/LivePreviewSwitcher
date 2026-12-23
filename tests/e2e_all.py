@@ -177,7 +177,9 @@ def t_shortcut_after_profile_change(w):
 
 def t_modifier_alone_and_mouse(w):
     """Ctrl as a shortcut does nothing after a click with Ctrl."""
-    s = new(); s['_Profiles']['T']['Hotkeys'] = [{NAMES[1]: 'Ctrl'}]; w.start(s); h = w.clients[NAMES[0]]; w.focus(h); x, y, a, b = rect(h); move(x + a // 2, y + b // 2); key('lctrl', True); mouse(2); mouse(4); key('lctrl', False); time.sleep(0.3); assert fg() == h, title(fg()); w.tap('lctrl'); w.active(NAMES[1])
+    s = new(); s['_Profiles']['T']['Hotkeys'] = [{NAMES[1]: 'Ctrl'}]; w.start(s); h = w.clients[NAMES[0]]; w.focus(h); x, y, a, b = rect(h); move(x + a // 2, y + b // 2); key('lctrl', True); mouse(2); mouse(4); key('lctrl', False); time.sleep(0.3); assert fg() == h, title(fg())
+    for _ in range(2): key('lctrl', True); time.sleep(0.03)
+    mouse(2); mouse(4); key('lctrl', True); time.sleep(0.03); key('lctrl', False); time.sleep(0.3); assert fg() == h, 'a longer hold: ' + title(fg()); w.tap('lctrl'); w.active(NAMES[1])
 
 def t_double_clicks(w):
     """With the real mouse."""
