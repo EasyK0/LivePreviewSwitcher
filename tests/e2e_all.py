@@ -173,7 +173,7 @@ def t_held_key_after_its_modifier(w):
 def t_shortcut_after_profile_change(w):
     """A shortcut right after the one for a profile, while the thumbnails are made again."""
     s = new(); s['_Profiles']['Other'] = json.loads(json.dumps(s['_Profiles']['T'])); s['_Profiles']['Other']['ActivationHotkey'] = 'F21'; s['_Profiles']['T']['ActivationHotkey'] = 'F22'; w.start(s)
-    for i, k in enumerate(('f21', 'f22', 'f21', 'f22')): a, b = NAMES[i % 2], NAMES[1 - i % 2]; w.focus(w.clients[a]); key(k, True); key(k, False); time.sleep(0.03 + 0.02 * i); w.tap(f'f{14 - i % 2}'); w.active(b); got = [k for k in w.keys(w.clients[a]) if not k.endswith('E7')]; assert not got, got; time.sleep(0.4)
+    for i, k in enumerate(('f21', 'f22') * 5): a, b = NAMES[i % 2], NAMES[1 - i % 2]; w.focus(w.clients[a]); key(k, True); key(k, False); time.sleep(0.012 * i); w.tap(f'f{14 - i % 2}'); w.active(b); got = [k for k in w.keys(w.clients[a]) if not k.endswith('E7')]; assert not got, got; time.sleep(0.4)
 
 def t_modifier_alone_and_mouse(w):
     """Ctrl as a shortcut does nothing after a click with Ctrl."""
@@ -386,6 +386,39 @@ def t_click_through_thumbnail_and_border(w):
     for at in ((x + width // 2, y + height // 2), (x + 10, y + height // 2), (x + width // 2, y + height - 10)): n = clicks(); move(*at); mouse(2); mouse(4); until(lambda: clicks() == n + 1, f'click at {at[0] - x}, {at[1] - y} in the game', 1)
     w.tap('f19'); w.focus(w.clients[NAMES[1]]); time.sleep(0.3); n = clicks(); move(x + 10, y + height // 2); mouse(2); mouse(4); w.active(NAMES[0]); assert clicks() == n, 'the frame belongs to the thumbnail again'
     w.tap('f19'); time.sleep(0.3); n = clicks(); mouse(2); mouse(4); until(lambda: clicks() == n + 1, 'click through the frame again', 1)
+
+def at_point(x, y): return u.GetAncestor(u.WindowFromPoint(W.POINT(int(x), int(y))), 2)
+def middle(h): x, y, a, b = rect(h); return x + a // 2, y + b // 2
+
+def t_saved_position_in_the_background(w):
+    """A client that gets its saved place, also a maximized one, does not come in front of the one in use."""
+    a, b = w.clients[NAMES[0]], w.clients[NAMES[1]]; x, y, *_ = rect(a)
+    for big in (1, 0):
+        s = new(); p = s['_Profiles']['T']; p['Client Settings']['TrackClientPossitions'] = 1; p['Client Possitions'] = {NAMES[1]: dict(x=x + 20, y=y + 30, width=700, height=400, IsMaximized=big)}; p['ActivationHotkey'] = 'F21'; s['_Profiles']['Other'] = json.loads(json.dumps(p)); s['_Profiles']['Other']['ActivationHotkey'] = 'F22'
+        rename(b, 'EVE'); u.ShowWindow(b, 9); w.start(s, wait=False); until(lambda: w.app and w.main() and len(wins('LpsThumb', w.app.pid)) == 4, 'thumbnails', 5); w.focus(a); same = lambda what: (until(lambda: bool(u.IsZoomed(b)) == bool(big), 'saved size'), stays(lambda: fg() == a and at_point(*middle(a)) == a, f'{what}, maximized {big}: the client in use stays in front', 0.5))
+        rename(b, 'EVE - ' + NAMES[1]); same('login'); w.tap('f22'); same('profile'); w.menu('Reload'); time.sleep(0.6); assert fg() != b and at_point(*middle(a)) == a; w.stop()
+
+def t_minimized_client_keeps_its_picture(w):
+    """A thumbnail that is made again shows a minimized client as before."""
+    s = new(); ts(s).update(ThumbnailOpacity=100, ShowThumbnailTextOverlay=0); w.start(s); w.focus(w.clients[NAMES[0]]); h = w.clients[NAMES[1]]; x, y, a, b = rect(w.thumbs()[NAMES[1]]); look = lambda: [color_at(x + a * i // 8, y + b * k // 8) for i, k in ((1, 1), (4, 1), (7, 1), (1, 4), (1, 7), (7, 7))]
+    until(lambda: set(look()) == {'2D1B33'}, lambda: f'the picture of the client, not {look()}'); u.ShowWindow(h, 6); same = lambda what: stays(lambda: set(look()) == {'2D1B33'}, what, 0.4); time.sleep(0.3); same('minimized')
+    w.menu('Reload'); time.sleep(0.4); same('after Reload'); w.focus(h); time.sleep(0.3); same('back')
+
+def t_not_in_screenshots(w):
+    """Thumbnails that are left out of screenshots show what is behind them there."""
+    s = new(Thumbnails_Behavior=dict(ExcludeThumbnailsFromCapture=1), Hotkeys_Settings=dict(HideThumbnailsHotkey='F18')); s['_Profiles']['T']['Thumbnail Settings'].update(ThumbnailOpacity=100, ClientHighligtBorderthickness=20); a = w.clients[NAMES[0]]; x, y, *_ = rect(a)
+    s['_Profiles']['T']['Thumbnail Positions'][NAMES[1]].update(x=x + 60, y=y + 60); w.start(s); w.focus(a); points = [(x + 65, y + 135), (x + 190, y + 135), (x + 190, y + 75)]; look = lambda: {color_at(*p) for p in points}
+    assert at_point(*points[1]) == w.thumbs()[NAMES[1]]; gone = lambda what: stays(lambda: look() == {'1B2A41'}, what, 0.3); gone('start'); w.tap('f18'); time.sleep(0.2); w.tap('f18'); gone('hidden and shown'); w.tap('f14'); w.active(NAMES[1]); w.focus(a); time.sleep(0.4); gone('after a switch'); w.menu('Reload'); time.sleep(0.4); w.focus(a); gone('after Reload'); assert at_point(*points[1]) == w.thumbs()[NAMES[1]]
+
+def t_warning_in_front(w):
+    """The message that the settings cannot be saved is not hidden behind the game."""
+    w.start(new()); a = w.clients[NAMES[0]]; u.ShowWindow(a, 3); w.focus(a); k32 = C.WinDLL('kernel32'); k32.CreateFileW.restype = W.HANDLE; f = W.HANDLE(k32.CreateFileW(w.json, 0x80000000, 0, None, 3, 0, None)); w.menu('Save Thumbnail Positions'); w.focus(a)
+    for _ in range(45): w.tap('f24'); time.sleep(0.07)
+    b = until(lambda: next((h for h in wins('#32770', w.app.pid) if visible(h)), None), 'message', 3); assert fg() == a and at_point(*middle(b)) == b; k32.CloseHandle(f); w.answer(2)
+
+def t_maximized_and_minimized(w):
+    """A maximized client that the program minimized comes back maximized."""
+    s = base(MinimizeInactiveClients=1); w.start(s); a = w.clients[NAMES[0]]; w.focus(a); u.ShowWindow(a, 3); time.sleep(0.3); w.click(NAMES[1]); until(lambda: u.IsIconic(a), 'minimized'); w.click(NAMES[0]); w.active(NAMES[0]); time.sleep(0.3); assert u.IsZoomed(a)
 
 def t_mouse_actions(w):
     w.start(new(Thumbnails_Interactions=dict(ActivateThumbnail=gesture(lmb=1, ctrl=1), HideThumbnail=gesture(lmb=1), MinimizeClient=gesture(), CloseClient=gesture(lmb=1, ctrl=1, shift=1)))); w.focus(w.clients[NAMES[0]]); move(*w.center(NAMES[1])); key('lctrl', True); mouse(2); mouse(4); key('lctrl', False); w.active(NAMES[1])

@@ -149,6 +149,8 @@ pub struct App {
     next_spot: Option<(i32, i32)>,
     /// During a restart: window, name and last name of the clients before it, in the order of their places.
     old: Vec<(HWND, String, String)>,
+    /// Lists of shortcuts from before, for presses that are still on their way.
+    old_hotkeys: Vec<Arc<Vec<Hotkey>>>,
     /// During a restart: the client windows are not moved to their saved positions.
     stay: bool,
     /// Windows of other programs and when they were last looked for.
@@ -193,6 +195,7 @@ pub fn init(main: HWND, settings: Settings) {
         next_link: Instant::now(),
         aliases: HashMap::new(),
         positions: HashMap::new(),
+        old_hotkeys: vec![],
         after_quick: None,
         last_cycle: None,
         held: false,
@@ -414,7 +417,9 @@ impl App {
                 add(&any(key), &format!("group {}", g.name), Scope::Programs(g.programs.clone()), action);
             }
         }
-        *lock(&HOTKEYS) = Arc::new(list);
+        let old = std::mem::replace(&mut *lock(&HOTKEYS), Arc::new(list));
+        self.old_hotkeys.retain(|l| l.iter().any(|h| h.pending.load(Relaxed)));
+        self.old_hotkeys.push(old);
         hook::list_changed();
         for e in errors {
             self.warn(e);
@@ -968,13 +973,15 @@ impl App {
     pub fn hotkey(&mut self, w: usize, list_id: isize) -> Option<usize> {
         let i = w & 0xFFFF;
         self.held = w > 0xFFFF;
-        let list = Arc::clone(&lock(&HOTKEYS));
-        if Arc::as_ptr(&list) as isize != list_id {
-            return None;
-        }
-        let h = list.get(i)?;
+        let newest = Arc::clone(&lock(&HOTKEYS));
+        let list = Arc::clone(self.old_hotkeys.iter().chain([&newest]).find(|l| Arc::as_ptr(l) as isize == list_id)?);
+        let mut h = list.get(i)?;
         if !h.pending.swap(false, Relaxed) {
             return None; // meant for an older list at the same address
+        }
+        if !Arc::ptr_eq(&list, &newest) {
+            // pressed while the list was made again: what these keys do now
+            h = newest.iter().find(|n| n.same_keys(h) && live(n))?;
         }
         let mut command = None;
         // a character can have two windows, for example a disconnected one: the one used last counts
