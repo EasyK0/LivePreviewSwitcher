@@ -174,6 +174,10 @@ impl Hotkey {
             state & side == side && (!any || state != 0) && (self.wild || any || state == side)
         })
     }
+    /// `mods` while the key of `e` goes down or up. Right Alt comes with a left Ctrl on layouts that have AltGr.
+    fn mods_fit(&self, e: &Event, mods: u8) -> bool {
+        self.mods_match(mods) || e.vk == 0xA5 && self.mods_match(mods & !1)
+    }
     /// Alt or Win is held: without another key press Windows would open a menu on release.
     pub fn needs_menu_mask(&self) -> bool {
         self.any & 0b1010 != 0 || (self.side | self.prefix.map_or(0, |p| p.mod_bits())) & 0b1100_1100 != 0
@@ -407,7 +411,7 @@ impl Engine {
         // "a" wins over "a up", which acts on release, and the exact hotkey over one for any modifiers
         // of several for any modifiers, the one that names the most of them
         let solo = |up, wild| {
-            let fits = list.iter().enumerate().filter(|(_, h)| h.up == up && h.wild == wild && h.prefix.is_none() && h.key.matches(&e) && h.mods_match(mods) && live(h));
+            let fits = list.iter().enumerate().filter(|(_, h)| h.up == up && h.wild == wild && h.prefix.is_none() && h.key.matches(&e) && h.mods_fit(&e, mods) && live(h));
             fits.min_by_key(|(_, h)| Reverse(h.any.count_ones() + h.side.count_ones())).map(|(i, _)| i)
         };
         let solo = solo(false, false).or_else(|| solo(false, true)).or_else(|| solo(true, false)).or_else(|| solo(true, true));
@@ -458,7 +462,7 @@ impl Engine {
         } else {
             // Ctrl, Alt or Shift alone: not after Ctrl+C and the like
             let alone = self.last == e.id();
-            let fits = list.iter().enumerate().filter(|(_, h)| h.up && (alone || !matches!(h.key.vk, 0x10..=0x12)) && h.prefix.is_none() && h.key.matches(&e) && h.mods_match(mods) && live(h));
+            let fits = list.iter().enumerate().filter(|(_, h)| h.up && (alone || !matches!(h.key.vk, 0x10..=0x12)) && h.prefix.is_none() && h.key.matches(&e) && h.mods_fit(&e, mods) && live(h));
             fire = fits.min_by_key(|(_, h)| Reverse(h.any.count_ones() + h.side.count_ones())).map(|(i, _)| i);
         }
         Outcome { swallow, fire }
@@ -490,6 +494,12 @@ mod tests {
             assert_eq!(e.on_event(&l, ev(9, true, 0), mods, |_| true).fire, Some(i), "{mods}");
             e.on_event(&l, ev(9, false, 0), mods, |_| true);
         }
+    }
+    #[test]
+    fn right_alt_with_altgr() {
+        let l = [hk("RAlt"), hk("LAlt"), hk("^RAlt")];
+        let fired = |l: &[Hotkey], vk, mods| Engine::default().on_event(l, ev(vk, true, 0), mods, |_| true).fire;
+        assert_eq!((fired(&l, 0xA5, 0), fired(&l, 0xA4, LCTRL), fired(&l[..2], 0xA5, LCTRL), fired(&l, 0xA5, LCTRL)), (Some(0), None, Some(0), Some(2)));
     }
     #[test]
     fn held() {

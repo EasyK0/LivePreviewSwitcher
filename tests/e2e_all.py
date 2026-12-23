@@ -233,6 +233,7 @@ def t_switches_by_hotkey(w):
 def t_mouse_actions(w):
     w.start(new(Thumbnails_Interactions=dict(ActivateThumbnail=gesture(lmb=1, ctrl=1), HideThumbnail=gesture(lmb=1), MinimizeClient=gesture(), CloseClient=gesture(lmb=1, ctrl=1, shift=1)))); w.focus(w.clients[NAMES[0]]); move(*w.center(NAMES[1])); key('lctrl', True); mouse(2); mouse(4); key('lctrl', False); w.active(NAMES[1])
     t = w.thumbs()[NAMES[2]]; w.click(NAMES[2]); until(lambda: not visible(t), 'hidden'); assert fg() == w.clients[NAMES[1]]; w.menu('Hide Thumbnails'); w.menu('Hide Thumbnails'); until(lambda: visible(t), 'back')
+    w.click(NAMES[2]); until(lambda: not visible(t), 'hidden'); g_ = Gui(w); g_.page('Visibility'); b = 'Toggle(Path(["p", "Thumbnails Behavior", "HideThumbnails"]))'; g_.click(b); g_.apply(); g_.click(b); g_.apply(); until(lambda: visible(w.thumbs()[NAMES[2]]), 'back by the settings window'); u.PostMessageW(g_.h, 0x10, 0, 0); until(lambda: not u.IsWindow(g_.h), 'closed'); w.focus(w.clients[NAMES[1]])
     move(*w.center(NAMES[3])); key('lctrl', True); key('shift', True); mouse(2); mouse(4); key('shift', False); key('lctrl', False); until(lambda: not u.IsWindow(w.clients[NAMES[3]]), 'closed'); w.clients.pop(NAMES[3])
 
 def t_lock_and_auto_save(w):
@@ -260,6 +261,7 @@ def t_move_all(w):
 
 def t_apply_keeps_places(w):
     w.start(new()); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 50, c[1] + 200)); r = rect(w.thumbs()[NAMES[1]]); s = Gui(w); s.click('Toggle(Path(["p", "Thumbnail Settings", "ShowAllColoredBorders"]))'); s.apply(); assert rect(w.thumbs()[NAMES[1]]) == r
+    s.page('Layout'); s.type('Edit(Path(["g", "ThumbnailStartLocation", "x"])', '33'); s.apply(); assert rect(w.thumbs()[NAMES[1]]) == r, 'the start position is not for a thumbnail with a place'
     s.page('Layout'); s.click('Toggle(Path(["p", "Thumbnails Behavior", "AutoSaveThumbnailPositions"]))'); s.apply(); until(lambda: tuple(w.profile()['Thumbnail Positions'][NAMES[1]][k] for k in ('x', 'y', 'width', 'height')) == r, 'saved when it is turned on')
     s.click('Do(ResetSizes)'); s.apply(); until(lambda: {rect(h)[2:] for h in w.thumbs().values()} == {(250, 140)}, 'start size')
     w.stop(); s = new(); s['_Profiles']['T']['Thumbnail Positions'] = {}; w.start(s); s = Gui(w); s.page('Layout'); s.type('Edit(Path(["g", "ThumbnailStartLocation", "x"])', '45'); s.click('Toggle(Path(["p", "Thumbnails Behavior", "AutoSaveThumbnailPositions"]))'); s.apply(); until(lambda: set(NAMES) <= set(w.profile()['Thumbnail Positions']), 'saved together with a new start position')
@@ -276,6 +278,11 @@ def t_other_programs(w):
     o = w.client('My notes', w.other); p = w.client('Second notes', w.other); s = new(); s['_Profiles']['T']['Non-EVE Applications'] = dict(NonEVEHotkeys=dict(exe=['other.exe'], title=['My'], hotkey=['F17']), NonEVEGroups=dict(G=dict(exe=['other.exe', 'other.exe'], title=['My', 'Second'], fkey='F18', bkey='')))
     w.start(s, wait=False); until(lambda: w.app and w.main() and {'My notes', 'Second notes'} <= set(w.thumbs()), lambda: f'thumbnails of the programs {w.thumbs()}', 5); w.focus(w.clients[NAMES[0]]); w.tap('f17'); until(lambda: fg() == o, 'program in front'); w.tap('f18'); until(lambda: fg() == p, 'next'); w.tap('f18'); until(lambda: fg() == o, 'and back')
     w.focus(w.clients[NAMES[0]]); t = next(h for n, h in w.thumbs().items() if n == 'My notes'); x, y, a, b = rect(t); move(x + a // 2, y + b // 2); mouse(2); mouse(4); until(lambda: fg() == o, 'by click')
+    # a row for any window takes one that another row has already, when there is no other: it counts once
+    w.stop(); q = w.client('Third notes', w.other); s['_Profiles']['T']['Non-EVE Applications'] = dict(NonEVEGroups=dict(G=dict(exe=['other.exe'] * 3, title=['', 'Second', 'Third'], fkey='F18', bkey='F17')))
+    w.start(s, wait=False); until(lambda: w.app and w.main() and {'Second notes', 'Third notes'} <= set(w.thumbs()), 'thumbnails', 5); u.PostMessageW(o, 0x10, 0, 0); w.clients.pop('My notes', None); until(lambda: len(w.thumbs()) == 6, lambda: f'the closed one is gone {w.thumbs()}', 3); time.sleep(1.2)
+    for k in ('f18', 'f17'):
+        w.focus(p); w.tap(k); until(lambda: fg() == q, 'the other one'); w.tap(k); until(lambda: fg() == p, 'and back')
 
 # ---------------------------------------------------------------- alerts
 
