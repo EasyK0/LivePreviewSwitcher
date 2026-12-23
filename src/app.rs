@@ -699,7 +699,7 @@ impl App {
             self.settle(i, r);
         }
         // the thumbnail of the same character stays where it was, unless another one stands there now
-        let stays = again && !place::covered(window_rect(self.clients[i].thumb), &self.other_rects(i));
+        let stays = again && !(self.cfg.extra.place_free && place::covered(window_rect(self.clients[i].thumb), &self.other_rects(i)));
         if (rect.is_none() != name.is_empty() || rect.is_none() && hidden) && !stays {
             self.auto_place(i);
         } else if rect.is_some() {
