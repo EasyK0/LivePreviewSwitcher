@@ -643,6 +643,7 @@ impl App {
         let old = self.old.iter().find(|o| o.0 == eve);
         let was = old.filter(|_| name.is_empty()).map_or(&name, |o| &o.2).clone();
         let stay = self.stay && old.is_some_and(|o| o.1 == name);
+        let again = old.is_some();
         let [thumb, overlay, border] = new_windows(&self.cfg, self.main, &name, self.cfg.start);
         let client = Client {
             eve,
@@ -668,7 +669,7 @@ impl App {
         diag::log(&format!("new client, {} now", self.clients.len() + 1));
         self.clients.push(client);
         let i = self.clients.len() - 1;
-        if !self.cfg.extra.slow_start && !self.paused {
+        if (!self.cfg.extra.slow_start || again) && !self.paused {
             self.link(i);
         }
         self.go_home(i);
@@ -1621,13 +1622,16 @@ impl App {
             let x: &Extra = &self.cfg.extra;
             let focused = mine.iter().any(|i| self.clients[*i].eve == fg);
             let (hide, mute) = (focused && (x.hide_focused_alert || x.hide_active), focused && x.mute_focused);
-            if hide && mute || !x.latest_alert && self.clients[first].alert.as_ref().is_some_and(|a| a.visible) {
+            if hide && mute {
                 continue;
             }
             let after = |ms: u32| now + Duration::from_millis(ms as u64);
             // each kind has its own sound, also when several come at once
             if !mute && !done.contains(&(first, event)) {
                 sound::play_alert(x, event);
+            }
+            if !x.latest_alert && self.clients[first].alert.as_ref().is_some_and(|a| a.visible) {
+                continue;
             }
             for i in mine {
                 self.clients[i].alert = Some(Shown { event, until: after(x.alert_time), visible: !hide, on: true, next: after(x.flash.unwrap_or(0)) });

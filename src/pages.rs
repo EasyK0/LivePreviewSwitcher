@@ -167,7 +167,7 @@ pub static PAGES: &[Page] = &[
     Page {
         group: "Fleet",
         name: "History",
-        help: "Every pilot who has been in a fleet you led.",
+        help: "Every pilot the program has seen in a fleet you led. It looks for a new fleet when it starts, while a fleet page is open and at every fleet shortcut.",
         words: "pilots last seen",
         fields: &[],
         more: More::Fleet(Tab::History),

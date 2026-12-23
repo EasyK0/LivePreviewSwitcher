@@ -209,6 +209,10 @@ unsafe fn lines(dc: HDC, t: &Text, w: i32, h: i32, system_color: COLORREF) {
                 pt -= 1;
             }
         };
+        // an alert comes before the rest
+        let cut = (left >= height).then_some((t.size, height));
+        let event_at = if t.event.is_empty() { None } else { shrink(&t.event, 6, left).or(cut) };
+        left -= event_at.map_or(0, |e| e.1);
         let mut dps = t.dps.clone();
         let mut dps_at = if dps.is_empty() { None } else { shrink(&dps, 9, left) };
         if dps_at.is_none() && !dps.is_empty() {
@@ -224,12 +228,11 @@ unsafe fn lines(dc: HDC, t: &Text, w: i32, h: i32, system_color: COLORREF) {
                 draw(dc, text, &t.font, (pt, 500), RECT { left: mx, top: y, right: w - mx, bottom: y + line }, DT_SINGLELINE | DT_END_ELLIPSIS);
             }
         };
-        for (text, color) in [(&t.system, system_color), (&t.event, t.color)] {
-            if !text.is_empty() && left >= height {
-                bottom(text, Some((t.size, height)), color);
-                left -= height;
-            }
+        if !t.system.is_empty() && left >= height {
+            bottom(&t.system, Some((t.size, height)), system_color);
+            left -= height;
         }
+        bottom(&t.event, event_at, t.color);
         if dps_at.is_some() && !t.types.is_empty() {
             bottom(&t.types, shrink(&t.types, 6, left), t.color);
         }
