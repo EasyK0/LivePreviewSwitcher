@@ -153,14 +153,43 @@ def t_input_next_to_a_box(w):
 
 def t_menu_waits_for_a_choice(w):
     """With no room below it a menu opens over the mouse. Letting go of the button must not choose something."""
-    w.start(new()); s = Gui(w); s.page('Mouse actions'); w.focus(s.h); x, y, a, b, *_ = s.scroll_to('Choose(Gesture("CloseClient")'); p = W.POINT(int(x) + int(a) // 2, int(y) + int(b) // 2); u.ClientToScreen(s.h, C.byref(p))
-    r = rect(s.h); down = u.GetSystemMetrics(1) - 80 - p.y; u.SetWindowPos(s.h, None, r[0], r[1] + down, 0, 0, 0x15); time.sleep(0.2); move(p.x, p.y + down); mouse(2); time.sleep(0.1); u.mouse_event(1, 4, 0, 0, 0); time.sleep(0.05); mouse(4); time.sleep(0.3)
-    m = [h for h in wins('#32768', w.app.pid) if visible(h)]; assert m, 'the menu is open'; key('esc', True); key('esc', False); until(lambda: not any(map(visible, wins('#32768', w.app.pid))), 'closed'); assert not s.has('Changes not applied yet')
+    w.start(new()); s = Gui(w); menu = lambda: any(map(visible, wins('#32768', w.app.pid)))
+    for page, act in (('Mouse actions', 'Choose(Gesture("CloseClient")'), ('Event alerts', 'EventSound(')):
+        s.page(page); w.focus(s.h); x, y = spot(s, act); r = rect(s.h); down = u.GetSystemMetrics(1) - 80 - y; u.SetWindowPos(s.h, None, r[0], r[1] + down, 0, 0, 0x15); time.sleep(0.6)
+        move(x, y + down); mouse(2); time.sleep(0.1); u.mouse_event(1, 4, 0, 0, 0); time.sleep(0.05); mouse(4); time.sleep(0.3)
+        assert menu(), 'the menu is open'; key('esc', True); key('esc', False); until(lambda: not menu(), 'closed'); assert not s.has('Changes not applied yet')
+
+def spot(s, act, dx=None, dy=None):
+    """A point of an item on the screen, its middle by default. The window goes below the thumbnails first."""
+    u.SetWindowPos(s.h, None, 40, 180, 1180, 800, 4)
+    x, y, a, b, *_ = s.scroll_to(act); p = W.POINT(int(x) + (int(a) // 2 if dx is None else dx), int(y) + (int(b) // 2 if dy is None else dy)); u.ClientToScreen(W.HWND(s.h), C.byref(p)); return p.x, p.y
+
+def t_double_clicks(w):
+    """With the real mouse."""
+    def twice(at): move(*at); mouse(2); mouse(4); mouse(2); mouse(4); time.sleep(0.2)
+    w.start(new()); s = Gui(w); w.focus(s.h); s.page('Event alerts'); at = spot(s, 'EditEvent'); time.sleep(0.6); twice(at); assert s.has('All alerts'), 'the second press does not go back'
+    s.page('Layout'); time.sleep(0.6); twice(spot(s, 'Edit(Path(["g", "ThumbnailStartLocation", "width"])', 40)); [(key(k, True), key(k, False)) for k in '345']; time.sleep(0.1); b = C.create_unicode_buffer(20); u.SendMessageW(s.field(), 0xD, 20, C.addressof(b)); assert b.value == '345', b.value; key('esc', True); key('esc', False); time.sleep(0.1)
+    s.page('Mouse actions'); at = spot(s, 'Choose(Gesture("CloseClient")'); menu = lambda: any(map(visible, wins('#32768', w.app.pid))); time.sleep(0.6); move(*at); mouse(2); mouse(4); until(menu, 'menu'); time.sleep(0.6); mouse(2); mouse(4); time.sleep(0.3); assert not menu(), 'the second click closes it'
+
+def t_open_field(w):
+    """Clicks around a field that is open."""
+    w.start(new()); s = Gui(w); w.focus(s.h); s.page('Visibility'); spot(s, 'Add(Hidden)'); s.pick('Add(Hidden)', 'Other name, spelled as in EVE\u2026'); f = until(s.field, 'field of the new row'); act = 'Edit(Cell(Hidden, 0, 0)'
+    for dy in (1, -2): x, y = spot(s, act, 40, dy if dy > 0 else int(s.find(act)[3]) + dy); move(x, y); mouse(2); mouse(4); time.sleep(0.1); assert s.field() == f, 'the field stays open'
+    time.sleep(0.6); move(*spot(s, 'Add(Hidden)')); mouse(2); mouse(4); until(lambda: any(map(visible, wins('#32768', w.app.pid))), 'the button has moved, its menu opens'); key('esc', True); key('esc', False); time.sleep(0.2); assert not s.find('Remove(Hidden, 0)')
 
 def t_note_stays_on_the_screen(w):
     w.start(base()); w.focus(w.clients[NAMES[0]]); sw, sh = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
     for at in ((sw - 2, 500), (400, sh - 2), (sw - 2, sh - 2), (400, 500)):
         move(*at); w.tap('f20'); t = until(lambda: next((h for h in wins('tooltips_class32', w.app.pid) if visible(h)), None), 'note'); x, y, a, b = rect(t); assert a > 40 and b > 10 and 0 <= x and x + a <= sw and 0 <= y and y + b <= sh, (at, (x, y, a, b)); u.ShowWindow(t, 0)
+
+def t_snapped_client(w):
+    """A client at the edge of the screen (Win + arrow) that is minimized keeps its place."""
+    w.start(base(MinimizeInactiveClients=1)); a, b = w.clients[NAMES[0]], w.clients[NAMES[1]]
+    for h in (a, b):
+        w.focus(h); u.keybd_event(0x5B, 0, 0, 0); u.keybd_event(0x25, 0, 0, 0); u.keybd_event(0x25, 0, 2, 0); u.keybd_event(0x5B, 0, 2, 0); until(lambda: u.IsWindowArranged(h), 'at the edge', 3); time.sleep(0.6); key('esc', True); key('esc', False); time.sleep(0.6)
+    place = rect(b); assert rect(a) == place; w.click(NAMES[0]); w.active(NAMES[0]); until(lambda: u.IsIconic(b), 'minimized', 3)
+    u.PostMessageW(b, 0x8001, 400, 0); time.sleep(0.05); w.click(NAMES[1]); time.sleep(0.15); w.click(NAMES[1]); until(lambda: not u.IsIconic(b), 'back', 3); w.active(NAMES[1]); time.sleep(0.5); assert rect(b) == place, (rect(b), place)
+    until(lambda: u.IsIconic(a), 'minimized', 3); w.menu('Save Client Positions'); time.sleep(0.3); at = w.profile()['Client Possitions']; assert at[NAMES[0]] == at[NAMES[1]], at
 
 def t_invisible_thumbnails(w):
     s = base(); ts(s)['ThumbnailOpacity'] = 0; w.start(s); w.focus(w.clients[NAMES[0]]); w.click(NAMES[1]); w.active(NAMES[1])

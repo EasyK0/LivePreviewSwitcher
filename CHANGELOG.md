@@ -27,7 +27,7 @@ Fixed:
 - Lines in the "Inactive Border Color" list were numbered by the length of another list.
 - Changing the visibility of one character showed all hidden offline characters again.
 - An error appeared when a minimized client without a saved position was restored while "Restore Client Positions" was on.
-- A maximized client that was slow to come back from minimized could end up as a small window.
+- A maximized client that was slow to come back from minimized could end up as a small window, and one at the edge of the screen (Win + arrow) lost its place.
 - Saved client positions were off by the size of a taskbar at the top or left of the screen.
 - Suspending by hotkey and by the tray menu got out of step. Both now use one state, and the tray icon shows it. It stays on after "Reload" and profile changes.
 - A corrupted settings file is kept (`EVE-X-Preview.json.<date>.broken`) when a new one is created.

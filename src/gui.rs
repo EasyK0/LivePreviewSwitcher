@@ -15,7 +15,7 @@ use serde_json::json;
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -231,7 +231,7 @@ struct Ui {
     /// A modifier key that was pressed alone while recording.
     modifier: Option<u16>,
     /// Time and place of the last mouse click.
-    pressed: Option<(Instant, (i32, i32))>,
+    pressed: Option<(Instant, (i32, i32), Act)>,
     drag: Option<Drag>,
     /// What was wrong with the last input.
     note: String,
@@ -1313,10 +1313,15 @@ fn end_edit(keep: bool) -> bool {
             None => {}
         }
     }
-    // a new row without a name
+    // a new row without a name; a click on another part of this row says why it goes
     if let Slot::Cell(t, row, 0) = &e.slot
         && ui(|u| t.rows(&u.draft).get(*row).is_some_and(|r| r[0].trim().is_empty())) == Some(true)
     {
+        ui(|u| {
+            if u.next.as_mut().is_some_and(|a| !matches!(a, Act::Remove(..)) && a.row(t).is_some_and(|i| i == row)) {
+                u.note = "A new row needs a name first.".into();
+            }
+        });
         remove(t, *row);
     }
     // the rows can have another place now
@@ -1416,6 +1421,10 @@ fn record_key(m: u32, w: usize, l: isize) {
 
 // --- actions ---
 
+/// The place in a mouse message.
+fn point(l: isize) -> (i32, i32) {
+    ((l & 0xFFFF) as i16 as i32, (l >> 16 & 0xFFFF) as i16 as i32)
+}
 /// Shows a menu below an item. Returns the place of the chosen entry; "" = a line.
 fn popup(r: Box4, entries: &[String], checked: Option<usize>) -> Option<usize> {
     let h = WINDOW.get();
@@ -1430,6 +1439,11 @@ fn popup(r: Box4, entries: &[String], checked: Option<usize>) -> Option<usize> {
         }
         let id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_LEFTBUTTON, p.x, p.y, 0, h, null());
         DestroyMenu(m);
+        // a click on the button of an open menu only closes it, and does not open it again
+        let mut msg = std::mem::zeroed::<MSG>();
+        if PeekMessageW(&mut msg, h, WM_LBUTTONDOWN, WM_LBUTTONDOWN, PM_NOREMOVE) != 0 && inside(r, point(msg.lParam)) {
+            PeekMessageW(&mut msg, h, WM_LBUTTONDOWN, WM_LBUTTONDOWN, PM_REMOVE);
+        }
         id
     };
     (id as usize).checked_sub(1)
@@ -1835,8 +1849,20 @@ fn key(vk: u16) {
         _ => {}
     }
 }
+fn double_click() -> Duration {
+    // SAFETY: state query
+    Duration::from_millis(unsafe { GetDoubleClickTime() } as u64)
+}
 /// Keys in the input field that mean something for the whole window.
 pub fn is_dialog_message(msg: &MSG) -> bool {
+    // the second press of a double click: the first one has opened the field and selected its text
+    if msg.message == WM_LBUTTONDOWN
+        && ui(|u| u.edit.as_ref().is_some_and(|e| e.h == msg.hwnd && e.kind != Kind::Lines) && u.pressed.take().is_some_and(|l| l.0.elapsed() < double_click())) == Some(true)
+    {
+        // SAFETY: our own window
+        unsafe { SendMessageW(msg.hwnd, EM_SETSEL, 0, -1) };
+        return true;
+    }
     if msg.message != WM_KEYDOWN {
         return false;
     }
@@ -1876,10 +1902,18 @@ pub fn is_dialog_message(msg: &MSG) -> bool {
     true
 }
 fn mouse_down(p: (i32, i32)) {
+    // the edge of the field that is open, which is a bit larger than its text
+    let own = ui(|u| u.edit.as_ref().filter(|e| u.hit(p).is_some_and(|h| h.0 == Act::Edit(e.slot.clone(), e.kind))).map(|e| e.h)).flatten();
+    if let Some(h) = own {
+        // SAFETY: our own window
+        unsafe { SetFocus(h) };
+        return;
+    }
     let Some((hit, waits)) = ui(|u| {
         u.keys = false;
         (u.hit(p), u.items.iter().any(|i| i.off && i.zone == Zone::Fixed && inside(i.r, p)))
     }) else { return };
+    let pressed = hit.as_ref().map(|h| h.1);
     // the text that is being changed is finished first
     ui(|u| u.next = hit.map(|h| h.0));
     let fine = end_edit(true);
@@ -1892,11 +1926,12 @@ fn mouse_down(p: (i32, i32)) {
     let recording = ui(|u| u.record.clone()).flatten();
     stop_record();
     let Some(act) = hit.filter(|a| fine || *a == Act::Discard) else { return };
-    // SAFETY: state query
-    let double = unsafe { GetDoubleClickTime() } as u128;
-    let last = ui(|u| u.pressed.replace((Instant::now(), p))).flatten();
-    let again = last.is_some_and(|(t, q)| t.elapsed().as_millis() < double && (p.0 - q.0).abs().max((p.1 - q.1).abs()) <= d(4));
-    if again && matches!(act, Act::DeleteGroup(_) | Act::Remove(..) | Act::Fleet(Do::Kick(_) | Do::RemoveWing(_) | Do::RemoveSquad(..) | Do::Take(_) | Do::Invite(_) | Do::Login)) {
+    let last = ui(|u| u.pressed.clone()).flatten().filter(|(t, q, _)| t.elapsed() < double_click() && (p.0 - q.0).abs().max((p.1 - q.1).abs()) <= d(4));
+    if last.as_ref().is_some_and(|l| l.2 != act) {
+        return; // the first press of a double click has put something else under the mouse
+    }
+    ui(|u| u.pressed = Some((Instant::now(), p, act.clone())));
+    if last.is_some() && matches!(act, Act::DeleteGroup(_) | Act::Remove(..) | Act::Fleet(Do::Kick(_) | Do::RemoveWing(_) | Do::RemoveSquad(..) | Do::Take(_) | Do::Invite(_) | Do::Login)) {
         return; // the next one has moved under the mouse, or it would be done twice
     }
     // it can have moved or gone
@@ -1917,8 +1952,8 @@ fn mouse_down(p: (i32, i32)) {
             ui(|u| u.drag = Some(Drag::Carry(load.clone(), p, p, false)));
             unsafe { SetCapture(WINDOW.get()) };
         }
-        Act::PickProfile | Act::NewProfile | Act::PickGroup(_) | Act::Choose(..) | Act::Add(_) | Act::Fleet(Do::EditFolder(_)) => {
-            ui(|u| u.drag = Some(Drag::Menu(act, r)));
+        Act::PickProfile | Act::NewProfile | Act::PickGroup(_) | Act::Choose(..) | Act::EventSound(_) | Act::Add(_) | Act::Fleet(Do::EditFolder(_)) => {
+            ui(|u| u.drag = Some(Drag::Menu(act, pressed.unwrap_or(r))));
             unsafe { SetCapture(WINDOW.get()) };
         }
         _ => run(act, r),
@@ -1939,7 +1974,11 @@ fn mouse_up(p: (i32, i32)) {
         }
         // not moved: only a click
         Drag::Carry(load, ..) => run(Act::Fleet(Do::Carry(load)), (0, 0, 0, 0)),
-        Drag::Menu(act, r) if inside(r, p) => run(act, r),
+        // the press can have moved it by ending a text input
+        Drag::Menu(act, r) if inside(r, p) => {
+            let now = ui(|u| u.rect_of(&act)).flatten();
+            run(act, now.map_or(r, |n| n.0));
+        }
         _ => {}
     }
 }
@@ -2006,7 +2045,6 @@ fn write_layout() {
 }
 
 unsafe extern "system" fn window_proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
-    let point = |l: isize| ((l & 0xFFFF) as i16 as i32, (l >> 16 & 0xFFFF) as i16 as i32);
     let recording = RECORDING.load(Relaxed);
     match m {
         WM_PAINT => unsafe {
