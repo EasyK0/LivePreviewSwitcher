@@ -104,6 +104,8 @@ struct Drag {
 struct Switch {
     to: HWND,
     from: HWND,
+    /// Clients of the switches just before that are not open yet. A slow one still comes to the front by itself.
+    late: Vec<HWND>,
     tries: u32,
     retried: bool,
     /// The own key was sent and its hotkey has not come back yet.
@@ -923,9 +925,7 @@ impl App {
     fn activate(&mut self, eve: HWND, mask: bool) {
         // SAFETY: state queries
         let from = front();
-        if from == eve && unsafe { IsIconic(eve) } == 0 {
-            // a switch to another client that is still on its way no longer counts
-            self.switch.take_if(|s| s.to != eve);
+        if from == eve && unsafe { IsIconic(eve) } == 0 && self.switch.as_ref().is_none_or(|s| s.to == eve) {
             if mask {
                 press_own_key();
             }
@@ -935,7 +935,12 @@ impl App {
         if self.clients.iter().any(|c| c.eve == eve) {
             self.used(eve);
         }
-        self.switch = Some(Switch { to: eve, from, tries: 0, retried: false, waiting: true, started: Instant::now(), arrived: false });
+        let mut late = vec![];
+        if let Some(s) = self.switch.take() {
+            // SAFETY: state query
+            late.extend(s.late.into_iter().chain([s.to]).filter(|h| *h != eve && (*h != from || unsafe { IsIconic(*h) } != 0)));
+        }
+        self.switch = Some(Switch { to: eve, from, late, tries: 0, retried: false, waiting: true, started: Instant::now(), arrived: false });
         press_own_key();
         self.timer(TIMER_ENSURE, 60);
         if self.cfg.minimize_inactive && self.clients.iter().any(|c| c.eve == eve && !c.is_program()) {
@@ -962,8 +967,7 @@ impl App {
     /// Checks for a while that the client really came to the front and is not minimized.
     pub fn ensure(&mut self) {
         let maximize = self.switch.as_ref().is_some_and(|s| self.wants_maximized(s.to));
-        let mut done = true;
-        let mut press = false;
+        let (mut done, mut press, mut back) = (true, false, false);
         if self.switch.as_ref().is_some_and(|s| s.waiting && s.tries == 0) {
             // Windows blocks the own key while a program with administrator rights is active
             self.own_key();
@@ -974,13 +978,20 @@ impl App {
             // SAFETY: state queries; the restore is asynchronous
             unsafe {
                 let fg = front();
-                let elsewhere = !fg.is_null() && fg != s.from && !clients.iter().any(|c| c.eve == fg);
+                let stolen = s.late.iter().position(|h| *h == fg);
+                let elsewhere = !fg.is_null() && fg != s.to && stolen.is_none() && (s.arrived || fg != s.from && !clients.iter().any(|c| c.eve == fg));
                 // no window is in front until a client that is loading takes the switch, which can last seconds
                 let loading = fg.is_null() && !s.arrived;
-                if (s.tries <= 6 || loading) && IsWindow(s.to) != 0 && !elsewhere {
+                let opening = clients.iter().any(|c| c.restoring.is_some() && s.late.contains(&c.eve) && IsIconic(c.eve) != 0);
+                if (s.tries <= 6 || loading || opening || stolen.is_some()) && IsWindow(s.to) != 0 && !elsewhere {
                     done = false;
                     if IsIconic(s.to) != 0 {
                         restore(clients, s.to, maximize);
+                    } else if let Some(i) = stolen.filter(|_| IsIconic(fg) == 0) {
+                        // once for every client, which can be minimized after that
+                        s.late.remove(i);
+                        (s.from, s.arrived, s.tries, s.waiting, press, back) = (fg, false, 1, true, true, true);
+                        diag::log("switch taken back");
                     } else if fg != s.to && !s.retried && (s.tries == 1 || !s.arrived) {
                         (s.retried, s.waiting, press) = (true, true, true);
                         diag::log("switch repeated");
@@ -990,6 +1001,9 @@ impl App {
         }
         if press {
             press_own_key();
+        }
+        if back && self.cfg.minimize_inactive {
+            self.timer(TIMER_MINIMIZE, self.cfg.minimize_delay);
         }
         if done {
             // SAFETY: timer on our own window
@@ -1539,7 +1553,7 @@ impl App {
     /// The client the next switch starts from. A switch still on its way counts as done, so fast presses move on.
     fn current(&self) -> HWND {
         let fg = front();
-        self.switch.as_ref().filter(|s| !s.arrived && (s.from == fg || fg.is_null())).map_or(fg, |s| s.to)
+        self.switch.as_ref().filter(|s| s.late.contains(&fg) || !s.arrived && (s.from == fg || fg.is_null())).map_or(fg, |s| s.to)
     }
     fn in_groups(&self, h: HWND) -> bool {
         self.clients.iter().find(|c| c.eve == h).is_none_or(|c| !c.excluded && !(c.quick.is_some() && self.cfg.extra.quick_skipped))
