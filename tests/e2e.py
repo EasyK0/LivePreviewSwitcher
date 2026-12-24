@@ -339,7 +339,7 @@ def t_always_maximize(w):
 def t_stays_maximized(w):
     """A maximized client that is slow to come back must not end up as a small window."""
     h = w.clients[NAMES[1]]; w.start(base()); w.focus(w.clients[NAMES[0]]); u.ShowWindow(h, 3); time.sleep(0.1); u.ShowWindow(h, 6); until(lambda: u.IsIconic(h), 'minimized'); w.focus(w.clients[NAMES[0]])
-    w.tap('f14'); w.tap('f14') if fg() == w.clients[NAMES[0]] else None; w.active(NAMES[1]); stays(lambda: u.IsZoomed(h), 'must stay maximized', 0.5); w.menu('Save Client Positions'); time.sleep(0.3)
+    w.tap('f14'); w.tap('f14') if fg() == w.clients[NAMES[0]] else None; w.active(NAMES[1]); stays(lambda: u.IsZoomed(h), 'must stay maximized', 0.5); w.menu('Save Client Positions'); until(lambda: NAMES[1] in w.profile()['Client Possitions'], 'saved')
     p = w.profile()['Client Possitions'][NAMES[1]]; assert p['IsMaximized'] == 1 and p['width'] == 800, p; u.ShowWindow(h, 9)
 
 def t_login_screen_in_background(w):
