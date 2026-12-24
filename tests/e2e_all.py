@@ -156,7 +156,7 @@ def t_second_start_with_changes(w):
 
 def t_input_next_to_a_box(w):
     """Enter and Esc work in an input field while a warning is on the screen."""
-    s = new(); s['_Profiles']['T']['Hotkeys'] = [{NAMES[0]: 'nonsense'}]; w.start(s); s = Gui(w); s.page('Profile management'); box = next(iter(wins('#32770', w.app.pid)))
+    s = new(); s['_Profiles']['T']['Hotkeys'] = [{NAMES[0]: 'nonsense'}]; w.start(s); s = Gui(w); s.page('Profile management'); box = until(lambda: next((h for h in wins('#32770', w.app.pid) if visible(h)), None), 'warning'); time.sleep(0.3)  # it takes the focus when it comes
     s.type('Edit(Profile', 'Renamed'); assert s.has('Renamed'); s.type('Edit(Profile', 'Unwanted', 0x1B); assert s.has('Renamed') and not s.has('Unwanted') and u.IsWindow(box); w.focus(box); w.answer(2); s.click('Discard')
 
 def t_menu_waits_for_a_choice(w):
@@ -476,6 +476,12 @@ def t_mouse_actions(w):
     w.click(NAMES[2]); until(lambda: not visible(t), 'hidden again'); h = w.clients[NAMES[2]]; rename(h, 'EVE'); rename(h, 'EVE - Another Pilot'); until(lambda: visible(w.thumbs().get('Another Pilot', 0)), 'the next character has a thumbnail'); rename(h, 'EVE - ' + NAMES[2])
     w.click(NAMES[2]); until(lambda: not visible(t), 'hidden'); g_ = Gui(w); g_.page('Visibility'); b = 'Toggle(Path(["p", "Thumbnails Behavior", "HideThumbnails"]))'; g_.click(b); g_.apply(); g_.click(b); g_.apply(); until(lambda: visible(w.thumbs()[NAMES[2]]), 'back by the settings window'); u.PostMessageW(g_.h, 0x10, 0, 0); until(lambda: not u.IsWindow(g_.h), 'closed'); w.focus(w.clients[NAMES[1]])
     move(*w.center(NAMES[3])); key('lctrl', True); key('shift', True); mouse(2); mouse(4); key('shift', False); key('lctrl', False); until(lambda: not u.IsWindow(w.clients[NAMES[3]]), 'closed'); w.clients.pop(NAMES[3])
+
+def t_action_with_both_buttons(w):
+    """The right button comes first and begins to move the thumbnail; the action of both buttons counts all the same, but not after a real move."""
+    w.start(new(Thumbnails_Interactions=dict(HideThumbnail=gesture(lmb=1, rmb=1), ResizeThumbnail=gesture(), ResizeAllThumbnails=gesture()))); w.focus(w.clients[NAMES[0]]); t = w.thumbs()[NAMES[1]]; r = rect(t); x, y = w.center(NAMES[1])
+    move(x, y); mouse(8); time.sleep(0.05); move(x + 2, y + 1); time.sleep(0.05); mouse(2); until(lambda: not visible(t), 'hidden'); assert rect(t) == r, 'at its place'; mouse(4); mouse(16); assert fg() == w.clients[NAMES[0]]
+    w.menu('Hide Thumbnails'); w.menu('Hide Thumbnails'); until(lambda: visible(t), 'back'); w.focus(w.clients[NAMES[0]]); move(x, y); mouse(8); time.sleep(0.05); move(x, y + 200); time.sleep(0.05); mouse(2); mouse(4); mouse(16); time.sleep(0.2); assert visible(t) and rect(t)[1] > r[1] + 150, rect(t)
 
 def t_lock_and_auto_save(w):
     w.start(new(Thumbnails_Behavior=dict(LockThumbnailPositions=1))); w.focus(w.clients[NAMES[0]]); r = rect(w.thumbs()[NAMES[1]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 50, c[1] + 200)); assert rect(w.thumbs()[NAMES[1]]) == r; w.stop()
@@ -846,6 +852,13 @@ def t_flashing_border(w):
             if (now := edge(w, NAMES[1]) == '2196F3') != seen[-1]: seen.append(now)
             time.sleep(0.01)
     assert 5 <= len(seen) <= 8, f'{len(seen)} changes in 2.4 s with new alerts'
+    w.stop(); g = s['_Profiles']['T']['Game Logs Monitoring']; g.update(monitoredEvents=events(gateJumped=dict(color='2196F3'), decloaked=dict(color='2196F3')), flashBorderInterval=300, monitoringInterval=250); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5); seen, end = [False], time.perf_counter() + 2.4  # two kinds by turns
+    while time.perf_counter() < end:
+        log.write(JUMP); log.write('(notify) Your cloak deactivates')
+        for _ in range(8):
+            if (now := edge(w, NAMES[1]) == '2196F3') != seen[-1]: seen.append(now)
+            time.sleep(0.01)
+    assert len(seen) >= 5, f'{len(seen)} changes in 2.4 s with two kinds'
 
 def t_two_alerts_in_a_row(w):
     """The newest alert or the first one until it ends. Both can be heard."""
