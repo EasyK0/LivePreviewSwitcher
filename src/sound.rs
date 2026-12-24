@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Media::Audio::*;
 use windows_sys::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows_sys::core::GUID;
 
@@ -123,9 +123,14 @@ macro_rules! dll {
 
 /// Decodes and plays the file until its end. All method places and types are those of mfidl.h and mfreadwrite.h.
 unsafe fn run(path: &str, gain: f32, stop: &AtomicBool) -> Option<()> {
+    // Windows would also take an address on the internet
+    if !std::path::Path::new(path).is_file() {
+        return None;
+    }
     unsafe {
         CoInitializeEx(null(), COINIT_MULTITHREADED as u32);
-        let (plat, reader_dll) = (LoadLibraryW(windows_sys::w!("mfplat.dll")), LoadLibraryW(windows_sys::w!("mfreadwrite.dll")));
+        let load = |name| LoadLibraryExW(name, null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        let (plat, reader_dll) = (load(windows_sys::w!("mfplat.dll")), load(windows_sys::w!("mfreadwrite.dll")));
         if plat.is_null() || reader_dll.is_null() {
             return None;
         }

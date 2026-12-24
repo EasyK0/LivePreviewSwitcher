@@ -164,8 +164,11 @@ fn attack_in(line: &str, text: &str, cfg: &LogCfg) -> Option<usize> {
 /// The alert a log line stands for.
 fn event_in(line: &str, cfg: &LogCfg) -> Option<usize> {
     let has = |s: &str| line.contains(s);
+    let combat = has("(combat)");
     let simple = |name: &str| match name {
-        "warpDisrupted" => has("you!") && has("(combat)"),
+        "warpDisrupted" => combat && has("you!"),
+        // the name of a pilot can have one of the texts below in it
+        _ if combat => false,
         "fleetInvited" => has("wants you to join their fleet"),
         "fleetWarped" => line.split_once("Following ").is_some_and(|(_, r)| r.contains(" in warp")),
         "fleetRegrouped" => has("Regrouping"),
@@ -179,7 +182,7 @@ fn event_in(line: &str, cfg: &LogCfg) -> Option<usize> {
         "undockedFromNPCStation" => has("Undocking from"),
         _ => false,
     };
-    (0..EVENTS.len()).find(|i| cfg.on[*i] && simple(EVENTS[*i].0)).or_else(|| if cfg.on[..=CAPITAL].contains(&true) && has("(combat)") { attack_in(line, &plain(line), cfg) } else { None })
+    (0..EVENTS.len()).find(|i| cfg.on[*i] && simple(EVENTS[*i].0)).or_else(|| if cfg.on[..=CAPITAL].contains(&true) && combat { attack_in(line, &plain(line), cfg) } else { None })
 }
 fn is_shot(text: &str) -> bool {
     damage_in(text).is_some_and(|(incoming, ..)| !incoming) || text.split_once("(combat)").is_some_and(|(_, m)| m.trim_start().starts_with("Your ") && m.contains(" misses ") && m.contains(" completely"))
@@ -420,6 +423,9 @@ mod tests {
         assert_eq!(name(&PLAYER_HIT.replace(">from<", ">to<").replace("Test Pilot[CORP](Proteus)", "Estamel Tharchon"), &c), "engagedWithOfficerNPC");
         assert_eq!(name(&PLAYER_HIT.replace("Test Pilot[CORP](Proteus)", "Ramaku Basta"), &c), "engagedWithOfficerNPC");
         assert_eq!(name(&PLAYER_HIT.replace("Test Pilot[CORP](Proteus)", "Lieutenant Marshal"), &c), "underAttackByNPC");
+        for name_ in ["Regrouping Bob", "Jumping from Kino", "Undocking from Jita"] {
+            assert_eq!(name(&PLAYER_HIT.replace("Test Pilot", name_), &c), "underAttackByPlayer");
+        }
         // names with the separator in them
         let drone = PLAYER_HIT.replace("Test Pilot[CORP](Proteus)", "Metadrones - LM-A-1 - B");
         assert_eq!(name(&drone, &c), "underAttackByNPC");

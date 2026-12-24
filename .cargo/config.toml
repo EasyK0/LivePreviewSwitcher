@@ -2,6 +2,6 @@
 [target.x86_64-pc-windows-gnu]
 rustflags = ["-C", "link-arg=-Wl,--major-subsystem-version=6,--minor-subsystem-version=0"]
 
-# no Visual C++ runtime needed on the user's PC
+# no Visual C++ runtime needed on the user's PC; DLLs only from the folder of Windows, not from the one of the exe
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static"]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/DEPENDENTLOADFLAG:0x800"]

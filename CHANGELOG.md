@@ -22,6 +22,10 @@ Fixed:
 - With "Remember the place in each group" on, an application group whose list was changed could go to the same program twice.
 - "Pause Live Previews" no longer hides the reason when Windows still cannot show the pictures.
 - The page Log sources says when there are no logs of the game in the chosen folder. "Recover Off-Screen Thumbnails" no longer says that all thumbnails are on the screen while some are hidden.
+- A sound of an alert is only played from a file. An address on the internet in the settings file of somebody else would have been opened.
+- With a fleet file from another PC, the names of the running characters were looked up at the EVE servers before anybody had logged in on this PC.
+- A pilot with a name like "Regrouping Bob" could set off "Fleet regroup" instead of "Under attack by a player".
+- The exe no longer loads DLLs that lie next to it, for example in the Downloads folder.
 - Scrolling very slowly with a touchpad moved the settings window too little or not at all.
 - The README says that the solar system on the thumbnails is only tested with the English game client.
 
