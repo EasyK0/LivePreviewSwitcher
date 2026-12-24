@@ -18,7 +18,7 @@ Fixed:
 - With "Minimize the other clients after switching" on, fast presses of a group shortcut could end at the wrong client: a client that opens slowly came to the front late, took the front from the one chosen after it, and the next press went on from there or was lost.
 - With the same option on, going back to a client right after leaving it could end with that client minimized and another window in front: the command to minimize it was still on its way. The same when the profile was changed in that moment.
 - On a slow disk, saving the settings or writing the diagnostic log (`--diag`) could stop the program for a moment.
-- With one shortcut on Enter and another one on the Enter of the number pad, the number pad could run the wrong one. The same with Ctrl and right Ctrl, where both could run.
+- With one shortcut on Enter and another one on the Enter of the number pad, the number pad could run the wrong one. The same with Ctrl, Alt or Shift and the key of only one side, like right Ctrl, where both could run.
 - Two lines in the lists of other programs whose titles fit the same window, like "Notes" and "Notes old", could both open that window while the other one was left out.
 - Taking over the settings of an older version at the first start left the groups, layouts and logins of the fleet behind (`EVE-X-Preview-Fleet.json`).
 - "Save Client Positions" in the moment after a client was closed replaced its saved position with an empty one.
@@ -36,7 +36,8 @@ Fixed:
 - The search in the settings did not find the alerts, mouse actions, tray menu commands and shared sections by the names they have on their pages, for example "Undocked". It also says now when a setting it finds is shared with the profile Default.
 - With "Border around inactive clients" on and "Border around the active client" off, the thumbnail of the client used last got its border only some time after leaving EVE.
 - Typing only "EVE -" over the name of a character removed its row with the colors or the shortcut.
-- Clicking "Apply" in the moment a character logs in could leave its thumbnail at the place of the login screen.
+- A click on another client right after a switch by shortcut could be undone, and a client minimized in that moment came back.
+- Clicking "Apply", or "Show Thumbnails Always on Top" in the tray menu, in the moment a character logs in could leave its thumbnail at the place of the login screen.
 - Other commands in that moment did not know the character either: "Close all clients" could close one that is on the page Close protection, saving the positions left it out, and after a reload it could have the Quick Group mark of the character before it.
 - Scrolling very slowly with a touchpad moved the settings window too little or not at all.
 - Texts in the settings that were not exact: when the places of thumbnails are saved, which programs hide the thumbnails, and which shortcuts two options of the page Keyboard shortcuts are about.
