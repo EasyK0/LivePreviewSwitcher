@@ -1120,6 +1120,27 @@ fn bring_up(h: HWND) {
         SetForegroundWindow(h);
     }
 }
+/// The settings window is in front of the thumbnails while it is used, and behind the window that is used next.
+pub fn stay_in_front(thumbs: &[HWND], fg: HWND) {
+    let h = WINDOW.get();
+    if h.is_null() || fg.is_null() {
+        return;
+    }
+    // SAFETY: state queries, then our own window is moved
+    unsafe {
+        let topmost = |h| GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
+        let (after, flags) = if fg == h || GetWindow(fg, GW_OWNER) == h {
+            let Some(after) = buttons::in_front_of(h, thumbs) else { return };
+            (after, 0)
+        } else if topmost(h) && process_of(fg) != process_of(h) {
+            // the desktop is used without being in front of anything
+            (if topmost(fg) || is_desktop(fg) { HWND_NOTOPMOST } else { fg }, SWP_NOOWNERZORDER)
+        } else {
+            return;
+        };
+        SetWindowPos(h, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | flags);
+    }
+}
 /// Asks something, in front of the game. 0 = another question is still open.
 fn question(text: &str, buttons: MESSAGEBOX_STYLE) -> i32 {
     thread_local!(static OPEN: Cell<bool> = const { Cell::new(false) });

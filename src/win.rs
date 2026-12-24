@@ -117,6 +117,12 @@ pub fn game_exe() -> &'static str {
 pub fn is_game(h: HWND) -> Option<bool> {
     exe_name(h).map(|n| n == game_exe())
 }
+pub fn is_desktop(h: HWND) -> bool {
+    let mut name = [0; 16];
+    // SAFETY: the buffer lives until the call returns
+    let n = unsafe { GetClassNameW(h, name.as_mut_ptr(), name.len() as i32) };
+    ["Progman", "WorkerW"].contains(&String::from_utf16_lossy(&name[..n as usize]).as_str())
+}
 pub fn process_of(h: HWND) -> u32 {
     let mut id = 0;
     // SAFETY: the number lives until the call returns

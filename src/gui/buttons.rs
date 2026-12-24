@@ -185,22 +185,25 @@ pub fn update(s: &Settings, shown: bool, no_capture: bool) {
     }
     PANELS.set(now);
 }
-/// In front of a thumbnail that has come over them, but not of notes and menus.
-pub fn uncover(thumbs: &[HWND]) {
-    let next = |h: &HWND, way| Some(unsafe { GetWindow(*h, way) }).filter(|h| !h.is_null());
+/// In front of the windows that have come over them, but not of notes and menus.
+pub fn uncover(windows: &[HWND]) {
     PANELS.with_borrow(|panels| {
         for (h, _) in panels {
-            let r = window_rect(*h);
-            // the text and the border belong to the thumbnail
-            let mine = |w: &HWND| thumbs.contains(w) || next(w, GW_OWNER).is_some_and(|o| thumbs.contains(&o));
-            // SAFETY: state queries, then our own window is moved
-            let above = std::iter::successors(next(h, GW_HWNDPREV), |w| next(w, GW_HWNDPREV)).take(1000);
-            if let Some(w) = above.filter(|w| mine(w) && unsafe { IsWindowVisible(*w) } != 0 && overlap(&window_rect(*w), &r)).last() {
-                let after = next(&w, GW_HWNDPREV).unwrap_or(HWND_TOPMOST);
+            if let Some(after) = in_front_of(*h, windows) {
+                // SAFETY: our own window
                 unsafe { SetWindowPos(*h, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER) };
             }
         }
     });
+}
+/// Where a window has to go in the stacking order to be in front of those that cover a part of it. None = it is.
+pub fn in_front_of(h: HWND, windows: &[HWND]) -> Option<HWND> {
+    let r = window_rect(h);
+    // SAFETY: state queries
+    let before = |h: &HWND| Some(unsafe { GetWindow(*h, GW_HWNDPREV) }).filter(|h| !h.is_null());
+    let above = std::iter::successors(before(&h), before).take(1000);
+    let last = above.filter(|w| windows.contains(w) && unsafe { IsWindowVisible(*w) } != 0 && overlap(&window_rect(*w), &r)).last()?;
+    Some(before(&last).unwrap_or(HWND_TOPMOST))
 }
 fn create(name: &str, r: Rect4, no_capture: bool) -> HWND {
     // SAFETY: a window of this thread; older Windows versions only refuse the round corners

@@ -4,6 +4,11 @@ All notable changes to LivePreviewSwitcher. Adding a new version at the top publ
 
 ## [Unreleased]
 
+Changed:
+
+- The settings window is in front of the thumbnails while you use it. At the first start they could cover its title bar, its close button and the search. Once you go on to a client, the thumbnails are in front again.
+- If the settings you take over at the first start use folders or sounds on another computer, the program asks before it uses them: Windows signs in at that computer, and the file can come from somebody else.
+
 Fixed:
 
 - NPCs that were missing in the list of names, for example Lieutenant Marshal, Renouncer Retribution and Repelling Drekavac, were reported as "Under attack by a player". The list now agrees with the game data of 2026-12-17.
