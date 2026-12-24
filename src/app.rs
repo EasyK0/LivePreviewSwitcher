@@ -60,6 +60,8 @@ struct Client {
     restoring: Option<Instant>,
     /// The command to minimize it was sent. A busy client carries it out later.
     minimizing: Option<Instant>,
+    /// Where it stood when it was told to go to its saved position. A busy client carries that out later too.
+    moving: Option<(Rect4, Instant)>,
     /// The border and the window size they were last shaped for.
     frame: Option<(Border, i32, i32)>,
     missing: Option<Instant>,
@@ -285,6 +287,7 @@ impl App {
                 (c.excluded, c.quick) = (o.excluded, o.quick);
                 c.alert = o.alert.filter(|_| stay);
                 c.place = c.place.or(o.place);
+                c.moving = c.moving.or(o.moving);
                 (c.restoring, c.minimizing) = (o.restoring, o.minimizing);
                 c.hidden = keep && o.hidden;
                 if c.hidden {
@@ -717,6 +720,7 @@ impl App {
             place: None,
             restoring: None,
             minimizing: None,
+            moving: None,
             frame: None,
             missing: None,
             program: program.to_string(),
@@ -1270,28 +1274,25 @@ impl App {
         self.changed();
     }
     pub fn save_client_positions(&mut self) {
-        let before: Vec<(HWND, String)> = self.clients.iter().map(|c| (c.eve, c.name.clone())).collect();
         self.tick(); // who has just logged in counts too
-        // but not a window that is only now on its way to its saved position
-        let moving = |c: &Client| self.cfg.track_positions && self.settings.client_pos(&c.name).is_some() && !before.iter().any(|b| b.0 == c.eve && b.1 == c.name);
-        let mut places = vec![];
+        // a window that is still on its way to its saved position keeps that one
+        let moving = |c: &Client| c.moving.is_some_and(|(r, t)| t.elapsed() < Duration::from_secs(10) && client_place(c.eve).0 == r);
         for c in self.clients.iter().filter(|c| !c.name.is_empty() && !c.is_program() && !moving(c)) {
             // SAFETY: state query
             let small = unsafe { IsIconic(c.eve) } != 0;
             // Windows does not tell for a minimized window that it was snapped to a screen edge
-            places.push((c.name.clone(), c.place.filter(|_| small).unwrap_or_else(|| client_place(c.eve))));
-        }
-        for (name, (r, max)) in places {
-            self.settings.set_client_pos(&name, r, max);
+            let (r, max) = c.place.filter(|_| small).unwrap_or_else(|| client_place(c.eve));
+            self.settings.set_client_pos(&c.name, r, max);
         }
         self.changed();
     }
-    fn restore_client(&self, i: usize) {
-        let c = &self.clients[i];
+    fn restore_client(&mut self, i: usize) {
+        let c = &mut self.clients[i];
         if !self.cfg.track_positions || c.name.is_empty() || c.is_program() {
             return;
         }
         let Some((r, max)) = self.settings.client_pos(&c.name) else { return };
+        c.moving = Some((client_place(c.eve).0, Instant::now()));
         // SAFETY: p is initialized; the change itself is asynchronous
         unsafe {
             let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..std::mem::zeroed() };

@@ -21,7 +21,7 @@ Fixed:
 - With one shortcut on Enter and another one on the Enter of the number pad, the number pad could run the wrong one. The same with Ctrl, Alt or Shift and the key of only one side, like right Ctrl, where both could run.
 - Two lines in the lists of other programs whose titles fit the same window, like "Notes" and "Notes old", could both open that window while the other one was left out.
 - Taking over the settings of an older version at the first start left the groups, layouts and logins of the fleet behind (`EVE-X-Preview-Fleet.json`).
-- "Save Client Positions" in the moment after a client was closed replaced its saved position with an empty one.
+- "Save Client Positions" in the moment after a client was closed replaced its saved position with an empty one. While a client was still loading after the login, it replaced it with the position of the login screen.
 - Closing the settings window cut off the sound of an alert.
 - "Save positions and sizes automatically" did not save a move that Windows cut off, for example with Ctrl+Alt+Del.
 - With "Other groups start over afterwards" off: when the active client left the Quick Group, the next group shortcut went on from the client before it.
