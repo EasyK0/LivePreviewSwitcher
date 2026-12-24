@@ -1556,9 +1556,9 @@ fn play(path: &str, event_volume: i32) {
     }) else {
         return;
     };
-    sound::stop();
+    sound::stop_test();
     if std::path::Path::new(path).is_file() {
-        sound::play(path, sound::volume(master, own, event_volume), 1);
+        sound::play_test(path, sound::volume(master, own, event_volume));
     } else {
         ui(|u| u.note = format!("The file {path} is not there."));
     }
@@ -2215,7 +2215,7 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, w: usize, l: isize) -> is
             SETTINGS_WINDOW.store(0, Relaxed);
             RECORDING.store(false, Relaxed);
             fleet::watch(false);
-            sound::stop();
+            sound::stop_test();
             UI.with(|u| u.try_borrow_mut().ok().and_then(|mut u| u.take()));
         }
         _ => return unsafe { DefWindowProcW(h, m, w, l) },

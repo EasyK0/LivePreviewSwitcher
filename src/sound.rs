@@ -18,6 +18,8 @@ use windows_sys::core::GUID;
 
 /// Sounds that are playing, the oldest first. True = stop.
 static PLAYING: Mutex<Vec<Arc<AtomicBool>>> = Mutex::new(vec![]);
+/// The one started last with "Play" in the settings window.
+static TEST: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 static LAST: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Default::default);
 
 /// Plays the sound of an alert, if it has one.
@@ -41,14 +43,14 @@ pub fn volume(master: i32, file: i32, event: i32) -> f32 {
     (master * file * event) as f32 / 1_000_000.0
 }
 /// Plays a file. When already `max` sounds are playing, the oldest one stops.
-pub fn play(path: &str, gain: f32, max: usize) {
+fn play(path: &str, gain: f32, max: usize) -> Arc<AtomicBool> {
     let stop = Arc::new(AtomicBool::new(false));
     let mut playing = lock(&PLAYING);
     while playing.len() >= max.max(1) {
         playing.remove(0).store(true, Relaxed);
     }
     playing.push(Arc::clone(&stop));
-    let path = path.to_string();
+    let (path, started) = (path.to_string(), Arc::clone(&stop));
     std::thread::spawn(move || {
         // SAFETY: see `run`
         if unsafe { run(&path, gain, &stop) }.is_none() {
@@ -56,9 +58,15 @@ pub fn play(path: &str, gain: f32, max: usize) {
         }
         lock(&PLAYING).retain(|p| !Arc::ptr_eq(p, &stop));
     });
+    started
 }
-pub fn stop() {
-    lock(&PLAYING).drain(..).for_each(|p| p.store(true, Relaxed));
+pub fn play_test(path: &str, gain: f32) {
+    *lock(&TEST) = Some(play(path, gain, 1));
+}
+pub fn stop_test() {
+    if let Some(p) = lock(&TEST).take() {
+        p.store(true, Relaxed);
+    }
 }
 /// 16-bit samples with another volume.
 fn amplify(samples: &mut [u8], gain: f32) {
@@ -217,6 +225,14 @@ unsafe fn next(reader: &Com) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_settings_window_stops_only_its_own_sound() {
+        play_test("none.wav", 1.0);
+        let test = lock(&TEST).clone().unwrap();
+        let alert = play("none too.wav", 1.0, 5);
+        stop_test();
+        assert!(test.load(Relaxed) && !alert.load(Relaxed));
+    }
     #[test]
     fn volumes() {
         assert_eq!(volume(100, 100, 100), 1.0);

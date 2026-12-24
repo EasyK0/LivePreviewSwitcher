@@ -10,7 +10,10 @@ Fixed:
 - The damage types of the Academy drones and of the fighters Shadow and Standup Shadow were not known.
 - The alert "Officer NPC" did not know the ten officers in frigates and cruisers, for example Ramaku Basta.
 - The page "Shared sections" did not say that some sections also hold options of other pages, for example "Keyboard shortcuts, Quick Group" those of the page Switching behavior.
-- With one shortcut on Enter and another one on the Enter of the number pad, the number pad could run the wrong one. The same with Ctrl and right Ctrl.
+- On a slow disk, saving the settings could stop the program for up to half a second.
+- With one shortcut on Enter and another one on the Enter of the number pad, the number pad could run the wrong one. The same with Ctrl and right Ctrl, where both could run.
+- Two lines in the lists of other programs whose titles fit the same window, like "Notes" and "Notes old", could both open that window while the other one was left out.
+- Closing the settings window cut off the sound of an alert.
 - "Pause Live Previews" no longer hides the reason when Windows still cannot show the pictures.
 - Scrolling very slowly with a touchpad moved the settings window too little or not at all.
 - The README says that the solar system on the thumbnails is only tested with the English game client.

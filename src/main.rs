@@ -57,6 +57,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: usize, l: isize) -> isiz
         }
         APP_ALERT => _ = app::with(|a| a.new_alerts()),
         APP_TEXT => _ = app::with(|a| a.texts_changed()),
+        APP_SAVED => _ = app::with(|a| a.saved()),
         APP_WARN => show_warnings(),
         APP_FLEET => {
             // after a shortcut
@@ -83,6 +84,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: usize, l: isize) -> isiz
             app::with(|a| a.save_now());
             tray::remove();
             show_warnings();
+            app::with(|a| a.save_now()); // the program goes on while they are shown
             fleet::finish();
             unsafe { PostQuitMessage(0) };
         }
