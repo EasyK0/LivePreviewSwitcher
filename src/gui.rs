@@ -2202,7 +2202,11 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, w: usize, l: isize) -> is
             let mut p = POINT { x, y };
             // SAFETY: p is valid for writing
             unsafe { ScreenToClient(h, &mut p) };
-            wheel((p.x, p.y), -((w >> 16) as i16 as i32) * d(90) / 120);
+            // a touchpad sends many small parts of a notch; what is less than a pixel counts with the next one
+            thread_local!(static REST: Cell<i32> = const { Cell::new(0) });
+            let sum = REST.get() - (w >> 16) as i16 as i32 * d(90);
+            REST.set(sum % 120);
+            wheel((p.x, p.y), sum / 120);
         }
         WM_LAYOUT if cfg!(debug_assertions) => write_layout(),
         WM_CLOSE => _ = close(),
