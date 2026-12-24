@@ -654,9 +654,9 @@ impl Desk {
     fn gives_up(&self, e: &Fail) -> bool {
         e.stops() || self.unreachable > 1
     }
-    /// Public lists of ESI: names of IDs and IDs of names. Nothing is sent before a login.
+    /// Public lists of ESI: names of IDs and IDs of names. Nothing is sent before a login on this PC.
     fn look_up(&mut self, path: &str, list: Value) -> Answer<Value> {
-        if self.data.logins.is_empty() {
+        if !self.data.logins.values().any(|l| net::unprotect(&l.refresh).is_some()) {
             return Err(Fail { status: 0, text: "no character is logged in".into() });
         }
         self.call("POST", &format!("{ESI}{path}"), "", "application/json", list.to_string().as_bytes())
@@ -1910,6 +1910,12 @@ mod tests {
         t.d.look();
         t.d.command(Command::InviteAll);
         assert_eq!((t.game().calls.len(), t.d.status), (0, Status::NoLogin));
+        // a file from another PC: Windows cannot read its logins here
+        t.d.data.logins.insert(1000, Login { name: "Pilot 0".into(), refresh: "bm90IGEgdG9rZW4=".into() });
+        t.d.refresh();
+        t.d.poll();
+        t.d.command(Command::InviteAll);
+        assert_eq!((t.game().calls.len(), t.d.expired.len()), (0, 1));
     }
     #[test]
     fn logs_in() {
