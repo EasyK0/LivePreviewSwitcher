@@ -1,4 +1,5 @@
-//! Text on top of a thumbnail: character name, solar system and DPS.
+//! Text on top of a thumbnail: character name, solar system, DPS and other figures.
+use crate::canvas::swapped;
 use crate::win::wide;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -9,6 +10,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
 
 /// Pixels of this colour are see-through.
 pub const KEY: COLORREF = 0x0001_0104;
+const STRIP: COLORREF = 0x0012_0E0C;
+const SMALL: COLORREF = 0x00BE_B6B0;
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Text {
@@ -17,6 +20,10 @@ pub struct Text {
     pub dps: String,
     pub types: String,
     pub event: String,
+    /// Large figures and the small ones next to them, one line each.
+    pub figures: Vec<(String, String)>,
+    /// On a dark strip at the bottom, above a border of this width. None = as lines in the picture.
+    pub strip: Option<i32>,
     pub system_color: Option<u32>, // 0xRRGGBB
     pub fit: bool,
     pub font: String,
@@ -33,6 +40,13 @@ pub fn set(hwnd: HWND, text: Text) {
     if TEXTS.with_borrow_mut(|t| t.insert(hwnd, text.clone())) != Some(text) {
         // SAFETY: only marks the window for painting
         unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+}
+/// The text of a window on one that is `by` times as large.
+pub fn enlarge(from: HWND, to: HWND, by: f64) {
+    if let Some(t) = TEXTS.with_borrow(|t| t.get(&from).cloned()) {
+        let times = |n: i32| (n as f64 * by).round() as i32;
+        set(to, Text { size: times(t.size), margin: (times(t.margin.0), times(t.margin.1)), ..t });
     }
 }
 pub fn remove(hwnd: HWND) {
@@ -129,7 +143,9 @@ pub unsafe fn paint(hwnd: HWND) {
         DeleteObject(brush);
         SetBkMode(dc, TRANSPARENT as i32);
         t.font = installed(dc, &t.font);
-        let system_color = t.system_color.map(|c| (c & 0xFF) << 16 | c & 0xFF00 | c >> 16);
+        // the other lines are above the strip
+        let h = t.strip.map_or(h, |border| h - strip(dc, &std::mem::take(&mut t.figures), &t.font, (w, h), border));
+        let system_color = t.system_color.map(swapped);
         if !t.fit {
             lines(dc, &t, w, h, system_color.unwrap_or(t.color));
         } else {
@@ -148,6 +164,18 @@ pub unsafe fn paint(hwnd: HWND) {
             SetTextColor(dc, 0xFFFFFF);
             // an alert, or the DPS with the damage types below
             let room = (h - 2 * (y0 + slot + 2)).max(8);
+            if !t.figures.is_empty() {
+                let dps = [&t.dps, &t.types].map(|d| if t.event.is_empty() { d.clone() } else { String::new() });
+                let all: Vec<String> = [t.event.clone()].into_iter().chain(dps).filter(|l| !l.is_empty()).chain(t.figures.iter().map(joined)).collect();
+                let each = room / all.len() as i32;
+                let sizes: Vec<(i32, i32)> = all.iter().map(|l| fit(dc, l, &t.font, avail, each)).collect();
+                let (pt, lh) = sizes.into_iter().min().unwrap_or_default();
+                let top = (h - lh * all.len() as i32) / 2;
+                for (i, l) in all.iter().enumerate() {
+                    draw(dc, l, &t.font, (pt, 700), line(top + lh * i as i32, lh), DT_CENTER | DT_SINGLELINE);
+                }
+                return finish(hwnd, &ps, screen, dc, (bmp, old), (w, rc.bottom));
+            }
             let types = if t.event.is_empty() { t.types.as_str() } else { "" };
             let (text, widest) = match (t.event.as_str(), t.dps.contains('|')) {
                 ("", true) => (&t.dps, "DPS: In: 88888 | Out: 88888"),
@@ -159,7 +187,40 @@ pub unsafe fn paint(hwnd: HWND) {
             draw(dc, text, &t.font, (pt, 700), line((h - dh - th) / 2, dh), DT_CENTER | DT_SINGLELINE);
             draw(dc, types, &t.font, (pt2, 700), line((h - dh - th) / 2 + dh, th), DT_CENTER | DT_SINGLELINE);
         }
-        finish(hwnd, &ps, screen, dc, (bmp, old), (w, h));
+        finish(hwnd, &ps, screen, dc, (bmp, old), (w, rc.bottom));
+    }
+}
+/// A large figure with the small one in one line.
+fn joined((large, small): &(String, String)) -> String {
+    match (large.as_str(), small.as_str()) {
+        ("", one) | (one, "") => one.to_string(),
+        _ => format!("{large}  ({small})"),
+    }
+}
+/// Draws the figures on a dark strip at the bottom. Returns its height.
+unsafe fn strip(dc: HDC, figures: &[(String, String)], font: &str, (w, h): (i32, i32), border: i32) -> i32 {
+    let n = figures.len() as i32;
+    if n == 0 {
+        return 0;
+    }
+    let line = ((h as f64 * 0.09).round() as i32).max(12).min(h / 2 / n);
+    let border = border.min(h / 12);
+    let pad = ((w as f64 * 0.025).round() as i32).max(border + 2);
+    unsafe {
+        let (top, brush) = (h - n * line - 1 - border, CreateSolidBrush(STRIP));
+        FillRect(dc, &RECT { left: 0, top, right: w, bottom: h }, brush);
+        DeleteObject(brush);
+        let sizes = figures.iter().map(|(large, small)| fit(dc, &format!("{large}   {small}"), font, w - 2 * pad, line).0);
+        let pt = sizes.min().unwrap_or(6);
+        for (i, (large, small)) in figures.iter().enumerate() {
+            let y = top + 1 + i as i32 * line;
+            let r = RECT { left: pad, top: y, right: w - pad, bottom: y + line };
+            SetTextColor(dc, 0xFFFFFF);
+            draw(dc, large, font, (pt, 600), r, DT_SINGLELINE | DT_VCENTER);
+            SetTextColor(dc, SMALL);
+            draw(dc, small, font, (pt, 600), r, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+        }
+        h - top
     }
 }
 unsafe fn finish(hwnd: HWND, ps: &PAINTSTRUCT, screen: HDC, dc: HDC, (bmp, old): (HBITMAP, HGDIOBJ), (w, h): (i32, i32)) {
@@ -220,6 +281,15 @@ unsafe fn lines(dc: HDC, t: &Text, w: i32, h: i32, system_color: COLORREF) {
             dps_at = shrink(&dps, 6, left);
         }
         left -= dps_at.map_or(0, |d| d.1);
+        let system_fits = !t.system.is_empty() && left >= height;
+        left -= if system_fits { height } else { 0 };
+        let types_at = if dps_at.is_none() || t.types.is_empty() { None } else { shrink(&t.types, 6, left) };
+        left -= types_at.map_or(0, |d| d.1);
+        let mut figures: Vec<_> = t.figures.iter().map(joined).filter_map(|f| {
+            let at = shrink(&f, 6, left)?;
+            left -= at.1;
+            Some((f, at))
+        }).collect();
         let mut y = h - my;
         let mut bottom = |text: &str, at: Option<(i32, i32)>, color: COLORREF| {
             if let Some((pt, line)) = at {
@@ -228,14 +298,14 @@ unsafe fn lines(dc: HDC, t: &Text, w: i32, h: i32, system_color: COLORREF) {
                 draw(dc, text, &t.font, (pt, 500), RECT { left: mx, top: y, right: w - mx, bottom: y + line }, DT_SINGLELINE | DT_END_ELLIPSIS);
             }
         };
-        if !t.system.is_empty() && left >= height {
+        if system_fits {
             bottom(&t.system, Some((t.size, height)), system_color);
-            left -= height;
         }
         bottom(&t.event, event_at, t.color);
-        if dps_at.is_some() && !t.types.is_empty() {
-            bottom(&t.types, shrink(&t.types, 6, left), t.color);
+        while let Some((f, at)) = figures.pop() {
+            bottom(&f, Some(at), t.color);
         }
+        bottom(&t.types, types_at, t.color);
         bottom(&dps, dps_at, t.color);
         SetTextColor(dc, t.color);
         draw(dc, &t.name, &t.font, (t.size, 500), RECT { left: mx, top: my, right: w - mx, bottom: my + name_height }, DT_WORDBREAK);

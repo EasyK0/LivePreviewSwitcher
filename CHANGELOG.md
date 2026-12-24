@@ -2,6 +2,20 @@
 
 All notable changes to LivePreviewSwitcher. Adding a new version at the top publishes a GitHub release for it.
 
+## [2.1.0] - 2026-12-24
+
+New options. All of them are off until you turn them on in the settings, and one that is off does no work: nothing is searched for in the logs, nothing is measured and there is no window for it. **Updating:** close the program and replace `EVE-X-Preview.exe`; your settings stay as they are.
+
+New:
+
+- Figures on the thumbnails (page "Figures on the thumbnails"): ISK per hour from bounties, units mined per hour and how much was lost, session time, CPU and memory of the client. On a strip at the bottom or as lines in the picture.
+- A client list with the solar system, the figures and the running alert of each client. A click switches to it. It can also take the place of the thumbnails.
+- An alert history with the time, the character and what happened. A click switches to that client.
+- The thumbnail under the mouse can be shown larger, 110 to 600 %.
+- Alerts can be read aloud with the voice of Windows, with or without the name of the character.
+- A shortcut to the client with the newest alert, and shortcuts that minimize all clients or one group.
+- Three more alerts: "Out of charges", "Capacitor empty" and "Jammed".
+
 ## [2.0.1] - 2026-12-24
 
 Fixes, no new functions. **Updating:** close the program and replace `EVE-X-Preview.exe`; your settings stay as they are.

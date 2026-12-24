@@ -44,6 +44,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: usize, l: isize) -> isiz
             app::TIMER_MINIMIZE => _ = app::with(|a| a.minimize_others()),
             app::TIMER_SAVE => _ = app::with(|a| a.save()),
             app::TIMER_ALERT => _ = app::with(|a| a.alert_tick()),
+            app::TIMER_USAGE => _ = app::with(|a| a.usage_tick()),
             tray::TIMER_TIP => tray::hide_tip(),
             _ => {}
         },
@@ -136,7 +137,9 @@ fn read_logs() {
             (scanned, read) = (None, None);
         }
         cfg = new;
-        if scanned.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
+        // the figures begin again with a login
+        let login = NEW_LOGIN.swap(false, Relaxed) && cfg.figures.any();
+        if login || scanned.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
             // EVE makes the folders when it writes the first log. One that is gone for a moment stays in use until the settings change.
             let dir = if cfg.systems { folder(&cfg.chat_dir, &cfg.game_dir, "Chatlogs") } else { None };
             if dir != chats && (dir.is_some() || scanned.is_none()) {
@@ -161,15 +164,16 @@ fn read_logs() {
             let names: Vec<String> = lock(&CLIENTS).iter().map(|c| c.1.clone()).filter(|n| !n.is_empty()).collect();
             let (mut texts, mut found) = (std::collections::HashMap::new(), vec![]);
             for name in names {
-                let (dps, types, events) = games.get(&name, &cfg);
-                found.extend(events.into_iter().map(|e| (name.clone(), e)));
-                texts.insert(name.clone(), Info { system: systems.get(&name), dps, types });
+                let alerts::Said { dps, types, figures, events } = games.get(&name, &cfg);
+                found.extend(events.into_iter().map(|(e, time)| (name.clone(), e, time)));
+                texts.insert(name.clone(), Info { system: systems.get(&name), dps, types, figures });
             }
             if *lock(&TEXTS) != texts {
                 *lock(&TEXTS) = texts;
                 post(APP_TEXT, 0, 0);
             }
             if !found.is_empty() {
+                found.sort_by_key(|f| f.2);
                 lock(&ALERTS).append(&mut found);
                 post(APP_ALERT, 0, 0);
             }

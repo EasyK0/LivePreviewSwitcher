@@ -2,17 +2,19 @@
 //! Runs on the main thread. Window procedures reach it through `with`, which refuses nested calls.
 use crate::hook::{self, OWN_INPUT};
 use crate::alerts::{EVENTS, SystemColors};
+use crate::canvas::{inside, swapped};
 use crate::extra::{Extra, Gesture, LEFT, Program, RIGHT};
 use crate::hotkeys::{Action, Hotkey, OTHER_LAYOUTS, Scope, next_in_group, with_any_modifiers};
 use crate::overlay::{self, Text};
 use crate::settings::{Cfg, Rect4, Settings, clean_title};
 use crate::shared::*;
 use crate::win::*;
-use crate::gui::{self, buttons};
+use crate::gui::panels::{self, Line, List};
+use crate::gui;
 use crate::{diag, fleet, place, sound, tray};
 use std::cell::RefCell;
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ptr::{null, null_mut};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::Ordering::Relaxed;
@@ -20,6 +22,7 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::*;
 use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -29,6 +32,7 @@ pub const TIMER_ENSURE: usize = 3;
 pub const TIMER_MINIMIZE: usize = 4;
 pub const TIMER_SAVE: usize = 5;
 pub const TIMER_ALERT: usize = 6;
+pub const TIMER_USAGE: usize = 7;
 
 const OWN_KEY: u8 = 0xE8;
 const NOT_SAVED: &str = "The settings could not be saved";
@@ -92,11 +96,43 @@ impl Client {
     fn key(&self) -> &str {
         if self.is_program() { &self.program } else { &self.name }
     }
+    /// The character here. With `last` also the one from before a logout.
+    fn character(&self, last: bool) -> &str {
+        if last && self.name.is_empty() { &self.was } else { &self.name }
+    }
     fn windows(&self) -> [HWND; 3] {
         [self.thumb, self.overlay, self.border]
     }
     fn is_minimizing(&self) -> bool {
         self.minimizing.is_some_and(|t| t.elapsed() < Duration::from_secs(10))
+    }
+}
+/// An alert for the history.
+#[derive(Clone)]
+struct Past {
+    at: Instant,
+    time: String,
+    name: String,
+    event: usize,
+}
+/// The thumbnail under the mouse and its enlarged copy. There is none after a click, until the mouse comes back.
+struct Zoom {
+    thumb: HWND,
+    large: Option<Large>,
+}
+struct Large {
+    windows: [HWND; 3],
+    dwm: isize,
+    /// How much larger it is.
+    by: f64,
+}
+impl Drop for Large {
+    fn drop(&mut self) {
+        // SAFETY: our own windows; the owned ones go too
+        unsafe {
+            DwmUnregisterThumbnail(self.dwm);
+            DestroyWindow(self.windows[0]);
+        }
     }
 }
 struct Drag {
@@ -173,6 +209,11 @@ pub struct App {
     programs: (Vec<(HWND, String)>, Option<Instant>),
     /// A character is logged in for the fleet, so its shortcuts count.
     fleet: bool,
+    /// Computing time and memory of the clients, by process, and when they were read.
+    usage: HashMap<u32, (u64, Instant, String)>,
+    /// The latest alerts, the newest one first.
+    past: VecDeque<Past>,
+    zoom: Option<Zoom>,
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -186,7 +227,7 @@ pub fn init(main: HWND, settings: Settings) {
     register_class("LpsThumb", thumb_proc, null_mut());
     register_class("LpsText", overlay_proc, null_mut());
     register_class("LpsBorder", border_proc, null_mut());
-    register_class("LpsButtons", buttons::proc, null_mut());
+    register_class("LpsPanel", panels::proc, null_mut());
     let app = App {
         cfg: Cfg::default(),
         settings,
@@ -205,7 +246,7 @@ pub fn init(main: HWND, settings: Settings) {
         save_errors: 0,
         lit: null_mut(),
         unfocused: None,
-            away: false,
+        away: false,
         history: vec![],
         paused: false,
         started: Instant::now(),
@@ -223,6 +264,9 @@ pub fn init(main: HWND, settings: Settings) {
         stay: false,
         programs: (vec![], None),
         fleet: false,
+        usage: HashMap::new(),
+        past: VecDeque::new(),
+        zoom: None,
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
     with(App::rebuild);
@@ -251,6 +295,7 @@ impl App {
     /// `keep`: thumbnails hidden with the mouse stay hidden. `stay`: the client windows stay where they are.
     fn restart(&mut self, keep: bool, stay: bool) {
         self.stop_drag();
+        self.zoom = None;
         let mut old = std::mem::take(&mut self.clients);
         let grid = self.grid(0, 0);
         old.sort_by_cached_key(|c| grid.order(window_rect(c.thumb)));
@@ -260,7 +305,7 @@ impl App {
         for c in &old {
             destroy(c);
         }
-        buttons::update(&self.settings, false, false); // they are made again too
+        panels::update(&self.settings, vec![], false, false); // they are made again too
         // messages of the settings before that are not shown yet
         let warned = std::mem::take(&mut self.warned);
         self.warnings.retain(|w| !warned.contains(w));
@@ -274,6 +319,13 @@ impl App {
         self.started = Instant::now();
         self.programs.1 = None;
         self.timer(TIMER_TICK, self.cfg.extra.poll.max(50));
+        if self.cfg.extra.cpu || self.cfg.extra.memory {
+            self.timer(TIMER_USAGE, 2000);
+        } else {
+            // SAFETY: timer on our own window
+            unsafe { KillTimer(self.main, TIMER_USAGE) };
+            self.usage.clear();
+        }
         for w in std::mem::take(&mut self.cfg.warnings) {
             self.warn(w);
         }
@@ -301,6 +353,9 @@ impl App {
                 }
                 self.group_changed(i);
             }
+        }
+        if self.cfg.extra.cpu || self.cfg.extra.memory {
+            self.usage_tick();
         }
         self.share_clients();
     }
@@ -420,6 +475,7 @@ impl App {
             ("Exit_Program_Hotkey", "Exit", Scope::Always, Action::Command(tray::EXIT)),
             ("Close_All_EVE_Win_Hotkey", "Close all clients", Scope::Clients, Action::Command(tray::CLOSE_ALL)),
             ("Close_Active_EVE_Win_Hotkey", "Close the active client", Scope::Clients, Action::CloseActive),
+            ("Minimize_All_Hotkey", "Minimize all clients", Scope::Clients, Action::Minimize(None)),
         ] {
             add(&key(k), place, scope, action);
         }
@@ -435,6 +491,7 @@ impl App {
         for (k, place, scope, action) in [
             ("QuickGroupHotkey", "Quick Group", Scope::Quick, Action::Quick),
             ("SwitchToPreviousWindow_Hotkey", "Previous client", Scope::Clients, Action::Previous),
+            ("Newest_Alert_Hotkey", "To the client with the newest alert", Scope::Clients, Action::Newest),
             ("CycleEveryLoggedIn_Hotkey", "Next logged-in character", Scope::Clients, Action::LoggedIn),
             ("Login_Screen_Cycle_Hotkey", "Next login screen", Scope::Login, Action::Login),
         ] {
@@ -452,8 +509,9 @@ impl App {
         }
         for g in s.keys(&["p", "Hotkey Groups"]) {
             let names: Vec<String> = s.list(&["p", "Hotkey Groups", &g, "Characters"]).iter().map(|n| clean_title(n).to_string()).collect();
-            let text = any(&crate::settings::text(s.get(&["p", "Hotkey Groups", &g, "FirstCharHotkey"])));
-            add(&text, &format!("group {g}"), Scope::Names(names.clone()), Action::First(names));
+            let text = |key| crate::settings::text(s.get(&["p", "Hotkey Groups", &g, key]));
+            add(&any(&text("FirstCharHotkey")), &format!("group {g}"), Scope::Names(names.clone()), Action::First(names.clone()));
+            add(&text("MinimizeHotkey"), &format!("group {g}"), Scope::Names(names.clone()), Action::Minimize(Some(names)));
         }
         for (p, key) in &x.programs {
             let list = vec![p.clone()];
@@ -575,6 +633,9 @@ impl App {
             if self.cfg.extra.system_colors {
                 self.texts_changed();
             }
+            if self.cfg.extra.only_list {
+                (0..self.clients.len()).for_each(|i| self.refresh(i));
+            }
         }
         if !self.paused
             && self.links_now()
@@ -583,23 +644,77 @@ impl App {
             self.link(i);
         }
         self.follow_foreground();
-        self.update_buttons();
+        self.check_zoom();
+        self.update_panels();
         let ms = start.elapsed().as_secs_f64() * 1000.0;
         if ms > 15.0 {
             diag::log(&format!("SLOW tick {ms:.1} ms"));
         }
     }
-    /// The buttons of the fleet are there while a client is open and hide together with the thumbnails,
+    /// The buttons of the fleet and the lists are there while a client is open and hide together with the thumbnails,
     /// but not in front of the settings window, where they are turned on.
-    pub fn update_buttons(&self) {
+    pub fn update_panels(&mut self) {
         let (fg, own) = (front(), SETTINGS_WINDOW.load(Relaxed));
         let hidden = self.cfg.hide_on_lost_focus && (self.away || self.active.is_null()) && (fg.is_null() || fg as isize != own);
-        let shown = self.fleet && !hidden && self.clients.iter().any(|c| !c.is_program());
-        buttons::update(&self.settings, shown, self.cfg.extra.no_capture);
-        let mut windows: Vec<HWND> = self.clients.iter().flat_map(Client::windows).collect();
-        gui::stay_in_front(&windows, fg);
-        windows.push(own as HWND);
-        buttons::uncover(&windows);
+        let shown = !hidden && self.clients.iter().any(|c| !c.is_program());
+        let lists = if shown { self.lists() } else { vec![] };
+        panels::update(&self.settings, lists, self.fleet && shown, self.cfg.extra.no_capture);
+        let windows: Vec<HWND> = self.clients.iter().flat_map(Client::windows).collect();
+        gui::stay_in_front(&[&windows[..], &panels::lists()].concat(), fg);
+        panels::uncover(&windows, own as HWND);
+    }
+    /// The client list and the alert history, when they are turned on.
+    fn lists(&mut self) -> Vec<List> {
+        let x = &self.cfg.extra;
+        let (clients, systems, rows) = (x.client_list, x.list_systems, x.alert_lines);
+        let figures = [x.logs.figures.bounty, x.logs.figures.mining, x.logs.figures.session, x.cpu, x.memory].iter().filter(|on| **on).count() as i32;
+        let mut lists = vec![];
+        if clients {
+            let mut lines: Vec<(bool, Line)> = (0..self.clients.len()).map(|i| (self.clients[i].name.is_empty(), self.line(i, systems))).collect();
+            lines.sort_by_cached_key(|l| (l.0, l.1.name.to_lowercase()));
+            lists.push(List { name: panels::CLIENTS_LIST, rows: lines.len(), width: 450 + 80 * (figures - 2).max(0), lines: lines.into_iter().map(|l| l.1).collect() });
+        }
+        if let Some(rows) = rows {
+            // of two windows with one character the one used last counts, or else the newest one
+            let place = |c: &&Client| self.history.iter().position(|h| *h == c.eve).unwrap_or(usize::MAX);
+            let client = |name: &str| self.clients.iter().rev().filter(|c| c.name == name && !c.is_program()).min_by_key(place);
+            let past: Vec<_> = self.past.iter().take(rows).map(|p| (client(&p.name).map_or(null_mut(), |c| c.eve), p.clone())).collect();
+            let lines = past.into_iter().map(|(eve, p)| Line {
+                eve,
+                time: p.time,
+                name: self.shown_as(&p.name, &p.name),
+                system: String::new(),
+                system_color: None,
+                note: EVENTS[p.event].1.into(),
+                alert: Some(swapped(self.cfg.extra.alerts[p.event].color)),
+                active: None,
+            });
+            lists.push(List { name: panels::HISTORY, rows, width: 500, lines: lines.collect() });
+        }
+        lists
+    }
+    /// A client in the list: an alert, or else what else is known about it.
+    fn line(&mut self, i: usize, systems: bool) -> Line {
+        let name = self.label(i);
+        let c = &self.clients[i];
+        let info = if c.is_program() { Info::default() } else { lock(&TEXTS).get(&c.name).cloned().unwrap_or_default() };
+        let alert = self.alert_on(c);
+        let figures = || info.figures.iter().map(|f| f.0.as_str()).chain(self.load(c)).collect::<Vec<_>>().join("   ");
+        let note = match alert {
+            Some(e) => EVENTS[e].1.into(),
+            None if c.name.is_empty() => "login screen".into(),
+            None => Some(figures()).filter(|f| !f.is_empty()).unwrap_or_else(|| info.dps.clone()),
+        };
+        Line {
+            eve: c.eve,
+            time: String::new(),
+            name: if name.is_empty() { "EVE".into() } else { name },
+            system_color: if self.cfg.extra.system_colors { self.colors.get(&info.system) } else { None },
+            system: if systems { info.system } else { String::new() },
+            note,
+            alert: alert.map(|e| swapped(self.cfg.extra.alerts[e].color)),
+            active: (c.eve == self.active && !self.away).then(|| swapped(self.cfg.custom(&c.name).border.unwrap_or(self.cfg.highlight_color))),
+        }
     }
     fn follow_foreground(&mut self) {
         let fg = front();
@@ -628,6 +743,7 @@ impl App {
                 if let Some(c) = self.clients.iter().find(|c| c.eve == fg).filter(|_| self.cfg.topmost) {
                     // SAFETY: our own window
                     unsafe { SetWindowPos(c.thumb, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+                    self.raise_zoom();
                 }
                 self.update_borders();
             }
@@ -692,7 +808,7 @@ impl App {
     fn show(&self, i: usize) {
         let c = &self.clients[i];
         let x = &self.cfg.extra;
-        let visible = !(self.never_shown(i) || c.hidden || self.paused || x.hide_all || x.hide_active && c.eve == self.active && !self.away);
+        let visible = !(self.never_shown(i) || c.hidden || self.paused || x.hide_all || x.only_list && self.clients.iter().any(|c| !c.is_program()) || x.hide_active && c.eve == self.active && !self.away);
         show(c.thumb, visible);
         show(c.overlay, visible && self.cfg.show_text);
         // see `hide_all`
@@ -781,6 +897,7 @@ impl App {
                 (c.excluded, c.quick, c.hidden) = (false, None, false);
             }
             c.was.clone_from(&name);
+            NEW_LOGIN.store(true, Relaxed);
         }
         c.quick = c.quick.filter(|_| x.keep_quick);
         c.excluded &= x.keep_excluded;
@@ -829,6 +946,15 @@ impl App {
         if x.hide_focused_dps && c.eve == self.active && !self.away {
             (info.dps, info.types) = Default::default();
         }
+        if let Some(load) = self.load(c) {
+            match info.figures.last_mut().filter(|f| x.strip && f.1.is_empty()) {
+                Some(last) => last.1 = load.into(),
+                None => info.figures.push((String::new(), load.into())),
+            }
+        }
+        if x.hide_focused_figures && c.eve == self.active && !self.away {
+            info.figures.clear();
+        }
         let event = self.alert_on(c).filter(|_| x.alert_text).map_or("", |e| EVENTS[e].1);
         let text = Text {
             name,
@@ -837,6 +963,8 @@ impl App {
             dps: info.dps,
             types: info.types,
             event: event.into(),
+            figures: info.figures,
+            strip: x.strip.then_some(self.cfg.highlight_width),
             fit: x.fit_text,
             font: self.cfg.text_font.clone(),
             size: self.cfg.text_size,
@@ -844,6 +972,39 @@ impl App {
             margin: self.cfg.text_margin,
         };
         overlay::set(c.overlay, text);
+        if let Some(large) = self.zoom.as_ref().filter(|z| z.thumb == c.thumb).and_then(|z| z.large.as_ref()) {
+            overlay::enlarge(c.overlay, large.windows[1], large.by);
+        }
+    }
+    /// Computing time and memory of a client as text.
+    fn load(&self, c: &Client) -> Option<&str> {
+        if !(self.cfg.extra.cpu || self.cfg.extra.memory) || c.is_program() {
+            return None;
+        }
+        self.usage.get(&process_of(c.eve)).map(|u| u.2.as_str()).filter(|u| !u.is_empty())
+    }
+    /// Reads how much of the computer the clients use. Only runs while it is shown.
+    pub fn usage_tick(&mut self) {
+        let x = &self.cfg.extra;
+        let (cpu, memory) = (x.cpu, x.memory);
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
+        let ids: HashSet<u32> = self.clients.iter().filter(|c| !c.is_program()).map(|c| process_of(c.eve)).collect();
+        self.usage.retain(|id, _| ids.contains(id));
+        for id in ids {
+            let (Some((time, bytes)), now) = (usage(id), Instant::now()) else { continue };
+            let share = self.usage.get(&id).map(|(before, at, _)| time.saturating_sub(*before) as f64 / 1e5 / (now - *at).as_secs_f64().max(0.1) / cores);
+            let mut parts = vec![];
+            if let Some(share) = share.filter(|_| cpu) {
+                parts.push(format!("CPU {share:.0} %"));
+            }
+            if memory {
+                parts.push(format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64));
+            }
+            self.usage.insert(id, (time, now, parts.join("   ")));
+        }
+        for i in 0..self.clients.len() {
+            self.set_text(i);
+        }
     }
     /// The log reader has new systems or DPS values.
     pub fn texts_changed(&mut self) {
@@ -875,24 +1036,53 @@ impl App {
     fn fit_thumb(&mut self, i: usize) {
         let c = &mut self.clients[i];
         let (_, _, w, h) = window_rect(c.thumb);
-        let mut source = RECT::default();
-        // SAFETY: valid pointers; a minimized client has an empty client area, then DWM uses the whole window
-        unsafe {
-            GetClientRect(c.eve, &mut source);
-            c.source = (source.right, source.bottom);
-            let sized = if source.right > 0 && source.bottom > 0 { DWM_TNP_RECTSOURCE } else { 0 };
-            let p = DWM_THUMBNAIL_PROPERTIES {
-                dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY | sized,
-                rcDestination: RECT { left: 0, top: 0, right: w, bottom: h },
-                rcSource: source,
-                opacity: 255,
-                fVisible: 1,
-                fSourceClientAreaOnly: 1,
-            };
-            if c.dwm != 0 {
-                DwmUpdateThumbnailProperties(c.dwm, &p);
-            }
+        c.source = fit_picture(c.dwm, c.eve, w, h);
+        if let Some(large) = self.zoom.as_ref().filter(|z| z.thumb == c.thumb).and_then(|z| z.large.as_ref()) {
+            let (_, _, w, h) = window_rect(large.windows[0]);
+            fit_picture(large.dwm, c.eve, w, h);
         }
+    }
+
+    // --- the enlarged thumbnail under the mouse ---
+
+    /// The mouse is over a thumbnail and holds no button.
+    fn hover(&mut self, thumb: HWND) {
+        let Some(percent) = self.cfg.extra.zoom.filter(|_| self.drag.is_none() && self.zoom.as_ref().is_none_or(|z| z.thumb != thumb)) else { return };
+        self.zoom = None;
+        let Some(c) = self.clients.iter().find(|c| c.thumb == thumb) else { return };
+        let small = window_rect(thumb);
+        let (_, _, w, h) = small;
+        let r = place::enlarged(small, percent, place::monitor_at(small.0 + w / 2, small.1 + h / 2));
+        let windows = new_windows(&self.cfg, self.main, "Enlarged", r);
+        let mut large = Large { windows, dwm: 0, by: r.2 as f64 / w.max(1) as f64 };
+        // SAFETY: our own windows and valid pointers; the mouse goes through the copy to the thumbnails
+        unsafe {
+            SetWindowLongPtrW(windows[0], GWL_EXSTYLE, GetWindowLongPtrW(windows[0], GWL_EXSTYLE) | WS_EX_TRANSPARENT as isize);
+            SetLayeredWindowAttributes(windows[0], 0, 255, LWA_ALPHA);
+            DwmRegisterThumbnail(windows[0], c.eve, &mut large.dwm);
+            let mut leave = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: thumb, dwHoverTime: 0 };
+            TrackMouseEvent(&mut leave);
+        }
+        fit_picture(large.dwm, c.eve, r.2, r.3);
+        overlay::enlarge(c.overlay, windows[1], large.by);
+        shape(windows[2], Some([(0xFF_FFFF, 2), (0xFF_FFFF, 0)]), r.2, r.3);
+        self.zoom = Some(Zoom { thumb, large: Some(large) });
+        self.raise_zoom();
+        for (window, shown) in windows.into_iter().zip([true, self.cfg.show_text, true]) {
+            show(window, shown);
+        }
+    }
+    /// The enlarged thumbnail in front of all others: the picture, then its text and its border. The others stay where they are.
+    fn raise_zoom(&self) {
+        for w in self.zoom.iter().filter_map(|z| z.large.as_ref()).flat_map(|l| l.windows) {
+            // SAFETY: our own window
+            unsafe { SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER) };
+        }
+    }
+    /// Windows does not always tell that the mouse has left a thumbnail.
+    fn check_zoom(&mut self) {
+        // SAFETY: state query
+        self.zoom.take_if(|z| !inside(window_rect(z.thumb), cursor()) || unsafe { IsWindowVisible(z.thumb) } == 0);
     }
 
     // --- borders ---
@@ -938,7 +1128,7 @@ impl App {
         let client = self.clients.iter().find(|c| c.eve == eve && !c.is_program());
         client.is_some_and(|c| self.cfg.always_maximize || self.cfg.track_positions && self.settings.client_pos(&c.name).is_some_and(|(_, max)| max))
     }
-    fn activate(&mut self, eve: HWND, mask: bool) {
+    pub fn activate(&mut self, eve: HWND, mask: bool) {
         // SAFETY: state queries
         let from = front();
         if from == eve && unsafe { IsIconic(eve) } == 0 && self.switch.as_ref().is_none_or(|s| s.to == eve) {
@@ -1059,6 +1249,26 @@ impl App {
             unsafe { ShowWindowAsync(eve, SW_FORCEMINIMIZE) };
         }
     }
+    /// Asks a client to minimize itself.
+    fn put_down(&mut self, i: usize) {
+        let eve = self.clients[i].eve;
+        self.clients[i].restoring = None;
+        self.switch.take_if(|s| s.to == eve);
+        // SAFETY: a posted message, which fails when the window is gone
+        unsafe { PostMessageW(eve, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) };
+    }
+    /// Minimizes these characters or all clients. The active one is the last, or Windows would bring the others to the front.
+    fn put_down_all(&mut self, names: Option<&[String]>) {
+        let member = |c: &Client| names.is_none_or(|names| Some(c.character(self.cfg.extra.keep_hotkeys)).filter(|c| !c.is_empty()).is_some_and(|c| names.iter().any(|n| same_name(n, c))));
+        // SAFETY: state query
+        let open = |c: &Client| unsafe { IsIconic(c.eve) } == 0 || c.restoring.is_some();
+        let wanted = |c: &Client| !c.is_program() && member(c) && open(c) && !self.cfg.dont_minimize.contains(&c.name.to_lowercase());
+        let mut list: Vec<usize> = (0..self.clients.len()).filter(|i| wanted(&self.clients[*i])).collect();
+        list.sort_by_key(|i| self.clients[*i].eve == front());
+        for i in list {
+            self.put_down(i);
+        }
+    }
     /// Is it one of the other clients that are minimized after switching?
     fn unused(&self, c: &Client) -> bool {
         // SAFETY: state query
@@ -1092,18 +1302,18 @@ impl App {
         };
         // skips characters that are not in the groups right now
         let member = |name: &str| online(name).filter(|h| self.in_groups(*h));
-        let now = self.after_quick.filter(|_| !matches!(h.action, Action::Quick | Action::Previous)).unwrap_or_else(|| self.current());
+        let now = self.after_quick.filter(|_| !matches!(h.action, Action::Quick | Action::Previous | Action::Newest)).unwrap_or_else(|| self.current());
         let at = |list: &[HWND]| list.iter().position(|h| *h == now);
         let to = match &h.action {
             // a held key does these only once
-            Action::Suspend | Action::CloseActive | Action::Command(_) | Action::Profile(_) | Action::Fleet(_) if self.held => return None,
+            Action::Suspend | Action::CloseActive | Action::Minimize(_) | Action::Newest | Action::Command(_) | Action::Profile(_) | Action::Fleet(_) if self.held => return None,
             Action::Suspend => {
                 toggle_suspend();
                 None
             }
             Action::Switch(name) => online(name),
             Action::Cycle { names, step } => {
-                let active = self.clients.iter().find(|c| c.eve == now).map_or("", |c| if c.name.is_empty() && keep { &c.was } else { &c.name });
+                let active = self.clients.iter().find(|c| c.eve == now).map_or("", |c| c.character(keep));
                 let at = names.iter().position(|n| same_name(n, active));
                 let targets: Vec<_> = names.iter().map(|n| member(n)).collect();
                 let id = names.join("\n");
@@ -1135,6 +1345,8 @@ impl App {
                 let to = self.history.iter().copied().find(|h| *h != now && alive(*h));
                 if self.too_fast() { None } else { to }
             }
+            // the one before it when that client is active
+            Action::Newest => self.past.iter().find_map(|p| online(&p.name).filter(|h| *h != now)),
             Action::LoggedIn => {
                 let mut names: Vec<&str> = self.clients.iter().filter(|c| !c.name.is_empty() && !c.is_program()).map(|c| c.name.as_str()).collect();
                 names.sort_unstable();
@@ -1172,6 +1384,10 @@ impl App {
                 if self.clients.iter().any(|c| c.eve == fg && !c.is_program()) {
                     close(fg);
                 }
+                None
+            }
+            Action::Minimize(names) => {
+                self.put_down_all(names.as_deref());
                 None
             }
             Action::Command(c) => {
@@ -1341,7 +1557,7 @@ impl App {
     /// Tells the keyboard hook, the log reader and the fleet about the clients.
     fn share_clients(&self) {
         let keep = self.cfg.extra.keep_hotkeys;
-        let name = |c: &Client| if keep && c.name.is_empty() { c.was.clone() } else { c.name.clone() };
+        let name = |c: &Client| c.character(keep).to_string();
         *lock(&CLIENTS) = self.clients.iter().filter(|c| !c.is_program()).map(|c| (c.eve as isize, name(c), !c.name.is_empty())).collect();
     }
     /// The windows of the other programs in the settings, looked for once a second.
@@ -1370,11 +1586,15 @@ impl App {
     /// The name on the thumbnail.
     fn label(&mut self, i: usize) -> String {
         let c = &self.clients[i];
+        let name = c.character(self.cfg.extra.keep_label).to_string();
+        // the title of another program can change all the time
+        let id = if c.is_program() { &c.program } else { &name }.clone();
+        self.shown_as(&name, &id)
+    }
+    fn shown_as(&mut self, name: &str, id: &str) -> String {
         let x = &self.cfg.extra;
-        let name = if c.name.is_empty() && x.keep_label { &c.was } else { &c.name };
         if x.anonymous && !name.is_empty() {
-            // the title of another program can change all the time
-            let id = if c.is_program() { &c.program } else { name }.to_lowercase();
+            let id = id.to_lowercase();
             if let Some(a) = self.aliases.get(&id) {
                 return a.clone();
             }
@@ -1388,7 +1608,7 @@ impl App {
             self.aliases.insert(id, alias.clone());
             return alias;
         }
-        x.labels.get(&name.to_lowercase()).unwrap_or(name).clone()
+        x.labels.get(&name.to_lowercase()).cloned().unwrap_or_else(|| name.into())
     }
     /// With "create previews one by one": the first ones 3 s after the start, then four a second.
     fn links_now(&self) -> bool {
@@ -1451,7 +1671,7 @@ impl App {
     fn activated(&mut self, fg: HWND) {
         self.used(fg);
         let x = &self.cfg.extra;
-        let (hide_active, texts) = (x.hide_active, x.hide_focused_dps || x.hide_focused_alert || x.clear_on_switch);
+        let (hide_active, texts) = (x.hide_active, x.hide_focused_dps || x.hide_focused_figures || x.hide_focused_alert || x.clear_on_switch);
         if x.clear_on_switch
             && let Some(c) = self.clients.iter_mut().find(|c| c.eve == fg)
         {
@@ -1643,6 +1863,9 @@ impl App {
 
     fn gesture(&mut self, thumb: HWND, keys: u32, at: (i32, i32)) {
         self.lost_drag();
+        if let Some(z) = &mut self.zoom {
+            z.large = None;
+        }
         let Some(i) = self.index(thumb) else { return };
         let action = self.cfg.extra.gestures.get(&(keys & 15)).copied();
         if !matches!(action, Some(Gesture::Move { .. } | Gesture::Resize { .. }))
@@ -1665,13 +1888,7 @@ impl App {
             Some(Gesture::Move { all }) => (all, false),
             Some(Gesture::Resize { all }) => (all, true),
             Some(Gesture::Activate) => return self.activate(eve, false),
-            Some(Gesture::Minimize) => {
-                self.clients[i].restoring = None;
-                self.switch.take_if(|s| s.to == eve);
-                // SAFETY: asks the client to minimize itself
-                unsafe { PostMessageW(eve, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) };
-                return;
-            }
+            Some(Gesture::Minimize) => return self.put_down(i),
             Some(Gesture::Close) => return close(eve),
             Some(Gesture::Hide) => {
                 self.clients[i].hidden = true;
@@ -1738,13 +1955,21 @@ impl App {
     /// The log reader found new alerts.
     pub fn new_alerts(&mut self) {
         let mut done: Vec<(usize, usize)> = vec![];
+        let mut aloud = vec![];
         let fg = front();
         let now = Instant::now();
         let running = self.clients.iter().any(|c| c.alert.is_some());
-        for (name, event) in std::mem::take(&mut *lock(&ALERTS)) {
+        for (name, event, time) in std::mem::take(&mut *lock(&ALERTS)) {
             // a character can have two windows, for example a disconnected one
             let mine: Vec<usize> = (0..self.clients.len()).filter(|i| self.clients[*i].name == name && !self.clients[*i].is_program()).collect();
             let Some(first) = mine.first().copied() else { continue };
+            if self.cfg.extra.keep_alerts {
+                self.past.retain(|p| !(p.name == name && p.event == event && now - p.at < Duration::from_secs(60)));
+                let day = time.rem_euclid(86_400);
+                let time = format!("{:02}:{:02}:{:02}", day / 3600, day / 60 % 60, day % 60);
+                self.past.push_front(Past { at: now, time, name: name.clone(), event });
+                self.past.truncate(30);
+            }
             let x: &Extra = &self.cfg.extra;
             let focused = mine.iter().any(|i| self.clients[*i].eve == fg);
             let (hide, mute) = (focused && (x.hide_focused_alert || x.hide_active), focused && x.mute_focused);
@@ -1755,6 +1980,7 @@ impl App {
             // each kind has its own sound, also when several come at once
             if !mute && !done.contains(&(first, event)) {
                 sound::play_alert(x, event);
+                aloud.push((first, event));
             }
             done.push((first, event));
             if !x.latest_alert && self.clients[first].alert.as_ref().is_some_and(|a| a.visible) {
@@ -1766,6 +1992,12 @@ impl App {
                 let (on, next) = flash.unwrap_or_else(|| (true, after(x.flash.unwrap_or(0))));
                 self.clients[i].alert = Some(Shown { event, until: after(x.alert_time), visible: !hide, on, next });
                 done.push((i, event));
+            }
+        }
+        if self.cfg.extra.speak.is_some() {
+            for (i, event) in aloud {
+                let name = if self.cfg.extra.speak_name { self.label(i) } else { String::new() };
+                sound::speak(&self.cfg.extra, event, &name);
             }
         }
         done.sort_unstable();
@@ -1901,6 +2133,27 @@ impl App {
     }
 }
 
+/// The live picture fills its window. Returns the size of the client, which is empty while it is minimized.
+fn fit_picture(dwm: isize, eve: HWND, w: i32, h: i32) -> (i32, i32) {
+    let mut source = RECT::default();
+    // SAFETY: valid pointers; without a size of the client DWM uses the whole window
+    unsafe {
+        GetClientRect(eve, &mut source);
+        let sized = if source.right > 0 && source.bottom > 0 { DWM_TNP_RECTSOURCE } else { 0 };
+        let p = DWM_THUMBNAIL_PROPERTIES {
+            dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY | sized,
+            rcDestination: RECT { left: 0, top: 0, right: w, bottom: h },
+            rcSource: source,
+            opacity: 255,
+            fVisible: 1,
+            fSourceClientAreaOnly: 1,
+        };
+        if dwm != 0 {
+            DwmUpdateThumbnailProperties(dwm, &p);
+        }
+    }
+    (source.right, source.bottom)
+}
 /// Asks a window to close, like its X button.
 fn close(h: HWND) {
     // SAFETY: a posted message, which fails when the window is gone
@@ -1983,6 +2236,12 @@ pub fn sample(s: &Settings, beside: HWND) -> HWND {
     overlay::set(overlay, Text {
         name: "Character Name".into(),
         system: if x.logs.systems { "Jita".into() } else { String::new() },
+        figures: [(x.logs.games && x.logs.figures.bounty, "42.5M ISK/h", "18.3M"), (x.logs.games && x.logs.figures.mining, "1240 units/h", "3 % lost"), (x.logs.games && x.logs.figures.session, "2 h 05 min", ""), (x.cpu, "", "CPU 4 %"), (x.memory, "", "2.1 GB")]
+            .into_iter()
+            .filter(|f| f.0)
+            .map(|f| (f.1.into(), f.2.into()))
+            .collect(),
+        strip: x.strip.then_some(cfg.highlight_width),
         dps: dps.into(),
         event: alert.filter(|_| x.alert_text).map_or("", |e| EVENTS[e].1).into(),
         system_color: if x.system_colors { colors.get("Jita") } else { None },
@@ -2159,7 +2418,13 @@ unsafe extern "system" fn thumb_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
         WM_CLOSE => return 0,
         WM_LBUTTONDOWN | WM_RBUTTONDOWN => _ = with(|a| a.gesture(h, keys, mouse_of(h, l))),
+        WM_MOUSEMOVE if keys & (LEFT | RIGHT) == 0 => _ = with(|a| {
+            a.gesture_to(false, keys, mouse_of(h, l));
+            a.hover(h);
+        }),
         WM_MOUSEMOVE | WM_LBUTTONUP | WM_RBUTTONUP => _ = with(|a| a.gesture_to(m != WM_MOUSEMOVE, keys, mouse_of(h, l))),
+        // the mouse can already be on the next one
+        WM_MOUSELEAVE => _ = with(|a| a.zoom.take_if(|z| z.thumb == h)),
         WM_CAPTURECHANGED => _ = with(|a| a.lost_drag()),
         WM_DESTROY => {}
         _ => return unsafe { DefWindowProcW(h, m, w, l) },

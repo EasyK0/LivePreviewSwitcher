@@ -26,7 +26,7 @@ use windows_sys::Win32::UI::Controls::{EM_SETSEL, WM_MOUSELEAVE};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-pub mod buttons;
+pub mod panels;
 mod fleet_pages;
 
 const SIDE: i32 = 226;
@@ -369,7 +369,7 @@ impl Page_<'_> {
         if let Kind::Int(min, max, unit) = kind {
             help = format!("{help} {min} to {max} {unit}").trim().to_string();
         }
-        let button = buttons::switch(slot).filter(|_| kind == Kind::Key);
+        let button = panels::switch(slot).filter(|_| kind == Kind::Key);
         let controls = match kind {
             Kind::Switch => 38,
             Kind::Int(..) => 110,
@@ -474,6 +474,7 @@ impl Page_<'_> {
     }
     fn fields(&mut self, page: &Page) {
         for f in page.fields {
+            self.heading(f.heading);
             self.field(&f.slot(), f.label, &with_scope(f), f.kind, !f.enabled(&self.ui.draft));
         }
     }
@@ -630,7 +631,8 @@ impl Page_<'_> {
         let (right, top) = self.card("Sound", &sound, "", 200 + 8 + 60, false);
         self.put((right - d(268), top, d(200), d(LINE)), Look::List(if sound.is_empty() { "No sound".into() } else { file_name(&sound).into() }), Some(Act::EventSound(e)), false);
         self.put((right - d(60), top, d(60), d(LINE)), Look::Button("Play".into()), Some(Act::PlayEvent(e)), sound.is_empty());
-        self.field(&event_slot(e, "soundVolume"), "Volume", "", Kind::Slider(0, 300), sound.is_empty());
+        let aloud = on(self.ui.draft.get(&["p", "Game Logs Monitoring", "speakAlerts"]));
+        self.field(&event_slot(e, "soundVolume"), "Volume", "", Kind::Slider(0, 300), sound.is_empty() && !aloud);
         for (key, label, help) in [
             ("includeMisses", "Also for misses", "Shots that do no damage count too."),
             ("includeNeutralization", "Also for energy neutralizers", "Neutralizers and nosferatus on your ship count too."),
@@ -716,8 +718,16 @@ impl Page_<'_> {
         if !shared.is_empty() {
             self.note(&format!("Shared with the profile Default: {}. A change counts for every profile that shares this.", shared.join(", ")), Look::Warn);
         }
-        if matches!(page.name, "Alert behavior" | "Event alerts" | "DPS") && !on(self.ui.draft.get(&["p", "Game Logs Monitoring", "gameLogsMonitoringEnabled"])) {
-            self.note("The game logs are not read, so nothing of this happens. Turn them on first, on the page Log sources.", Look::Warn);
+        if !on(self.ui.draft.get(&["p", "Game Logs Monitoring", "gameLogsMonitoringEnabled"])) {
+            match page.name {
+                "Alert behavior" | "Event alerts" | "DPS" => self.note("The game logs are not read, so nothing of this happens. Turn them on first, on the page Log sources.", Look::Warn),
+                "Client list and alert history" => self.note("The game logs are not read, so there are no alerts for the history. Turn them on first, on the page Log sources.", Look::Warn),
+                "Figures on the thumbnails" => self.note("The game logs are not read, so only the figures from Windows can be shown. Turn them on first, on the page Log sources.", Look::Warn),
+                _ => {}
+            }
+        }
+        if page.name == "Figures on the thumbnails" && !on(self.ui.draft.get(&["p", "Thumbnail Settings", "ShowThumbnailTextOverlay"])) {
+            self.note("The text on the thumbnails is turned off, and the figures with it. Turn it on first, on the page Appearance.", Look::Warn);
         }
     }
     /// Every setting and page with these words.
@@ -729,12 +739,13 @@ impl Page_<'_> {
             let more: Vec<&str> = match p.more {
                 More::Events => EVENTS.iter().map(|e| e.1).collect(),
                 More::Gestures => GESTURE_NAMES.to_vec(),
+                More::Group => GROUP_KEYS.iter().map(|k| k.1).collect(),
                 More::Sharing => PARTS.iter().map(|part| part.1).collect(),
                 More::Tray => tray::OPTIONAL.iter().map(|o| o.0).collect(),
                 _ => vec![],
             };
             let whole = fits(format!("{} {} {} {} {}", p.group, p.name, p.help, p.words, more.join(" ")));
-            let fields: Vec<&Field> = p.fields.iter().filter(|f| fits(format!("{} {} {}", p.name, f.label, f.help))).collect();
+            let fields: Vec<&Field> = p.fields.iter().filter(|f| fits(format!("{} {} {} {}", p.name, f.heading, f.label, f.help))).collect();
             if !whole && fields.is_empty() {
                 continue;
             }
@@ -1144,7 +1155,7 @@ pub fn stay_in_front(thumbs: &[HWND], fg: HWND) {
     unsafe {
         let topmost = |h| GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
         let (after, flags) = if fg == h || GetWindow(fg, GW_OWNER) == h {
-            let Some(after) = buttons::in_front_of(h, thumbs) else { return };
+            let Some(after) = panels::in_front_of(h, thumbs) else { return };
             (after, 0)
         } else if topmost(h) && process_of(fg) != process_of(h) {
             // a dialog lies in front of the window it belongs to

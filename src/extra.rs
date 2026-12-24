@@ -1,5 +1,5 @@
 //! The settings that came with version 2, in ready-to-use form.
-use crate::alerts::{Dps, EVENTS, LogCfg};
+use crate::alerts::{Dps, EVENTS, Figures, LONGEST_AVERAGE, LogCfg};
 use crate::settings::{Settings, clean_title, int, on, parse_color, stored_color, text};
 use std::collections::{HashMap, HashSet};
 
@@ -106,10 +106,24 @@ pub struct Extra {
     pub clear_on_switch: bool,
     pub alert_time: u32,
     pub hide_focused_dps: bool,
+    pub speak: Option<i32>, // speed of the voice
+    pub speak_name: bool,
     pub master_volume: i32,
     pub max_sounds: usize,
     pub repeat_after: u32,
     pub file_volumes: HashMap<String, i32>, // by lowercase path
+    // figures on the thumbnails
+    pub strip: bool,
+    pub hide_focused_figures: bool,
+    pub cpu: bool,
+    pub memory: bool,
+    // panels
+    pub client_list: bool,
+    pub only_list: bool,
+    pub list_systems: bool,
+    pub alert_lines: Option<usize>,
+    pub keep_alerts: bool,
+    pub zoom: Option<i32>, // percent
     // program
     pub poll: u32,
     pub slow_start: bool,
@@ -143,6 +157,7 @@ impl Extra {
         const KEYS: &str = "Hotkeys Settings";
         const LOGS: &str = "Game Logs Monitoring";
         const DPS: &str = "DPS Monitoring";
+        const FIGURES: &str = "Thumbnail Figures";
         let flag = |section: &str, key: &str| on(s.get(&["p", section, key]));
         let num = |path: &[&str], min: i32, max: i32| int(s.get(path)).or(int(s.default_value(path))).unwrap_or(min).clamp(min, max);
         let number = |section: &str, key: &str, min, max| num(&["p", section, key], min, max);
@@ -189,6 +204,34 @@ impl Extra {
             }
         }
         let names = |path: &[&str]| s.list(path).iter().map(|n| clean_title(n.trim()).to_lowercase()).collect::<HashSet<_>>();
+        let mut logs = LogCfg {
+            systems: flag(LOGS, "systemTrackingEnabled"),
+            games: logs_on,
+            chat_dir: text(s.get(&["p", LOGS, "chatLogsDirectory"])).trim().to_string(),
+            game_dir: text(s.get(&["p", LOGS, "gameLogsDirectory"])).trim().to_string(),
+            interval: number(LOGS, "monitoringInterval", 50, 60_000) as u64,
+            only: flag(LOGS, "monitorOnlySelectedChars").then(|| names(&["p", LOGS, "charsToMonitor"])),
+            on: std::array::from_fn(|i| on(event(i, "enabled"))),
+            neuts: [0, 1].map(|i| on(event(i, "includeNeutralization"))),
+            misses: [0, 1].map(|i| on(event(i, "includeMisses"))),
+            ignore_smartbombs: on(event(0, "ignoreSmartbombDamage")),
+            shooting_idle: ms(&["p", LOGS, "shootingInterval"], 100.0) as u64,
+            dps: Dps {
+                incoming: threshold("incomingDPSEnabled", "incomingDPSThreshold"),
+                outgoing: threshold("outgoingDPSEnabled", "outgoingDPSThreshold"),
+                types: flag(DPS, "showIncomingDPSResistances"),
+                outgoing_first: number(DPS, "dpsDisplayOrder", 1, 2) == 2,
+                seconds: number(DPS, "dpsAverageSeconds", 1, 3600) as i64,
+            },
+            figures: Figures {
+                bounty: flag(FIGURES, "bountyEnabled"),
+                mining: flag(FIGURES, "miningEnabled"),
+                session: flag(FIGURES, "sessionTimeEnabled"),
+                minutes: number(FIGURES, "averageMinutes", 1, LONGEST_AVERAGE as i32) as i64,
+            },
+        };
+        // nobody looks for the logs when nothing needs them
+        logs.games &= logs.reads() || logs.figures.session;
         Extra {
             fit_text: flag("Thumbnail Settings", "FitText"),
             anonymous: flag(LOOK, "AnonymizeThumbnails"),
@@ -249,26 +292,19 @@ impl Extra {
             other_layouts: flag("Other", "SwitchLangOnErr"),
             // by name and not by what the profile has: one from an older version has only what was changed
             tray: crate::tray::OPTIONAL.iter().map(|o| o.0).filter(|k| on(s.get(&["p", "Tray Menu Settings", "TrayMenuShortcuts", k]))).collect(),
-            logs: LogCfg {
-                systems: flag(LOGS, "systemTrackingEnabled"),
-                games: logs_on,
-                chat_dir: text(s.get(&["p", LOGS, "chatLogsDirectory"])).trim().to_string(),
-                game_dir: text(s.get(&["p", LOGS, "gameLogsDirectory"])).trim().to_string(),
-                interval: number(LOGS, "monitoringInterval", 50, 60_000) as u64,
-                only: flag(LOGS, "monitorOnlySelectedChars").then(|| names(&["p", LOGS, "charsToMonitor"])),
-                on: std::array::from_fn(|i| on(event(i, "enabled"))),
-                neuts: [0, 1].map(|i| on(event(i, "includeNeutralization"))),
-                misses: [0, 1].map(|i| on(event(i, "includeMisses"))),
-                ignore_smartbombs: on(event(0, "ignoreSmartbombDamage")),
-                shooting_idle: ms(&["p", LOGS, "shootingInterval"], 100.0) as u64,
-                dps: Dps {
-                    incoming: threshold("incomingDPSEnabled", "incomingDPSThreshold"),
-                    outgoing: threshold("outgoingDPSEnabled", "outgoingDPSThreshold"),
-                    types: flag(DPS, "showIncomingDPSResistances"),
-                    outgoing_first: number(DPS, "dpsDisplayOrder", 1, 2) == 2,
-                    seconds: number(DPS, "dpsAverageSeconds", 1, 3600) as i64,
-                },
-            },
+            logs,
+            speak: (logs_on && flag(LOGS, "speakAlerts")).then(|| number(LOGS, "speakSpeed", -10, 10)),
+            speak_name: flag(LOGS, "speakName"),
+            strip: text(s.get(&["p", FIGURES, "place"])) != "lines",
+            hide_focused_figures: flag(FIGURES, "hideForFocused"),
+            cpu: flag(FIGURES, "cpuEnabled"),
+            memory: flag(FIGURES, "memoryEnabled"),
+            client_list: flag("Client List", "ShowClientList"),
+            only_list: flag("Client List", "ShowClientList") && flag("Client List", "HideThumbnails"),
+            list_systems: flag("Client List", "ShowSystem"),
+            keep_alerts: flag("Alert History", "ShowAlertHistory") || !text(s.get(&["p", KEYS, "Newest_Alert_Hotkey"])).trim().is_empty(),
+            alert_lines: flag("Alert History", "ShowAlertHistory").then(|| number("Alert History", "Lines", 3, 30) as usize),
+            zoom: flag(BEHAVIOR, "ZoomOnHover").then(|| number(BEHAVIOR, "ZoomPercent", 110, 600)),
         }
     }
 }

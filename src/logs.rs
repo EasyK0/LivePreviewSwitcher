@@ -55,9 +55,31 @@ impl Tail {
         self.pos = Some(pos + end as u64);
         Ok(buf)
     }
+    /// Everything up to the last line that was read.
+    pub fn read_again(&mut self) -> std::io::Result<Vec<u8>> {
+        let mut buf = vec![];
+        if let (Some(file), Some(pos)) = (self.file.as_mut(), self.pos) {
+            file.seek(SeekFrom::Start(0))?;
+            file.take(pos).read_to_end(&mut buf)?;
+        }
+        Ok(buf)
+    }
     /// Opens the file again next time.
     pub fn lost(&mut self) {
         self.file = None;
+    }
+    /// Closes the file. The next reading starts at its end again.
+    pub fn forget(&mut self) {
+        (self.file, self.pos) = (None, None);
+    }
+    #[cfg(test)]
+    pub fn is_open(&self) -> bool {
+        self.file.is_some()
+    }
+    /// Unix time of "20261010_120000", when the log was begun.
+    pub fn login(&self) -> Option<i64> {
+        let n = |r: std::ops::Range<usize>| self.stamp.get(r)?.parse::<i64>().ok();
+        Some(days(n(0..4)?, n(4..6)?, n(6..8)?) * 86_400 + n(9..11)? * 3600 + n(11..13)? * 60 + n(13..15)?)
     }
 }
 
@@ -171,7 +193,7 @@ pub mod tests {
         d
     }
     pub const NOW: i64 = 1_791_633_600; // 2026-10-10 12:00:00 UTC
-    fn stamp(t: i64) -> String {
+    pub fn stamp(t: i64) -> String {
         let (d, s) = (date(t.div_euclid(86_400)), t.rem_euclid(86_400));
         format!("{}.{}.{} {:02}:{:02}:{:02}", &d[..4], &d[4..6], &d[6..], s / 3600, s / 60 % 60, s % 60)
     }

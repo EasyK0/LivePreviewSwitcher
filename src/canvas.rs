@@ -21,6 +21,11 @@ pub fn blend(under: u32, over: u32, a: f32) -> u32 {
     part(16) | part(8) | part(0)
 }
 
+/// 0xRRGGBB of a Windows color, and the other way round.
+pub fn swapped(c: u32) -> u32 {
+    (c & 0xFF) << 16 | c & 0xFF00 | c >> 16
+}
+
 pub struct Canvas {
     pub dc: HDC,
     bitmap: HBITMAP,
@@ -100,7 +105,7 @@ impl Canvas {
         // SAFETY: the text lives until the call returns
         unsafe {
             SelectObject(self.dc, font);
-            SetTextColor(self.dc, (color & 0xFF) << 16 | color & 0xFF00 | color >> 16);
+            SetTextColor(self.dc, swapped(color));
             DrawTextW(self.dc, wide(text).as_ptr(), -1, &mut r, format | DT_NOPREFIX);
         }
     }

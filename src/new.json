@@ -7,6 +7,7 @@
         "SoundRepeatTimeout": 2000,
         "SoundVolumes": {},
         "NewProfileShared": [],
+        "PanelPlaces": {},
         "Fleet": {
             "KickGroupHotkey": "^!F8",
             "InviteBackHotkey": "^!F9",
@@ -45,7 +46,9 @@
                 "PreserveCharNameOnLogout": 0,
                 "AutoSaveThumbnailPositions": 0,
                 "HideThumbnails": 0,
-                "ClickThroughActive": 0
+                "ClickThroughActive": 0,
+                "ZoomOnHover": 0,
+                "ZoomPercent": 250
             },
             "Thumbnails Interactions": {
                 "ActivateThumbnail": {
@@ -139,6 +142,8 @@
                 "dynamicGroupsColor": "ff0000",
                 "QuickGroupColor": "72efdd",
                 "QuickGroupHotkey": "",
+                "Newest_Alert_Hotkey": "",
+                "Minimize_All_Hotkey": "",
                 "QuickGroupSortOrder": "Added order",
                 "QuickGroupIgnoredInOtherGroups": 1,
                 "QuickGroupResetsPosition": 1,
@@ -319,9 +324,49 @@
                         "color": "2196f3",
                         "sound": "",
                         "soundVolume": 100
+                    },
+                    "outOfCharges": {
+                        "enabled": 0,
+                        "color": "ffb454",
+                        "sound": "",
+                        "soundVolume": 100
+                    },
+                    "capacitorEmpty": {
+                        "enabled": 0,
+                        "color": "ffb454",
+                        "sound": "",
+                        "soundVolume": 100
+                    },
+                    "jammed": {
+                        "enabled": 0,
+                        "color": "ff0000",
+                        "sound": "",
+                        "soundVolume": 100
                     }
                 },
-                "suppressFocusedEventSounds": 1
+                "suppressFocusedEventSounds": 1,
+                "speakAlerts": 0,
+                "speakName": 1,
+                "speakSpeed": 0
+            },
+            "Thumbnail Figures": {
+                "bountyEnabled": 0,
+                "miningEnabled": 0,
+                "averageMinutes": 15,
+                "sessionTimeEnabled": 0,
+                "cpuEnabled": 0,
+                "memoryEnabled": 0,
+                "place": "strip",
+                "hideForFocused": 0
+            },
+            "Client List": {
+                "ShowClientList": 0,
+                "HideThumbnails": 0,
+                "ShowSystem": 1
+            },
+            "Alert History": {
+                "ShowAlertHistory": 0,
+                "Lines": 8
             },
             "Thumbnail Settings": {
                 "FitText": 1

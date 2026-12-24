@@ -1,13 +1,20 @@
-//! The shortcuts of the fleet as buttons on the screen. They stay in front of the game and never take the focus.
+//! Small windows on the screen: the shortcuts of the fleet as buttons, the client list and the alert history.
+//! They stay in front of the game and never take the focus.
 use super::*;
 use crate::extra::RIGHT;
 use crate::fleet::{Command, SHORTCUTS, State};
 use crate::place::{monitor_at, overlap};
 use crate::settings::Rect4;
 
+/// Names of the lists.
+pub const CLIENTS_LIST: &str = "Clients";
+pub const HISTORY: &str = "Alerts";
 /// How long "Kick" waits for the second click.
 const WAIT: Duration = Duration::from_secs(3);
 const GAP: i32 = 5;
+/// Height of a line of a list.
+const ROW: i32 = 26;
+const TOP: i32 = 30;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Step {
@@ -26,9 +33,33 @@ struct Face {
     step: Step,
     off: bool,
 }
-/// A window with buttons: all of them, or one when they are separate.
+/// A line of a list.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Line {
+    /// A click switches to this client. Null = it is closed.
+    pub eve: HWND,
+    /// Only in the alert history.
+    pub time: String,
+    pub name: String,
+    pub system: String,
+    pub system_color: Option<u32>, // all colors are 0xRRGGBB
+    pub note: String,
+    /// Color of the alert the note is about.
+    pub alert: Option<u32>,
+    /// Color of the mark of the active client.
+    pub active: Option<u32>,
+}
+#[derive(Clone, PartialEq, Debug)]
+pub struct List {
+    pub name: &'static str,
+    pub rows: usize,
+    pub width: i32,
+    pub lines: Vec<Line>,
+}
+/// A window with a list or with buttons: all of them, or one when they are separate.
 #[derive(Clone, PartialEq, Debug)]
 struct Panel {
+    list: Option<List>,
     /// Number of the button when it is alone.
     alone: Option<usize>,
     faces: Vec<Face>,
@@ -90,12 +121,12 @@ fn panels(s: &Settings, state: &State, busy: bool, asked: bool) -> Vec<Panel> {
     }
     let dark = is_dark(s);
     let columns = match text(s.get(&["g", "Fleet", "ButtonLayout"])).as_str() {
-        "separate" => return faces.into_iter().map(|(i, f)| Panel { alone: Some(i), faces: vec![f], columns: 1, dark }).collect(),
+        "separate" => return faces.into_iter().map(|(i, f)| Panel { list: None, alone: Some(i), faces: vec![f], columns: 1, dark }).collect(),
         "column" => 1,
         "square" => 2,
         _ => faces.len(),
     };
-    vec![Panel { alone: None, faces: faces.into_iter().map(|f| f.1).collect(), columns, dark }]
+    vec![Panel { list: None, alone: None, faces: faces.into_iter().map(|f| f.1).collect(), columns, dark }]
 }
 /// Completely on the screen with this point.
 fn on_screen((x, y, w, h): Rect4, p: (i32, i32)) -> Rect4 {
@@ -105,7 +136,10 @@ fn on_screen((x, y, w, h): Rect4, p: (i32, i32)) -> Rect4 {
 impl Panel {
     /// Its place is saved under this name.
     fn name(&self) -> &'static str {
-        self.alone.map_or("Together", |i| name(SHORTCUTS[i].1))
+        self.list.as_ref().map_or_else(|| self.alone.map_or("Together", |i| name(SHORTCUTS[i].1)), |l| l.name)
+    }
+    fn saved(&self) -> Vec<&'static str> {
+        if self.list.is_some() { vec!["g", "PanelPlaces", self.name()] } else { vec!["g", "Fleet", "ButtonPlaces", self.name()] }
     }
     fn edge(&self) -> i32 {
         if self.alone.is_some() { 0 } else { d(GAP) }
@@ -116,6 +150,9 @@ impl Panel {
         (self.edge() + x * (w + d(GAP)), self.edge() + y * (h + d(GAP)), w, h)
     }
     fn size(&self) -> (i32, i32) {
+        if let Some(l) = &self.list {
+            return (d(l.width) * self.columns as i32, d(TOP) + d(ROW) * l.rows.div_ceil(self.columns) as i32 + d(6));
+        }
         let ends = (0..self.faces.len()).map(|i| self.button(i)).map(|b| (b.0 + b.2, b.1 + b.3));
         let (w, h) = ends.fold((0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1)));
         (w + self.edge(), h + self.edge())
@@ -123,12 +160,31 @@ impl Panel {
     fn at(&self, p: (i32, i32)) -> Option<usize> {
         (0..self.faces.len()).find(|i| inside(self.button(*i), p))
     }
-    /// The saved place, or one in the lower part of the first screen.
+    /// The client in this line of a list.
+    fn client_at(&self, p: (i32, i32)) -> Option<HWND> {
+        let (l, row) = (self.list.as_ref()?, usize::try_from((p.1 - d(TOP)).div_euclid(d(ROW))).ok()?);
+        let rows = l.rows.div_ceil(self.columns);
+        let i = (p.0 / d(l.width)) as usize * rows + row;
+        l.lines.get(i).filter(|_| row < rows).map(|l| l.eve).filter(|h| !h.is_null())
+    }
+    /// A list that is higher than its screen gets more columns.
+    fn fitted(mut self, s: &Settings) -> Self {
+        let saved = s.get(&self.saved());
+        let (_, t, _, b) = int(&saved["x"]).zip(int(&saved["y"])).map_or_else(|| monitor_at(0, 0), |(x, y)| monitor_at(x, y));
+        while self.size().1 > b - t && self.columns < 9 {
+            self.columns += 1;
+        }
+        self
+    }
+    /// The saved place, or one in the lower part of the first screen. Lists begin at its right side.
     fn place(&self, s: &Settings) -> Rect4 {
         let (w, h) = self.size();
-        let saved = s.get(&["g", "Fleet", "ButtonPlaces", self.name()]);
+        let saved = s.get(&self.saved());
         let (x, y) = int(&saved["x"]).zip(int(&saved["y"])).unwrap_or_else(|| {
             let (l, t, r, b) = monitor_at(0, 0);
+            if self.list.is_some() {
+                return (r - w - d(20), if self.name() == HISTORY { b - h - d(60) } else { t + d(60) });
+            }
             let left = self.alone.map_or(-w / 2, |i| (i as i32 - 2) * (w + d(GAP)));
             ((l + r) / 2 + left, t + (b - t) * 3 / 4)
         });
@@ -139,6 +195,9 @@ impl Panel {
         let p = if self.dark { &DARK } else { &LIGHT };
         let (w, h) = self.size();
         c.fill((0, 0, w, h), p.back);
+        if let Some(l) = &self.list {
+            return l.draw(c, p, self.columns);
+        }
         // Windows makes the corners of the window round
         let round = if self.alone.is_some() { 0.0 } else { d(4) as f32 };
         for (i, f) in self.faces.iter().enumerate() {
@@ -161,15 +220,47 @@ impl Panel {
     }
 }
 
+impl List {
+    fn draw(&self, c: &mut Canvas, p: &Palette, columns: usize) {
+        const LINE: DRAW_TEXT_FORMAT = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
+        let (history, w, rows) = (self.name == HISTORY, d(self.width), self.rows.div_ceil(columns));
+        c.text(self.name, (d(12), d(4), w - d(24), d(TOP - 6)), fonts(BOLD), p.muted, LINE);
+        if self.lines.is_empty() {
+            c.text("No alerts yet", (d(12), d(TOP), w - d(24), d(ROW)), fonts(NORMAL), p.muted, LINE);
+        }
+        for (i, l) in self.lines.iter().enumerate() {
+            let (left, y) = ((i / rows) as i32 * w, d(TOP) + (i % rows) as i32 * d(ROW));
+            let put = |c: &mut Canvas, x: i32, end: i32, text: &str, font: usize, color: u32, format: u32| c.text(text, (left + d(x), y, d(end - x), d(ROW)), fonts(font), color, LINE | format);
+            if history {
+                put(c, 12, 72, &l.time, NORMAL, p.muted, 0);
+                put(c, 82, 222, &l.name, NORMAL, if l.eve.is_null() { p.muted } else { p.text }, 0);
+                put(c, 246, 490, &l.note, NORMAL, p.text, 0);
+                c.rounded((left + d(230), y + d(9), d(8), d(8)), d(4) as f32, l.alert, None);
+                continue;
+            }
+            let back = l.alert.map(|a| blend(p.back, a, 0.3)).or(l.active.map(|_| p.selected));
+            let row = (left + d(4), y + d(1), w - d(8), d(ROW - 2));
+            c.rounded(row, d(3) as f32, Some(back.unwrap_or(p.back)), None);
+            if let Some(mark) = l.active {
+                c.rounded((row.0, row.1, d(3), row.3), 0.0, Some(mark), None);
+            }
+            put(c, 16, if l.system.is_empty() { 246 } else { 152 }, &l.name, if l.active.is_some() { BOLD } else { NORMAL }, p.text, 0);
+            put(c, 158, 246, &l.system, NORMAL, l.system_color.unwrap_or(p.muted), 0);
+            put(c, 252, self.width - 12, &l.note, NORMAL, l.alert.map_or(p.muted, |a| blend(a, p.text, 0.5)), DT_RIGHT);
+        }
+    }
+}
+
 /// Makes, changes and removes the windows so that they fit the settings and the fleet.
-pub fn update(s: &Settings, shown: bool, no_capture: bool) {
+pub fn update(s: &Settings, lists: Vec<List>, buttons: bool, no_capture: bool) {
     let asked = ASKED.get().is_some_and(|t| t.elapsed() < WAIT);
-    let new = if shown { panels(s, &fleet::state(), fleet::busy(), asked) } else { vec![] };
+    let mut new = if buttons { panels(s, &fleet::state(), fleet::busy(), asked) } else { vec![] };
+    new.extend(lists.into_iter().map(|l| Panel { list: Some(l), alone: None, faces: vec![], columns: 1, dark: is_dark(s) }.fitted(s)));
     let mut old = PANELS.take();
     let mut now = vec![];
     for p in new {
         let r = p.place(s);
-        let found = old.iter().position(|o| o.1.alone == p.alone).map(|i| old.swap_remove(i));
+        let found = old.iter().position(|o| o.1.name() == p.name()).map(|i| old.swap_remove(i));
         let h = found.as_ref().map_or_else(|| create(p.name(), r, no_capture), |o| o.0);
         if !matches!(MOUSE.get(), Some(Mouse::Move(m, ..)) if m == h) && window_rect(h) != r {
             place(h, r);
@@ -186,15 +277,21 @@ pub fn update(s: &Settings, shown: bool, no_capture: bool) {
     PANELS.set(now);
 }
 /// In front of the windows that have come over them, but not of notes and menus.
-pub fn uncover(windows: &[HWND]) {
+pub fn uncover(windows: &[HWND], settings: HWND) {
+    // the lists are large and would hide the buttons and those of the settings window
+    let more = [windows, &lists(), &[settings]].concat();
     PANELS.with_borrow(|panels| {
-        for (h, _) in panels {
-            if let Some(after) = in_front_of(*h, windows) {
+        let (lists, buttons): (Vec<_>, Vec<_>) = panels.iter().partition(|p| p.1.list.is_some());
+        for (h, p) in lists.into_iter().chain(buttons) {
+            if let Some(after) = in_front_of(*h, if p.list.is_some() { windows } else { &more }) {
                 // SAFETY: our own window
                 unsafe { SetWindowPos(*h, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER) };
             }
         }
     });
+}
+pub fn lists() -> Vec<HWND> {
+    PANELS.with_borrow(|p| p.iter().filter(|p| p.1.list.is_some()).map(|p| p.0).collect())
 }
 /// Where a window has to go in the stacking order to be in front of those that cover a part of it. None = it is.
 pub fn in_front_of(h: HWND, windows: &[HWND]) -> Option<HWND> {
@@ -208,7 +305,7 @@ pub fn in_front_of(h: HWND, windows: &[HWND]) -> Option<HWND> {
 fn create(name: &str, r: Rect4, no_capture: bool) -> HWND {
     // SAFETY: a window of this thread; older Windows versions only refuse the round corners
     unsafe {
-        let h = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, windows_sys::w!("LpsButtons"), wide(name).as_ptr(), WS_POPUP, r.0, r.1, r.2, r.3, tray::main_window(), null_mut(), null_mut(), null());
+        let h = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, windows_sys::w!("LpsPanel"), wide(name).as_ptr(), WS_POPUP, r.0, r.1, r.2, r.3, tray::main_window(), null_mut(), null_mut(), null());
         DwmSetWindowAttribute(h, 33, &3i32 as *const i32 as _, 4); // small round corners
         if no_capture {
             SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
@@ -236,7 +333,7 @@ fn click(f: &Face) {
             fleet::shortcut(f.command);
         }
     }
-    app::with(|a| a.update_buttons());
+    app::with(|a| a.update_panels());
 }
 /// The end of a move with the mouse. Separate buttons snap to each other.
 fn moved(h: HWND, from: Rect4) {
@@ -246,9 +343,9 @@ fn moved(h: HWND, from: Rect4) {
     let r = app::snap(r, &others, d(15)).unwrap_or(r);
     let r = on_screen(r, (r.0 + r.2 / 2, r.1 + r.3 / 2));
     app::with(|a| {
-        a.settings.set(&["g", "Fleet", "ButtonPlaces", p.name()], json!({"x": r.0, "y": r.1}));
+        a.settings.set(&p.saved(), json!({"x": r.0, "y": r.1}));
         a.changed();
-        a.update_buttons();
+        a.update_panels();
     });
 }
 unsafe fn paint(h: HWND) {
@@ -286,6 +383,9 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize
         (WM_LBUTTONDOWN, None) => {
             if let Some(i) = hit() {
                 hold(Mouse::Press(h, i));
+            } else if let Some(eve) = panel(h).and_then(|p| p.client_at((l as i16 as i32, (l >> 16) as i16 as i32))) {
+                // at once like a thumbnail: a new alert can move the lines
+                app::with(|a| a.activate(eve, false));
             }
         }
         (WM_RBUTTONDOWN, None) => {
@@ -375,6 +475,19 @@ mod tests {
         // for all profiles
         s.new_profile("Two", false);
         assert_eq!((s.profile(), panels(&s, &state(), false, false).len()), ("Two".into(), 4));
+    }
+    /// A list that is higher than the screen goes on in the next column.
+    #[test]
+    fn long_lists() {
+        let s = settings("bar", &[]);
+        let line = |i| Line { eve: (i + 1) as HWND, time: String::new(), name: String::new(), system: String::new(), system_color: None, note: String::new(), alert: None, active: None };
+        let list = |rows| Panel { list: Some(List { name: CLIENTS_LIST, rows, width: 450, lines: (0..rows).map(line).collect() }), alone: None, faces: vec![], columns: 1, dark: true }.fitted(&s);
+        assert_eq!((list(4).columns, list(4).size()), (1, (d(450), d(TOP) + d(ROW) * 4 + d(6))));
+        let ((_, t, _, b), p) = (monitor_at(0, 0), list(100));
+        let rows = 100usize.div_ceil(p.columns);
+        assert!(p.columns > 1 && p.size().0 == d(450) * p.columns as i32 && p.size().1 <= b - t, "{} {:?}", p.columns, p.size());
+        let at = |column: i32, row: usize| p.client_at((d(450) * column + 9, d(TOP) + d(ROW) * row as i32 + 9)).map(|h| h as usize);
+        assert_eq!((at(0, 0), at(0, rows - 1), at(0, rows), at(1, 0), at(p.columns as i32, 0)), (Some(1), Some(rows), None, Some(rows + 1), None));
     }
     #[test]
     fn texts() {

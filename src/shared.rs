@@ -43,11 +43,15 @@ pub struct Info {
     pub system: String,
     pub dps: String,
     pub types: String, // damage types
+    /// Large figures and the small ones next to them.
+    pub figures: Vec<(String, String)>,
 }
 /// What the logs say, by character name.
 pub static TEXTS: LazyLock<Mutex<HashMap<String, Info>>> = LazyLock::new(Default::default);
-/// New alerts: character name and place in `alerts::EVENTS`.
-pub static ALERTS: Mutex<Vec<(String, usize)>> = Mutex::new(vec![]);
+/// New alerts: character name, place in `alerts::EVENTS` and the EVE time.
+pub static ALERTS: Mutex<Vec<(String, usize, i64)>> = Mutex::new(vec![]);
+/// A character has logged in and has a new log.
+pub static NEW_LOGIN: AtomicBool = AtomicBool::new(false);
 pub static LOG_CFG: LazyLock<Mutex<LogCfg>> = LazyLock::new(Default::default);
 
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

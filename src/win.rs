@@ -129,6 +129,24 @@ pub fn process_of(h: HWND) -> u32 {
     unsafe { GetWindowThreadProcessId(h, &mut id) };
     id
 }
+/// Computing time so far in 100 ns and memory in bytes of a process.
+pub fn usage(process: u32) -> Option<(u64, u64)> {
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    // SAFETY: the handle is closed, everything is as large as stated
+    unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+        if p.is_null() {
+            return None;
+        }
+        let (mut unused, mut kernel, mut user) = ([FILETIME::default(); 2], FILETIME::default(), FILETIME::default());
+        let mut memory = PROCESS_MEMORY_COUNTERS { cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..std::mem::zeroed() };
+        let [start, end] = &mut unused;
+        let ok = GetProcessTimes(p, start, end, &mut kernel, &mut user) != 0 && K32GetProcessMemoryInfo(p, &mut memory, memory.cb) != 0;
+        CloseHandle(p);
+        let time = |t: FILETIME| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64;
+        ok.then(|| (time(kernel) + time(user), memory.WorkingSetSize as u64))
+    }
+}
 /// File name of the program a window belongs to, in small letters.
 fn exe_name(h: HWND) -> Option<String> {
     // SAFETY: the process handle is closed, the buffer is as long as stated
