@@ -125,6 +125,7 @@ Republic Fleet Valkyrie|0|0|0|32|1
 Republic Fleet Warrior|0|0|0|20|1
 Satyr I|0|42|0|0|1
 Satyr II|0|46|0|0|1
+Shadow|200|200|0|0|1
 Skimmer TP-300-I|20|10|0|0|1
 Standup Ametat I|835|0|0|0|1
 Standup Ametat II|921|0|0|0|1
@@ -152,6 +153,7 @@ Standup Mantis I|0|0|1152|0|1
 Standup Mantis II|0|0|1274|0|1
 Standup Satyr I|0|109|0|0|1
 Standup Satyr II|0|120|0|0|1
+Standup Shadow|660|660|0|0|1
 Standup Templar I|169|0|0|0|1
 Standup Templar II|187|0|0|0|1
 Standup Termite I|0|0|921|0|1
