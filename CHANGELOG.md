@@ -2,7 +2,9 @@
 
 All notable changes to LivePreviewSwitcher. Adding a new version at the top publishes a GitHub release for it.
 
-## [Unreleased]
+## [2.0.1] - 2026-12-24
+
+Fixes, no new functions. **Updating:** close the program and replace `EVE-X-Preview.exe`; your settings stay as they are.
 
 Changed:
 
