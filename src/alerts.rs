@@ -1,12 +1,12 @@
-//! Alerts and damage meter: what happens to a character, read from its game log.
+//! Alerts, damage meter and earnings: what happens to a character, read from its game log.
 use crate::logs::{Folder, log_time, now_utc};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 /// Settings name and text on the thumbnail. The order is the one of the settings page.
-pub const EVENTS: [(&str, &str); 18] = [
+pub const EVENTS: [(&str, &str); 21] = [
     ("underAttackByPlayer", "Under attack by a player"),
     ("underAttackByNPC", "Under attack by an NPC"),
     ("engagedWithFactionBSNPC", "Faction NPC"),
@@ -25,6 +25,9 @@ pub const EVENTS: [(&str, &str); 18] = [
     ("miningStopped", "Asteroid depleted"),
     ("miningBayIsFull", "Mining hold is full"),
     ("stoppedShooting", "Shooting stopped"),
+    ("outOfCharges", "Out of charges"),
+    ("capacitorEmpty", "Capacitor empty"),
+    ("jammed", "Jammed"),
 ];
 pub const PLAYER: usize = 0;
 pub const NPC: usize = 1;
@@ -43,13 +46,37 @@ pub struct LogCfg {
     pub interval: u64,
     /// Only these characters, when set.
     pub only: Option<HashSet<String>>, // lowercase
-    pub on: [bool; 18],
+    pub on: [bool; EVENTS.len()],
     /// Neutralizers and misses count as an attack: by a player, by an NPC.
     pub neuts: [bool; 2],
     pub misses: [bool; 2],
     pub ignore_smartbombs: bool,
     pub shooting_idle: u64,
     pub dps: Dps,
+    pub figures: Figures,
+}
+impl LogCfg {
+    /// Is there anything to look for in the lines? Without it the logs are not even opened.
+    pub fn reads(&self) -> bool {
+        self.on.contains(&true) || self.meters() || self.figures.bounty || self.figures.mining
+    }
+    fn meters(&self) -> bool {
+        self.dps.incoming.is_some() || self.dps.outgoing.is_some()
+    }
+}
+/// Minutes.
+pub const LONGEST_AVERAGE: i64 = 240;
+#[derive(Clone, Default, PartialEq)]
+pub struct Figures {
+    pub bounty: bool,
+    pub mining: bool,
+    pub session: bool,
+    pub minutes: i64, // for the average, up to `LONGEST_AVERAGE`
+}
+impl Figures {
+    pub fn any(&self) -> bool {
+        self.bounty || self.mining || self.session
+    }
 }
 #[derive(Clone, Default, PartialEq)]
 pub struct Dps {
@@ -99,7 +126,7 @@ static NPCS: LazyLock<Npcs> = LazyLock::new(|| {
     n
 });
 /// PLAYER, NPC or, when its alert is on, the kind of special NPC.
-fn kind_of(name: &str, on: &[bool; 18]) -> usize {
+fn kind_of(name: &str, on: &[bool; EVENTS.len()]) -> usize {
     let name = name.trim();
     match NPCS.special.get(name) {
         Some(kind) if on[*kind] => *kind,
@@ -139,7 +166,7 @@ fn attack_in(line: &str, text: &str, cfg: &LogCfg) -> Option<usize> {
         let source = source.split(" - ").next()?.trim();
         // the ship comes first, then the name in green
         let name = after.split_once("<color=0xFF40FF40><b>").and_then(|(_, n)| n.split_once("</b>")).map(|(n, _)| n);
-        let kind = if source.contains('[') { PLAYER } else { kind_of(name.unwrap_or(source), &[false; 18]) };
+        let kind = if source.contains('[') { PLAYER } else { kind_of(name.unwrap_or(source), &[false; EVENTS.len()]) };
         return (!source.is_empty() && cfg.on[kind] && cfg.neuts[kind]).then_some(kind);
     }
     let (incoming, missed, name, weapon) = if let Some((incoming, _, name, weapon)) = damage_in(text) {
@@ -167,6 +194,7 @@ fn event_in(line: &str, cfg: &LogCfg) -> Option<usize> {
     let combat = has("(combat)");
     let simple = |name: &str| match name {
         "warpDisrupted" => combat && has("you!"),
+        "jammed" => combat && has("jammed") && plain(line).contains("You're jammed by"),
         // the name of a pilot can have one of the texts below in it
         _ if combat => false,
         "fleetInvited" => has("wants you to join their fleet"),
@@ -180,6 +208,8 @@ fn event_in(line: &str, cfg: &LogCfg) -> Option<usize> {
         "miningStopped" => has("pale shadow of its former glory"),
         "miningBayIsFull" => has("has completed operations"),
         "undockedFromNPCStation" => has("Undocking from"),
+        "outOfCharges" => has("run out of charges"),
+        "capacitorEmpty" => has("The capacitor has only"),
         _ => false,
     };
     (0..EVENTS.len()).find(|i| cfg.on[*i] && simple(EVENTS[*i].0)).or_else(|| if cfg.on[..=CAPITAL].contains(&true) && combat { attack_in(line, &plain(line), cfg) } else { None })
@@ -230,6 +260,7 @@ struct Meter {
     shot: Option<Instant>,
     /// When the character was last looked at.
     asked: Option<Instant>,
+    earned: Earned,
 }
 impl Meter {
     fn now(&self) -> i64 {
@@ -279,41 +310,153 @@ impl Meter {
     }
 }
 
-/// Reads the game logs of all characters. With it when this reading began and how late it is.
-pub struct Watch(Folder<Meter>, pub Instant, pub Duration);
+/// A number of the game, which writes thousands like Windows does: 131 250, 131.250 or 131,250.
+fn amount(text: &str) -> f64 {
+    let text = text.trim();
+    // one or two digits at the end are less than 1
+    let whole = text.rfind([',', '.']).filter(|i| text.len() - i <= 3).map_or(text, |i| &text[..i]);
+    whole.chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(0.0)
+}
+/// 950, 12.5K, 42.5M, 1.2B
+fn short(n: f64) -> String {
+    let (n, unit) = [(1e9, "B"), (1e6, "M"), (1e3, "K")].iter().find(|(of, _)| n >= of * 0.9995).map_or((n, ""), |(of, unit)| (n / of, *unit));
+    if unit.is_empty() || n >= 99.95 { format!("{n:.0}{unit}") } else { format!("{n:.1}{unit}") }
+}
+/// 14 min, 2 h 05 min
+fn duration(seconds: i64) -> String {
+    let minutes = seconds.max(0) / 60;
+    if minutes < 60 { format!("{minutes} min") } else { format!("{} h {:02} min", minutes / 60, minutes % 60) }
+}
+/// ISK or units since the login.
+#[derive(Default)]
+struct Sum {
+    all: f64,
+    lost: f64,
+    /// Time and amount, for the longest average.
+    last: VecDeque<(i64, f64)>,
+}
+impl Sum {
+    fn add(&mut self, time: i64, n: f64) {
+        self.all += n;
+        self.last.push_back((time, n));
+        while self.last.front().is_some_and(|l| l.0 < time - LONGEST_AVERAGE * 60) {
+            self.last.pop_front();
+        }
+    }
+    fn per_hour(&self, now: i64, login: i64, minutes: i64) -> f64 {
+        let sum = self.last.iter().rev().take_while(|l| l.0 > now - minutes * 60).fold(0.0, |sum, l| sum + l.1);
+        // right after the login a minute counts at least
+        sum * 3600.0 / (now - login).clamp(60, minutes * 60) as f64
+    }
+}
+#[derive(Default)]
+struct Earned {
+    /// Bounties, mining: what the sums are of.
+    kinds: (bool, bool),
+    isk: Sum,
+    units: Sum,
+}
+impl Earned {
+    fn add(&mut self, line: &str) {
+        let (bounty, mined) = (self.kinds.0 && line.contains("(bounty)"), self.kinds.1 && line.contains("mined"));
+        if !bounty && !mined {
+            return;
+        }
+        let (text, Some(time)) = (plain(line), log_time(line)) else { return };
+        if bounty {
+            if let Some((isk, _)) = text.split_once("(bounty)").and_then(|t| t.1.split_once("ISK")) {
+                self.isk.add(time, amount(isk));
+            }
+        } else if let Some((units, rest)) = text.split_once("You mined ").and_then(|t| t.1.split_once(" units")) {
+            self.units.add(time, amount(units.trim_start_matches("an additional ")));
+            self.units.lost += rest.split_once("lost residue of ").and_then(|t| t.1.split_once(" units")).map_or(0.0, |t| amount(t.0));
+        }
+    }
+    /// The large figures and the small ones next to them.
+    fn text(&self, minutes: i64, login: i64, now: i64) -> Vec<(String, String)> {
+        let mut rows = vec![];
+        if self.isk.all > 0.0 {
+            rows.push((format!("{} ISK/h", short(self.isk.per_hour(now, login, minutes))), short(self.isk.all)));
+        }
+        if self.units.all > 0.0 {
+            let (n, lost) = (self.units.per_hour(now, login, minutes), (100.0 * self.units.lost / (self.units.all + self.units.lost)).round());
+            let n = if n < 99_999.5 { format!("{n:.0}") } else { short(n) };
+            rows.push((format!("{n} units/h"), if lost > 0.0 { format!("{lost} % lost") } else { String::new() }));
+        }
+        rows
+    }
+}
+
+/// What the log of one character says.
+#[derive(Default)]
+pub struct Said {
+    pub dps: String,
+    pub types: String,
+    pub figures: Vec<(String, String)>,
+    /// With the EVE time.
+    pub events: Vec<(usize, i64)>,
+}
+/// Reads the game logs of all characters. With it when this reading began, how late it is, and the seconds the PC clock is ahead of EVE time.
+pub struct Watch(Folder<Meter>, pub Instant, pub Duration, i64);
 impl Watch {
     pub fn new(dir: Option<PathBuf>) -> Self {
-        Watch(Folder::new(dir, "", false), Instant::now(), Duration::ZERO)
+        Watch(Folder::new(dir, "", false), Instant::now(), Duration::ZERO, 0)
     }
     pub fn scan(&mut self) {
         self.0.scan(now_utc());
     }
-    /// DPS, damage types and the alerts since the last call.
-    pub fn get(&mut self, name: &str, cfg: &LogCfg) -> (String, String, Vec<usize>) {
+    /// DPS, figures and the alerts since the last call.
+    pub fn get(&mut self, name: &str, cfg: &LogCfg) -> Said {
         let mut events = vec![];
         let now = self.1;
         let Some((tail, m)) = self.0.chars.get_mut(name) else { return Default::default() };
         if cfg.only.as_ref().is_some_and(|o| !o.contains(&name.to_lowercase())) {
             // forget the old lines, or they would all count when the character is chosen again
-            let _ = tail.read_new(true, 1);
+            tail.forget();
+            m.earned = Earned::default();
             return Default::default();
+        }
+        // the name of the file tells when the character logged in
+        let login = tail.login();
+        let session = |today: i64| login.filter(|_| cfg.figures.session).map(|t| (duration(today - t), String::new()));
+        if !cfg.reads() {
+            tail.forget();
+            m.earned = Earned::default();
+            return Said { figures: session(now_utc() - self.3).into_iter().collect(), ..Default::default() };
         }
         // logged out in between: the last shot and the last lines from before have nothing to do with now
         if m.asked.replace(now).is_some_and(|t| now - t > Duration::from_millis(cfg.interval + 3000) + self.2) {
             m.shot = None;
+            m.earned = Earned::default();
             let _ = tail.read_new(true, 1);
         }
         match tail.read_new(true, 1) {
             Ok(new) => {
-                let dps = cfg.dps.incoming.is_some() || cfg.dps.outgoing.is_some();
-                for line in String::from_utf8_lossy(&new).lines() {
-                    events.extend(event_in(line, cfg));
-                    if line.contains("(combat)") {
+                let kinds = (cfg.figures.bounty, cfg.figures.mining);
+                let again = m.earned.kinds != kinds;
+                if again {
+                    // once from the start: what was earned before counts too
+                    m.earned = Earned { kinds, ..Default::default() };
+                    let all = if kinds == (false, false) { vec![] } else { tail.read_again().unwrap_or_default() };
+                    String::from_utf8_lossy(&all).lines().for_each(|line| m.earned.add(line));
+                }
+                let (dps, shots, new) = (cfg.meters(), cfg.on[STOPPED], String::from_utf8_lossy(&new));
+                if (cfg.figures.any() || shots)
+                    && let Some(time) = new.lines().rev().find_map(log_time)
+                {
+                    self.3 = now_utc() - time;
+                }
+                for line in new.lines() {
+                    events.extend(event_in(line, cfg).map(|e| (e, log_time(line).unwrap_or_else(now_utc))));
+                    if !again {
+                        m.earned.add(line);
+                    }
+                    if (dps || shots) && line.contains("(combat)") {
                         let text = plain(line);
                         if dps {
                             m.add(line, &text);
                         }
-                        if cfg.on[STOPPED] && is_shot(&text) {
+                        if shots && is_shot(&text) {
                             m.shot = Some(Instant::now());
                         }
                     }
@@ -322,10 +465,13 @@ impl Watch {
             Err(_) => tail.lost(),
         }
         if m.shot.take_if(|s| s.elapsed() >= Duration::from_millis(cfg.shooting_idle)).is_some() && cfg.on[STOPPED] {
-            events.push(STOPPED);
+            events.push((STOPPED, now_utc() - self.3));
         }
         let (dps, types) = m.text(&cfg.dps);
-        (dps, types, events)
+        let today = now_utc() - self.3;
+        let mut figures = m.earned.text(cfg.figures.minutes, login.unwrap_or(today), today);
+        figures.extend(session(today));
+        Said { dps, types, figures, events }
     }
 }
 
@@ -387,7 +533,7 @@ mod tests {
     use super::*;
 
     fn cfg() -> LogCfg {
-        LogCfg { on: [true; 18], misses: [true; 2], ignore_smartbombs: true, ..Default::default() }
+        LogCfg { on: [true; EVENTS.len()], misses: [true; 2], ignore_smartbombs: true, ..Default::default() }
     }
     fn name(line: &str, cfg: &LogCfg) -> &'static str {
         event_in(line, cfg).map_or("", |i| EVENTS[i].0)
@@ -408,6 +554,10 @@ mod tests {
             ("[ 2026.09.08 20:00:00 ] (None) Jumping from Otela to Niarja", "gateJumped"),
             ("[ 2026.09.08 20:00:00 ] (None) Undocking from Jita to Jita solar system.", "undockedFromNPCStation"),
             ("[ 2026.09.08 20:00:00 ] (notify) Ship stopping", ""),
+            ("[ 2026.09.08 20:00:00 ] (notify) Light Missile Launcher II has run out of charges", "outOfCharges"),
+            ("[ 2026.09.08 20:00:00 ] (notify) Medium Shield Booster II requires 171,0 units of charge. The capacitor has only 156,2 units.", "capacitorEmpty"),
+            ("[ 2026.09.08 20:00:00 ] (combat) <color=0xffffffff><b>You're jammed by</b> <b>Test Pilot</b> - <font size=10>ECM - Multispectral</font>", "jammed"),
+            ("[ 2026.09.08 20:00:00 ] (combat) <color=0xffffffff><b>Angel Warlord</b> <font size=10>jammed</font> - Hornet EC-300", ""),
         ] {
             assert_eq!(name(line, &c), want, "{line}");
         }
@@ -471,13 +621,13 @@ mod tests {
         let mut w = Watch::new(Some(d.clone()));
         w.0.scan(crate::logs::tests::NOW);
         let jump = "[ 2026.10.10 10:00:00 ] (None) Jumping from Kino to Archee\r\n";
-        let mut alerts = || w.get("Aria Voss", &cfg()).2.len();
+        let mut alerts = || w.get("Aria Voss", &cfg()).events.len();
         assert_eq!(alerts(), 0);
         put(jump);
         assert_eq!(alerts(), 1);
         put(jump);
         w.0.chars.get_mut("Aria Voss").unwrap().1.asked = Instant::now().checked_sub(Duration::from_secs(60));
-        let mut alerts = || w.get("Aria Voss", &cfg()).2.len();
+        let mut alerts = || w.get("Aria Voss", &cfg()).events.len();
         assert_eq!(alerts(), 0);
         put(jump);
         assert_eq!(alerts(), 1);
@@ -485,7 +635,80 @@ mod tests {
         w.1 = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
         w.0.chars.get_mut("Aria Voss").unwrap().1.asked = Some(w.1);
         put(jump);
-        assert_eq!(w.get("Aria Voss", &cfg()).2.len(), 1);
+        assert_eq!(w.get("Aria Voss", &cfg()).events.iter().map(|e| e.1).collect::<Vec<_>>(), [crate::logs::tests::NOW - 7200], "with the time in the log");
+    }
+    #[test]
+    fn numbers() {
+        for text in ["131 250", "131.250", "131,250", "131\u{a0}250", "131\u{202f}250", " 131 250,75 ", "131,250.5"] {
+            assert_eq!(amount(text), 131_250.0, "{text}");
+        }
+        assert_eq!([0.0, 950.0, 12_500.0, 99_960.0, 999_600.0, 42_480_000.0, 1.2e9].map(short), ["0", "950", "12.5K", "100K", "1.0M", "42.5M", "1.2B"]);
+        assert_eq!([-5, 59, 840, 3599, 7500, 90_000].map(duration), ["0 min", "0 min", "14 min", "59 min", "2 h 05 min", "25 h 00 min"]);
+    }
+    const BOUNTY: &str = "(bounty) <font size=12><b><color=0xff00aa00>1 200 000 ISK</b><color=0x77ffffff> added to next bounty payout";
+    #[test]
+    fn earnings() {
+        let mut e = Earned { kinds: (true, true), ..Default::default() };
+        let start = crate::logs::tests::NOW - 7200; // 10:00
+        let mut add = |time: &str, text: &str| e.add(&format!("[ 2026.10.10 {time} ] {text}"));
+        add("10:01:00", BOUNTY);
+        add("11:50:00", BOUNTY);
+        add("11:51:00", "(mining) You mined <color=0xff8dc169>150</color> units of <color=0xffffffff>Veldspar</color> with a lost residue of <color=0xffff454b>50</color> units");
+        add("11:52:00", "(mining) Critical mining success! You mined an additional <color=0xfff0ff45>100</color> units of <color=0xffffffff>Veldspar</color>");
+        add("11:53:00", "(notify) Bounty hunters wanted: ISK");
+        let now = start + 7200;
+        assert_eq!(e.text(15, start, now), [("4.8M ISK/h".to_string(), "2.4M".to_string()), ("1000 units/h".into(), "17 % lost".into())]);
+        // what is older than the average only counts for the sum, and is still known when the average gets longer
+        assert_eq!(e.text(5, start, now)[0], ("0 ISK/h".into(), "2.4M".into()));
+        assert_eq!(e.text(15, start, now)[0].0, "4.8M ISK/h");
+        // nobody wants it
+        let mut off = Earned::default();
+        off.add(&format!("[ 2026.10.10 10:01:00 ] {BOUNTY}"));
+        assert!(off.text(15, start, now).is_empty());
+    }
+    /// The clock of the PC is an hour ahead of EVE. A login begins a new log, the old figures are gone.
+    #[test]
+    fn other_clock_and_new_login() {
+        use crate::logs::tests::{dir, stamp};
+        let (d, now) = (dir("clock"), now_utc());
+        let log = |login: i64, text: &str| std::fs::write(d.join(stamp(login).replace(['.', ':'], "").replace(' ', "_") + "_1.txt"), format!("  Listener: Aria Voss\r\n{text}")).unwrap();
+        let cfg = LogCfg { figures: Figures { bounty: true, session: true, minutes: 15, ..Default::default() }, ..Default::default() };
+        let mut w = Watch::new(Some(d.clone()));
+        log(now - 4200, "");
+        w.scan();
+        let said = |w: &mut Watch| w.get("Aria Voss", &cfg).figures.into_iter().map(|f| f.0).collect::<Vec<_>>();
+        assert_eq!(said(&mut w), ["1 h 10 min"]);
+        log(now - 4200, &format!("[ {} ] {BOUNTY}\r\n", stamp(now - 3600)));
+        assert_eq!(said(&mut w), ["7.2M ISK/h", "10 min"]);
+        log(now - 3600, "");
+        w.scan();
+        assert_eq!(said(&mut w), ["0 min"]);
+    }
+    /// What is off costs nothing: the log is not opened, and a switch that is turned on later still knows the whole session.
+    #[test]
+    fn only_what_is_on_is_read() {
+        let d = crate::logs::tests::dir("figures");
+        std::fs::write(d.join("20261010_100000_1.txt"), format!("  Listener: Aria Voss\r\n[ 2026.10.10 10:00:00 ] {BOUNTY}\r\n")).unwrap();
+        let mut w = Watch::new(Some(d.clone()));
+        w.0.scan(crate::logs::tests::NOW);
+        let mut get = |cfg: &LogCfg| {
+            let said = w.get("Aria Voss", cfg);
+            (said.figures.len(), w.0.chars["Aria Voss"].0.is_open())
+        };
+        let figures = |bounty, session| LogCfg { figures: Figures { bounty, session, minutes: 15, ..Default::default() }, ..Default::default() };
+        assert_eq!(get(&figures(false, false)), (0, false));
+        assert_eq!(get(&figures(false, true)), (1, false));
+        assert_eq!(get(&figures(true, true)), (2, true));
+        assert_eq!(get(&figures(true, false)), (1, true));
+        assert_eq!(get(&figures(false, true)), (1, false));
+        // the settings: without anything to look for nobody looks for the logs
+        let mut s = crate::settings::Settings::new(std::path::Path::new(""));
+        let games = |s: &crate::settings::Settings| crate::settings::Cfg::new(s).extra.logs.games;
+        assert!(games(&s));
+        s.set(&["p", "DPS Monitoring", "outgoingDPSEnabled"], 0.into());
+        assert!(!games(&s));
+        s.set(&["p", "Thumbnail Figures", "sessionTimeEnabled"], 1.into());
+        assert!(games(&s));
     }
     #[test]
     fn dps_window() {

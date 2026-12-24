@@ -1,5 +1,7 @@
 //! Sounds of the alerts: every file Windows itself can play, several at once, each with its own
 //! volume. Media Foundation is loaded only when needed, because Windows N does not have it.
+//! Alerts can also be read aloud by the voice of Windows.
+use crate::alerts::EVENTS;
 use crate::extra::Extra;
 use crate::shared::lock;
 use crate::win::wide;
@@ -11,7 +13,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Media::Audio::*;
-use windows_sys::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows_sys::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows_sys::core::GUID;
@@ -21,6 +23,8 @@ static PLAYING: Mutex<Vec<Arc<AtomicBool>>> = Mutex::new(vec![]);
 /// The one started last with "Play" in the settings window.
 static TEST: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 static LAST: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Default::default);
+/// Alerts to read aloud: text, speed, volume. None = nobody is speaking.
+static ALOUD: Mutex<Option<VecDeque<(String, i32, u16)>>> = Mutex::new(None);
 
 /// Plays the sound of an alert, if it has one.
 pub fn play_alert(x: &Extra, event: usize) {
@@ -30,13 +34,41 @@ pub fn play_alert(x: &Extra, event: usize) {
     if a.sound.is_empty() || gain == 0.0 {
         return;
     }
+    if again(key, x.repeat_after) {
+        play(&a.sound, gain, x.max_sounds);
+    }
+}
+/// Is it time for this sound again?
+fn again(key: String, after: u32) -> bool {
     let now = Instant::now();
     let mut last = lock(&LAST);
-    if last.get(&key).is_some_and(|t| now - *t < Duration::from_millis(x.repeat_after as u64)) {
-        return;
+    let long_ago = last.get(&key).is_none_or(|t| now - *t >= Duration::from_millis(after as u64));
+    if long_ago {
+        last.insert(key, now);
     }
-    last.insert(key, now);
-    play(&a.sound, gain, x.max_sounds);
+    long_ago
+}
+/// Reads an alert aloud, the same one again after 10 seconds at the earliest. When more than three wait, the oldest is left out.
+pub fn speak(x: &Extra, event: usize, name: &str) {
+    let volume = (volume(x.master_volume, 100, x.alerts[event].volume) * 100.0).min(100.0) as u16;
+    let text = if name.is_empty() { EVENTS[event].1.to_string() } else { format!("{name}: {}", EVENTS[event].1) };
+    let Some(speed) = x.speak.filter(|_| volume > 0 && again(format!("say {text}"), x.repeat_after.max(10_000))) else { return };
+    let mut aloud = lock(&ALOUD);
+    let start = aloud.is_none();
+    let waiting = aloud.get_or_insert_default();
+    if waiting.len() == 3 {
+        waiting.pop_front();
+    }
+    waiting.push_back((text, speed, volume));
+    if start {
+        std::thread::spawn(|| {
+            // SAFETY: see `read_aloud`
+            if unsafe { read_aloud() }.is_none() {
+                crate::diag::log("an alert could not be read aloud");
+                *lock(&ALOUD) = None;
+            }
+        });
+    }
 }
 /// Three volumes in percent, multiplied.
 pub fn volume(master: i32, file: i32, event: i32) -> f32 {
@@ -121,6 +153,36 @@ macro_rules! dll {
     }};
 }
 
+/// Speaks until nothing is waiting any more. The places of the methods are those of `ISpVoice` in sapi.h.
+unsafe fn read_aloud() -> Option<()> {
+    const VOICE: GUID = guid(0x96749377, 0x3391, 0x11d2, [0x9e, 0xe3, 0x00, 0xc0, 0x4f, 0x79, 0x73, 0x96]);
+    const ISPVOICE: GUID = guid(0x6c44df74, 0x72b9, 0x4992, [0xa1, 0xec, 0xef, 0x99, 0x6e, 0x04, 0x22, 0xd4]);
+    const IS_XML: u32 = 8;
+    unsafe {
+        CoInitializeEx(null(), COINIT_MULTITHREADED as u32);
+        let mut voice = Com(null_mut());
+        if CoCreateInstance(&VOICE, null_mut(), CLSCTX_ALL, &ISPVOICE, &mut voice.0) < 0 {
+            return None;
+        }
+        loop {
+            let (text, speed, volume) = {
+                let mut aloud = lock(&ALOUD);
+                match aloud.as_mut().and_then(VecDeque::pop_front) {
+                    Some(next) => next,
+                    None => {
+                        *aloud = None;
+                        return Some(());
+                    }
+                }
+            };
+            call!(voice, 28, i32 = speed)?;
+            call!(voice, 30, u16 = volume)?;
+            // an English voice when there is one
+            let text = text.replace('&', "&amp;").replace('<', "&lt;");
+            call!(voice, 20, *const u16 = wide(&format!("<lang langid=\"409\">{text}</lang>")).as_ptr(), u32 = IS_XML, *mut u32 = null_mut())?;
+        }
+    }
+}
 /// Decodes and plays the file until its end. All method places and types are those of mfidl.h and mfreadwrite.h.
 unsafe fn run(path: &str, gain: f32, stop: &AtomicBool) -> Option<()> {
     // Windows would also take an address on the internet

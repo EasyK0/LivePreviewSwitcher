@@ -39,6 +39,12 @@ pub fn overlap(a: &Rect4, b: &Rect4) -> bool {
     a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
 }
 
+/// A thumbnail enlarged around its middle, as far as the screen has room for it.
+pub fn enlarged((x, y, w, h): Rect4, percent: i32, (l, t, r, b): Screen) -> Rect4 {
+    let by = (percent as f64 / 100.0).min((r - l) as f64 / w as f64).min((b - t) as f64 / h as f64);
+    let (new_w, new_h) = ((w as f64 * by).round() as i32, (h as f64 * by).round() as i32);
+    ((x + (w - new_w) / 2).min(r - new_w).max(l), (y + (h - new_h) / 2).min(b - new_h).max(t), new_w, new_h)
+}
 /// Places side by side, beginning at the start position of the settings.
 pub struct Grid {
     pub first: Rect4,
@@ -161,6 +167,14 @@ mod tests {
         assert_eq!(taken.iter().map(|t| (t.0, t.1)).collect::<Vec<_>>(), [(100, 50), (200, 50), (0, 0), (100, 0), (200, 0), (0, 50), (300, 0)]);
         // larger than the screen: one place, no endless loop
         assert_eq!(all(&Grid { first: (5, 5, 900, 900), ..g(1, (0, 0)) }), [(0, 0)]);
+    }
+    #[test]
+    fn under_the_mouse() {
+        let screen = (0, 0, 1000, 600);
+        assert_eq!(enlarged((400, 200, 200, 100), 200, screen), (300, 150, 400, 200));
+        assert_eq!(enlarged((0, 500, 200, 100), 200, screen), (0, 400, 400, 200), "stays on the screen");
+        assert_eq!(enlarged((800, 0, 200, 100), 600, screen), (0, 0, 1000, 500), "as large as the screen");
+        assert_eq!(enlarged((-900, 0, 100, 100), 300, (-1000, 0, 0, 600)), (-1000, 0, 300, 300));
     }
     #[test]
     fn off_screen() {

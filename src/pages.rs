@@ -38,14 +38,19 @@ pub struct Field {
     pub label: &'static str,
     pub help: &'static str,
     pub kind: Kind,
-    /// Switch this setting depends on; "!" in front = it must be off.
+    /// Switch this setting depends on, or several with "|" of which one is enough; "!" in front = it must be off.
     pub needs: &'static str,
+    /// Heading above it.
+    pub heading: &'static str,
 }
 const fn f(path: &'static str, label: &'static str, kind: Kind, help: &'static str) -> Field {
-    Field { path, label, help, kind, needs: "" }
+    Field { path, label, help, kind, needs: "", heading: "" }
 }
 const fn fx(path: &'static str, label: &'static str, kind: Kind, help: &'static str, needs: &'static str) -> Field {
-    Field { path, label, help, kind, needs }
+    Field { path, label, help, kind, needs, heading: "" }
+}
+const fn headed(heading: &'static str, field: Field) -> Field {
+    Field { heading, ..field }
 }
 
 /// A profile or group for a list. Older versions could make one without a name.
@@ -113,6 +118,8 @@ const LOGIN_ORDER: Choices = &[("Oldest client first", "1"), ("Newest client fir
 const QUICK_ORDER: Choices = &[("In the order they were added", "Added order"), ("By name", "Name")];
 const PRIORITY: Choices = &[("Show the latest alert", "1"), ("Keep the first until it ends", "0")];
 const DPS_ORDER: Choices = &[("Incoming first", "1"), ("Outgoing first", "2")];
+const FIGURES: Choices = &[("Strip at the bottom", "strip"), ("Lines in the picture", "lines")];
+const SPEEDS: Choices = &[("Slow", "-3"), ("Normal", "0"), ("Fast", "3")];
 const THEMES: Choices = &[("Like Windows", "system"), ("Light", "light"), ("Dark", "dark")];
 pub const GESTURE_CHOICES: Choices = &[
     ("Off", "0"),
@@ -197,7 +204,7 @@ pub static PAGES: &[Page] = &[
         help: "",
         words: "look size transparent",
         fields: &[
-            f(TEXT_ON, "Show text on thumbnails", Switch, "Character name, solar system, DPS and alerts."),
+            f(TEXT_ON, "Show text on thumbnails", Switch, "Character name, solar system, DPS, figures and alerts."),
             fx("p/Thumbnail Settings/ThumbnailTextFont", "Font", Font, "An installed font.", TEXT_ON),
             fx("p/Thumbnail Settings/FitText", "Fit the text to the thumbnail", Switch, "As large as possible: name at the top, system at the bottom. Off = your own size and position.", TEXT_ON),
             fx("p/Thumbnail Settings/ThumbnailTextSize", "Text size", Int(1, 200, "pt"), "", FIT_OFF),
@@ -302,12 +309,30 @@ pub static PAGES: &[Page] = &[
         parts: &["Thumbnails Interactions", "Thumbnails Behavior"],
     },
     Page {
+        group: "Thumbnails",
+        name: "Client list and alert history",
+        help: "Small windows in front of the game while a client is open. Hold the right mouse button to move them, if \"Lock positions and sizes\" (page Layout) is off.",
+        words: "zoom enlarge larger hover log events panel overlay window",
+        fields: &[
+            headed("Client list", f("p/Client List/ShowClientList", "Show the client list", Switch, "One line for each client. A click switches to it.")),
+            fx("p/Client List/HideThumbnails", "Hide the thumbnails meanwhile", Switch, "Only the list, for more room and less work for the PC.", "p/Client List/ShowClientList"),
+            fx("p/Client List/ShowSystem", "Show the solar system in it", Switch, "", "p/Client List/ShowClientList"),
+            headed("Alert history", f("p/Alert History/ShowAlertHistory", "Show the latest alerts", Switch, "The ones you have turned on on the page Event alerts, with the EVE time. A click switches to the client.")),
+            fx("p/Alert History/Lines", "Number of lines", Int(3, 30, ""), "", "p/Alert History/ShowAlertHistory"),
+            headed("Thumbnail under the mouse", f("p/Thumbnails Behavior/ZoomOnHover", "Zoom in", Switch, "Until you click or the mouse leaves it.")),
+            fx("p/Thumbnails Behavior/ZoomPercent", "Size", Int(110, 600, "%"), "", "p/Thumbnails Behavior/ZoomOnHover"),
+        ],
+        more: More::Nothing,
+        parts: &["Client List", "Alert History", "Thumbnails Behavior"],
+    },
+    Page {
         group: "Switching",
         name: "Keyboard shortcuts",
         help: "Press Record and then the keys, or type them the AutoHotkey way: ^ Ctrl, ! Alt, + Shift, # Win, for example ^F1 or XButton1 & 1.",
         words: "hotkey suspend pause reload exit",
         fields: &[
             f("p/Hotkeys Settings/SwitchToPreviousWindow_Hotkey", "Previous client", Key, "Back to the client or listed program you came from."),
+            f("p/Hotkeys Settings/Newest_Alert_Hotkey", "To the client with the newest alert", Key, "When that one is active already: to the one before it."),
             f("p/Hotkeys Settings/CycleEveryLoggedIn_Hotkey", "Next logged-in character", Key, "Leaves out excluded characters, and the Quick Group when other groups skip it."),
             f("p/Hotkeys Settings/Login_Screen_Cycle_Hotkey", "Next login screen", Key, ""),
             f("p/Hotkeys Settings/LoginScreenCycleDirection", "Order of the login screens", Choice(LOGIN_ORDER), ""),
@@ -316,6 +341,7 @@ pub static PAGES: &[Page] = &[
             f("p/Hotkeys Settings/HideThumbnailsHotkey", "Hide thumbnails", Key, ""),
             f("p/Hotkeys Settings/ToggleLivePreviewsHotkey", "Pause live previews", Key, "Hides the thumbnails until you press it again."),
             f("p/Hotkeys Settings/ClickThroughHotkey", "Click through thumbnails", Key, ""),
+            f("p/Hotkeys Settings/Minimize_All_Hotkey", "Minimize all clients", Key, "Without the characters that are never minimized (page Activation and placement)."),
             f("p/Hotkeys Settings/Close_Active_EVE_Win_Hotkey", "Close the active client", Key, ""),
             f("p/Hotkeys Settings/Close_All_EVE_Win_Hotkey", "Close all clients", Key, "Without the ones on the page Close protection."),
             f("p/Hotkeys Settings/Reload_Program_Hotkey", "Reload", Key, ""),
@@ -409,11 +435,11 @@ pub static PAGES: &[Page] = &[
         help: "The program only reads the log files EVE writes itself.",
         words: "folder chat game monitored characters",
         fields: &[
-            f(GAME_LOGS, "Read the game logs", Switch, "Needed for alerts and DPS. Turn on Log to file in EVE."),
+            f(GAME_LOGS, "Read the game logs", Switch, "Needed for alerts, DPS, ISK, ore and session time. Turn on Log to file in EVE."),
             f("p/Game Logs Monitoring/gameLogsDirectory", "Folder of the game logs", Folder, "Empty = found automatically."),
             f("p/Game Logs Monitoring/chatLogsDirectory", "Folder of the chat logs", Folder, "For solar systems. Empty = found automatically."),
             f("p/Game Logs Monitoring/monitoringInterval", "Read every", Int(50, 60_000, "ms"), ""),
-            f("p/Game Logs Monitoring/monitorOnlySelectedChars", "Alerts and DPS only for some characters", Switch, ""),
+            f("p/Game Logs Monitoring/monitorOnlySelectedChars", "Alerts, DPS and figures only for some characters", Switch, "Figures from the game logs: ISK, ore and session time."),
         ],
         more: More::Rows(|| Table::Watched, "These characters"),
         parts: &["Game Logs Monitoring"],
@@ -452,7 +478,7 @@ pub static PAGES: &[Page] = &[
         group: "Monitoring & alerts",
         name: "Event alerts",
         help: "",
-        words: "combat attack player npc faction officer capital neut miss smartbomb warp scram decloak gate jump fleet invite conversation dock mining crystal shooting color sound volume",
+        words: "combat attack player npc faction officer capital neut miss smartbomb warp scram decloak gate jump fleet invite conversation dock mining crystal shooting ammo charges capacitor jam ecm color sound volume",
         fields: &[],
         more: More::Events,
         parts: &["Game Logs Monitoring"],
@@ -477,16 +503,37 @@ pub static PAGES: &[Page] = &[
     },
     Page {
         group: "Monitoring & alerts",
+        name: "Figures on the thumbnails",
+        help: "",
+        words: "isk bounty ticks mining ore session time cpu ram memory counter meter",
+        fields: &[
+            headed("From the logs of the game", fx("p/Thumbnail Figures/bountyEnabled", "ISK from bounties", Switch, "Per hour, and the sum since the login.", GAME_LOGS)),
+            fx("p/Thumbnail Figures/miningEnabled", "Mining", Switch, "Units per hour and how much was lost.", GAME_LOGS),
+            fx("p/Thumbnail Figures/averageMinutes", "Average over", Int(1, 240, "min"), "", "p/Thumbnail Figures/bountyEnabled|p/Thumbnail Figures/miningEnabled"),
+            fx("p/Thumbnail Figures/sessionTimeEnabled", "Session time", Switch, "How long the character is logged in.", GAME_LOGS),
+            headed("From Windows", f("p/Thumbnail Figures/cpuEnabled", "CPU of the client", Switch, "In percent of the whole computer.")),
+            f("p/Thumbnail Figures/memoryEnabled", "Memory of the client", Switch, ""),
+            headed("Look", f("p/Thumbnail Figures/place", "Place", Choice(FIGURES), "")),
+            f("p/Thumbnail Figures/hideForFocused", "Hide them on the active client", Switch, ""),
+        ],
+        more: More::Nothing,
+        parts: &["Thumbnail Figures"],
+    },
+    Page {
+        group: "Monitoring & alerts",
         name: "Sounds",
         help: "WAV, MP3 and every other file Windows can play.",
-        words: "audio wav mp3 volume library",
+        words: "audio wav mp3 volume library voice speech tts",
         fields: &[
             f("g/MasterSoundVolume", "Volume of all alerts", Slider(0, 300), "More than 100 % makes a sound louder than the file."),
             f("g/MaxSimultaneousSounds", "Sounds at the same time", Int(1, 16, ""), "One more stops the oldest."),
             f("g/SoundRepeatTimeout", "Same sound again after", Int(0, 3_600_000, "ms"), "0 = at once."),
+            headed("Read aloud", fx("p/Game Logs Monitoring/speakAlerts", "Read alerts aloud", Switch, "With the voice of Windows, without internet. The same alert again after 10 seconds.", GAME_LOGS)),
+            fx("p/Game Logs Monitoring/speakName", "With the name of the character", Switch, "", "p/Game Logs Monitoring/speakAlerts"),
+            fx("p/Game Logs Monitoring/speakSpeed", "Speed", Choice(SPEEDS), "", "p/Game Logs Monitoring/speakAlerts"),
         ],
         more: More::Sounds,
-        parts: &[],
+        parts: &["Game Logs Monitoring"],
     },
     Page {
         group: "Profiles",
@@ -550,10 +597,10 @@ pub static PAGES: &[Page] = &[
     },
 ];
 /// Parts of the settings a profile can share with "Default": section, name, settings that another page shows.
-pub const PARTS: [(&str, &str, &str); 15] = [
+pub const PARTS: [(&str, &str, &str); 18] = [
     ("Thumbnail Settings", "Text, borders, opacity", "With \"Hide them while another program is active\" and \"Keep thumbnails above other windows\"."),
     ("Thumbnails Visuals", "Labels, alert border", "With \"Remove the active border after leaving EVE\"."),
-    ("Thumbnails Behavior", "Layout, placement, visibility", "With \"Click through thumbnails\" and \"Look for windows every\"."),
+    ("Thumbnails Behavior", "Layout, placement, visibility", "With \"Click through thumbnails\", \"Look for windows every\" and the thumbnail under the mouse."),
     ("Thumbnails Interactions", "Mouse actions", ""),
     ("Custom Colors", "Character colors", ""),
     ("Thumbnail Visibility", "Hidden characters", ""),
@@ -561,8 +608,11 @@ pub const PARTS: [(&str, &str, &str); 15] = [
     ("Hotkeys", "Character shortcuts", ""),
     ("Hotkey Groups", "Character groups", ""),
     ("Client Settings", "EVE windows", ""),
-    ("Game Logs Monitoring", "Logs, solar systems, alerts", ""),
+    ("Game Logs Monitoring", "Logs, solar systems, alerts", "With reading alerts aloud."),
     ("DPS Monitoring", "DPS", ""),
+    ("Thumbnail Figures", "Figures on the thumbnails", ""),
+    ("Client List", "Client list", ""),
+    ("Alert History", "Alert history", ""),
     ("Non-EVE Applications", "Other applications", ""),
     ("Tray Menu Settings", "Tray menu", ""),
     ("Other", "Advanced", ""),
@@ -921,7 +971,7 @@ pub fn shortcuts(s: &Settings) -> Vec<(Slot, String, Hotkey)> {
     list.into_iter().filter(|l| !l.2.trim().is_empty()).filter_map(|(slot, name, key)| Some((slot, name, parse(s, &key).ok()?))).collect()
 }
 pub const PROFILE_KEY: [&str; 2] = ["p", "ActivationHotkey"];
-pub const GROUP_KEYS: [(&str, &str); 3] = [("ForwardsHotkey", "Next"), ("BackwardsHotkey", "Previous"), ("FirstCharHotkey", "First logged-in")];
+pub const GROUP_KEYS: [(&str, &str); 4] = [("ForwardsHotkey", "Next"), ("BackwardsHotkey", "Previous"), ("FirstCharHotkey", "First logged-in"), ("MinimizeHotkey", "Minimize all of them")];
 pub const APP_GROUP_KEYS: [(&str, &str); 2] = [("fkey", "Next"), ("bkey", "Previous")];
 pub const GESTURE_NAMES: [&str; GESTURES.len()] = [
     "Switch to the client",
@@ -942,10 +992,10 @@ impl Field {
     }
     /// Is the switch it depends on set?
     pub fn enabled(&self, s: &Settings) -> bool {
-        let (path, want) = self.needs.strip_prefix('!').map_or((self.needs, true), |p| (p, false));
         let on = |p: &str| crate::settings::on(s.get(&p.split('/').collect::<Vec<_>>()));
+        let set = |p: &str| p.strip_prefix('!').map_or_else(|| on(p), |p| !on(p));
         // text settings also need the text itself
-        self.needs.is_empty() || on(path) == want && (self.needs != FIT_OFF || on(TEXT_ON))
+        self.needs.is_empty() || self.needs.split('|').any(set) && (self.needs != FIT_OFF || on(TEXT_ON))
     }
 }
 
@@ -965,7 +1015,7 @@ mod tests {
                 let v = slot.read(&s);
                 assert!(!s.default_value(&path).is_null(), "{}", f.path);
                 assert!(path[0] == "g" || page.parts.contains(&path[1]), "{}: part missing on {}", f.path, page.name);
-                assert!(f.needs.is_empty() || !s.default_value(&f.needs.trim_start_matches('!').split('/').collect::<Vec<_>>()).is_null(), "{}", f.needs);
+                assert!(f.needs.is_empty() || f.needs.split('|').all(|n| !s.default_value(&n.trim_start_matches('!').split('/').collect::<Vec<_>>()).is_null()), "{}", f.needs);
                 match f.kind {
                     Choice(c) => assert!(c.iter().any(|c| c.1 == v), "{}: {v}", f.path),
                     Switch => {
@@ -994,7 +1044,7 @@ mod tests {
             }
         }
         assert!(crate::settings::Cfg::new(&s).warnings.is_empty());
-        assert_eq!(shortcuts(&s).iter().filter(|h| h.2.same_keys(&Hotkey::parse("^F5", Scope::Always, Action::Quick).unwrap())).count(), 17);
+        assert_eq!(shortcuts(&s).iter().filter(|h| h.2.same_keys(&Hotkey::parse("^F5", Scope::Always, Action::Quick).unwrap())).count(), 19);
     }
     #[test]
     fn rows() {

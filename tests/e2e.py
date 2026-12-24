@@ -114,7 +114,7 @@ class World:
         elif self.app: assert self.app.returncode == 0, f'the program crashed: {self.app.returncode}'
         self.app = None
     def main(self): return next(iter(wins('LivePreviewSwitcher', self.app.pid)), None)
-    def thumbs(self): return {title(h): h for h in wins('LpsThumb', self.app.pid)}
+    def thumbs(self): return {n: h for h in wins('LpsThumb', self.app.pid) if (n := title(h)) != 'Enlarged'}
     def owned(self, cls, name):
         t = self.thumbs()[name]; return next(h for h in wins(cls, self.app.pid) if u.GetWindow(h, 4) == t)
     def border(self, name):

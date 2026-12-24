@@ -92,10 +92,14 @@ pub enum Action {
     First(Vec<String>),
     Quick,
     Previous,
+    /// To the client with the newest alert.
+    Newest,
     LoggedIn,
     Login,
     Programs { id: String, programs: Vec<Program>, step: i32 },
     CloseActive,
+    /// These characters, or all clients.
+    Minimize(Option<Vec<String>>),
     /// Command of the tray menu.
     Command(usize),
     Profile(String),

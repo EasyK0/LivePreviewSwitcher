@@ -46,10 +46,17 @@ Screenshots use made-up demo windows, not real game clients.
 
 - **Live thumbnails** with the character name, the current **solar system** (from the Local chat logs) and the **DPS** (from the combat logs). The text is white and sized to fit the thumbnail, or in the font, size and colour you choose.
 - **Switching** with a click, a hotkey per character or a hotkey per group.
-- **Alerts** from the game logs: attacked by a player or an NPC, faction, officer and capital NPCs, warp disrupted, decloaked, gate jump, fleet invitation, asteroid depleted, mining hold full and more. Each one can show a text, flash the border and play a sound (WAV or MP3).
+- **Alerts** from the game logs: attacked by a player or an NPC, faction, officer and capital NPCs, warp disrupted, decloaked, gate jump, fleet invitation, asteroid depleted, mining hold full, out of ammo, jammed, capacitor empty and more. Each one can show a text, flash the border and play a sound (WAV or MP3).
 - **DPS** in both directions, with an estimate of the incoming damage types.
 - **More hotkeys**: previous client, every logged-in character, login screens, first of a group, hide or pause the thumbnails, click through them, close clients.
 - **Quick Group**: pick characters with the mouse while playing, or leave one out of all groups for a while.
+- **Extras**, all of them off until you turn them on in the settings:
+  - Figures on the thumbnails: ISK per hour from bounties, units mined per hour and how much was lost, session time, CPU and memory of the client. On a strip at the bottom or as lines in the picture.
+  - A client list: one line for each client with its solar system, figures and running alert. A click switches to it. It can also take the place of the thumbnails.
+  - An alert history with the time and the character. A click switches to that client.
+  - The thumbnail under the mouse is shown larger.
+  - Alerts read aloud with the voice of Windows.
+  - Shortcuts to the client with the newest alert and to minimize all clients or one group.
 - **Mouse actions** you choose yourself, automatic placement of new thumbnails, a color for each solar system, own or random names on the thumbnails.
 - **Other programs** (Discord, a browser) with a thumbnail, hotkeys and groups.
 - **Profiles** that can share parts of their settings and have their own hotkey.
@@ -81,7 +88,7 @@ Up to version 1.5.2 there were three AutoHotkey builds. Version 2 replaces them 
 
 The program reads every character's `Documents\EVE\logs\Gamelogs` file while the game writes it and shows the average damage of the last 10 seconds. The number of seconds, incoming damage and the smallest value to show are settings.
 
-DPS and alerts understand the log lines of the English game client only, and the solar system is only tested with it.
+DPS, alerts and the figures from the logs understand the log lines of the English game client only, and the solar system is only tested with it. The program looks only for what you have turned on; when nothing needs the combat logs, it does not open them.
 
 ## Fair play
 
@@ -91,7 +98,7 @@ Windows only lets a program change the active window right after input. For that
 
 The fleet manager uses only the official interface CCP offers for such programs (ESI). It does nothing by itself: every invite, kick and move follows a click or a shortcut of yours, and accepting an invite stays a click in the game.
 
-The program reads only the game's own log files, its settings file and the file of the fleet manager (on the first start also older ones, if you choose them). It also reads the sound files you choose, the names and window titles of the open programs (to find the ones you list), whether Windows is set to light or dark and, for the button that takes over its data, the file of PochvenFleetMaker. It does not write to the registry, and the only program it opens is your browser, for the login of the fleet manager. The program only writes its settings file `EVE-X-Preview.json` with its backups, the file of the fleet manager `EVE-X-Preview-Fleet.json` (a damaged one is kept under another name) and, if you ask for it, the diagnostic log.
+The program reads only the game's own log files, its settings file and the file of the fleet manager (on the first start also older ones, if you choose them). It also reads the sound files you choose, how much computing time and memory the clients use (if you want to see it), the names and window titles of the open programs (to find the ones you list), whether Windows is set to light or dark and, for the button that takes over its data, the file of PochvenFleetMaker. It does not write to the registry, and the only program it opens is your browser, for the login of the fleet manager. The program only writes its settings file `EVE-X-Preview.json` with its backups, the file of the fleet manager `EVE-X-Preview-Fleet.json` (a damaged one is kept under another name) and, if you ask for it, the diagnostic log.
 
 The program uses the internet only for the fleet manager and only after you have logged in a character for it. Then it talks to the two official servers of EVE Online (`login.eveonline.com` and `esi.evetech.net`) and to nobody else. It asks for two rights: to read your fleet and to change it. Your password never reaches the program, and the saved login is encrypted by Windows for your account on this PC. Without a login there is no network traffic at all, also no update check.
 
