@@ -637,6 +637,8 @@ def t_login_screen_of_a_replaced_client(w):
     """The character is logged in on another client: the old one goes back to the login screen and does not stay behind the new one."""
     s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1)); w.start(s); a, X = w.clients[NAMES[0]], NAMES[0]; P = rect(w.thumbs()[X]); w.client('EVE - ' + X); until(lambda: len(wins('LpsThumb', w.app.pid)) == 5, 'the second one'); rename(a, 'EVE')
     until(lambda: '' in w.thumbs(), 'login screen'); time.sleep(0.2); assert rect(w.thumbs()[X]) == P != rect(w.thumbs()['']), 'moved aside'
+    u.PostMessageW(a, 0x10, 0, 0); w.stop(); X = NAMES[1]; s['_Profiles']['T']['Thumbnail Positions'][X] = dict(x=60, y=50, width=260, height=150); w.start(s); r = rect(w.thumbs()[X]); assert r[:2] == (60, 50); rename(w.clients[X], 'EVE')
+    until(lambda: '' in w.thumbs(), 'login screen'); time.sleep(0.2); assert rect(w.thumbs()['']) == r, 'thumbnails laid over each other stay so'
 
 def t_window_made_again(w):
     """A new window right after another one was closed takes its place, although the old thumbnail is still there for a moment."""
