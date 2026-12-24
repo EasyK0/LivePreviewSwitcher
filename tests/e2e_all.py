@@ -708,7 +708,7 @@ def t_alerts(w):
     log = Log(w, NAMES[1]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5)
     log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[1]) == '2196F3', 'alert border'); until(lambda: edge(w, NAMES[1]) != '2196F3', 'it ends'); assert edge(w, NAMES[2]) != '2196F3'
     log.write('(combat) <color=0xffffffff><b>Warp scramble attempt</b> <color=0x77ffffff><font size=10>from</font> <b>Test Pilot</b> <font size=10>to <b>you!</b>'); until(lambda: edge(w, NAMES[1]) == 'F2FF00', 'second alert')
-    w.tap('f14'); w.active(NAMES[1]); until(lambda: edge(w, NAMES[1]) == 'E36A0D' and edge(w, NAMES[1], 5) != 'F2FF00', 'switching ends it'); time.sleep(0.6); assert 'sound could not' not in open(os.path.join(w.dir, 'EVE-X-diag.log')).read()
+    w.tap('f14'); w.active(NAMES[1]); until(lambda: edge(w, NAMES[1]) == 'E36A0D' and edge(w, NAMES[1], 5) != 'F2FF00', 'switching ends it'); time.sleep(0.6); assert not SOUND or not said(w)
 
 def t_alerts_at_once(w):
     """Two alerts in one reading: both are heard, each kind once. A sound that is not there is told in the log."""
@@ -759,6 +759,7 @@ def columns(pixels): return max(x for x, _ in pixels) - min(x for x, _ in pixels
 def looks(look=(), **sections):
     """Test settings with thumbnails that show nothing of what is behind them."""
     s = new(**sections); ts(s).update(ThumbnailOpacity=100, **dict(look)); return s
+SOUND = C.WinDLL('winmm').waveOutGetNumDevs() > 0  # the machines of GitHub have none
 def said(w): return open(os.path.join(w.dir, 'EVE-X-diag.log')).read().count('sound could not')
 JUMP = '(None) Jumping from Kino to Archee'; SCRAM = '(combat) <b>Warp scramble attempt</b> from <b>Test Pilot</b> to <b>you!</b>'
 def hit(damage, way, weapon='Gun'): return f'(combat) <color=0xff00ffff><b>{damage}</b> <color=0x77ffffff><font size=10>{way}</font> <b><color=0xffffffff>Test Target</b><font size=10><color=0x77ffffff> - {weapon} - Hits'
@@ -864,7 +865,7 @@ def t_kinds_of_sound_files(w):
     def wav(name, tag, channels, bits): size = channels * bits // 8; data = (b'\x80' if bits == 8 else b'\0') * size * 4410; head = struct.pack('<HHIIHH', tag, channels, 22050, 22050 * size, size, bits); f = os.path.join(w.dir, name); open(f, 'wb').write(b'RIFF' + struct.pack('<I', 36 + len(data)) + b'WAVEfmt ' + struct.pack('<I', 16) + head + b'data' + struct.pack('<I', len(data)) + data); return f
     files = [wav('8 bit.wav', 1, 1, 8), wav('a#b.wav', 1, 2, 16), wav('a%20b.wav', 1, 1, 24), wav('\u00fc\u0142.wav', 3, 2, 32), wav('48.wav', 1, 2, 16)]; kinds = {'gateJumped': JUMP, 'warpDisrupted': SCRAM, 'decloaked': 'Your cloak deactivates', 'fleetRegrouped': 'Regrouping', 'undockedFromNPCStation': 'Undocking from Station', 'conduited': 'A Conduit Field activated by'}
     s = looks(Game_Logs_Monitoring=dict(monitoredEvents=events(**{k: dict(sound=f, color=f'20{i}0FF') for i, (k, f) in enumerate(zip(kinds, files + ['no.wav']))}), monitoringInterval=100, flashBorderInterval=60000)); s['global_Settings'].update(MaxSimultaneousSounds=16, SoundRepeatTimeout=0); log = Log(w, NAMES[1]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5)
-    for i, text in enumerate(kinds.values()): log.write(text); until(lambda: edge(w, NAMES[1]) == f'20{i}0FF', f'alert {i}'); time.sleep(0.5); assert said(w) == (i == 5), files[i:i + 1]
+    for i, text in enumerate(kinds.values()): log.write(text); until(lambda: edge(w, NAMES[1]) == f'20{i}0FF', f'alert {i}'); time.sleep(0.5); assert not SOUND or said(w) == (i == 5), files[i:i + 1]
 
 def t_changes_behind_a_hidden_thumbnail(w):
     """Text and border are right at once when the thumbnails come back."""
@@ -933,6 +934,19 @@ def t_commands_of_the_tray_menu(w):
     p = until(lambda: (p := w.profile()) and p['Thumbnails Behavior'].get('AutoSaveThumbnailPositions') and p, 'saved'); assert p['Client Settings']['MinimizeInactiveClients'] and p['Client Settings']['dontCloseActiveClient'] and p['Thumbnails Behavior']['LockThumbnailPositions']; w.stop(); w.start(keep=True); w.focus(a)
     r = rect(w.thumbs()[NAMES[1]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 50, c[1] + 200)); assert rect(w.thumbs()[NAMES[1]]) == r, 'locked'; assert w.menu(names[0]); w.focus(a); e2e.drag(w, c, (c[0] + 50, c[1] + 200)); until(lambda: w.profile()['Thumbnail Positions'][NAMES[1]]['y'] == r[1] + 200, 'saved by itself')
     w.click(NAMES[2]); w.active(NAMES[2]); until(lambda: u.IsIconic(a), 'the one before is minimized'); w.menu('Close all EVE Clients'); until(lambda: not u.IsWindow(a), 'closed'); time.sleep(0.4); assert u.IsWindow(w.clients[NAMES[2]]), 'the active one stays'; w.clients = {NAMES[2]: w.clients[NAMES[2]]}
+
+def t_released_while_busy(w):
+    """A moved thumbnail ends where the button was released."""
+    w.start(looks()); w.focus(w.clients[NAMES[0]]); x, y, *_ = rect(w.thumbs()[NAMES[1]]); c = w.center(NAMES[1]); busy_drag(w, c, (c[0] + 100, c[1] + 200)); now = lambda: rect(w.thumbs()[NAMES[1]])[:2]; until(lambda: now() == (x + 100, y + 200), lambda: f'released at {(x + 100, y + 200)}, is at {now()}')
+
+def t_busy_taskbar(w):
+    """The thumbnails do not wait for a taskbar that is busy, like right after the logon. The icon comes later."""
+    if not os.environ.get('GITHUB_ACTIONS'): return  # not on a computer somebody works with
+    class Icon(C.Structure): _fields_ = [('size', W.DWORD), ('window', W.HWND), ('id', W.UINT), ('guid', C.c_byte * 16)]
+    icon = lambda: C.WinDLL('shell32').Shell_NotifyIconGetRect(C.byref(Icon(C.sizeof(Icon), w.main(), 1)), C.byref(W.RECT())) >= 0
+    p = W.DWORD(); u.GetWindowThreadProcessId(wins('Shell_TrayWnd')[0], p); s = looks(); t = time.perf_counter()
+    with frozen(p.value): w.start(s); t = time.perf_counter() - t; assert not icon()
+    assert t < 2, f'{t:.1f} s'; until(icon, 'icon', 9)
 
 def t_pictures_one_after_another(w):
     """They come one by one at the start, but are not taken away for a changed setting."""
@@ -1044,8 +1058,9 @@ def fleet(w, inside=PILOTS[:3] + PILOTS[4:10], saved=None, settings=None):
     if saved is not None:
         with open(w.fleet, 'w', encoding='utf-8') as f: json.dump(dict(chars={str(FIRST): dict(name=PILOTS[0], refresh=protect(f'token {FIRST}'))}, **saved), f)
     w.start(settings or new()); s = Gui(w)
-    if saved is not None: until(lambda: s.has('"In the fleet"'), 'fleet', 5)
+    if saved is not None: until(lambda: members_shown(s), 'fleet', 5)
     return s, w.game
+def members_shown(s): return s.has('"In the fleet"') and not s.has('The members of your fleet are shown here')
 def names_of(s): return [i[5][9:-2] for i in s.items() if i[5].startswith('Heading("')]
 def drag_to(s, act, place, dx=30, dy=10):
     """Carries something with the real mouse."""
@@ -1057,13 +1072,13 @@ def drag_to(s, act, place, dx=30, dy=10):
 def t_fleet_login(w):
     s, game = fleet(w); s.page('Members'); assert s.has('Log in a character'); time.sleep(0.4); assert not game.calls, 'nothing is sent before a login'
     w.focus(w.clients[NAMES[0]]); w.tap('ctrl', 'alt', 'f10'); assert 'down 79' in w.keys(w.clients[NAMES[0]]) or 'alt-down 79' in w.keys(w.clients[NAMES[0]]), 'no shortcuts before a login'
-    s.click('Fleet(Login)'); until(lambda: s.has('"In the fleet"') and not s.has('Working'), 'fleet', 8); until(lambda: 'is logged in' in game.said, 'text in the browser'); assert set(PILOTS[:10]) <= set(names_of(s)), names_of(s)
+    s.click('Fleet(Login)'); until(lambda: members_shown(s) and not s.has('Working'), 'fleet', 8); until(lambda: 'is logged in' in game.said, 'text in the browser'); assert set(PILOTS[:10]) <= set(names_of(s)), names_of(s)
     assert s.has('Boss: Aria Voss') and s.has('9 in the fleet') and s.has('1 outside') and s.has('4 clients running'); text = open(w.fleet, encoding='utf-8').read(); assert 'token' not in text and 'x.' not in text, 'the login is saved encrypted'
-    s.page('Characters and shortcuts'); s.click(f'Fleet(Forget({FIRST}))', False); assert PILOTS[0] in w.answer(1); until(lambda: s.has('Log in a character'), 'no login'); assert json.load(open(w.fleet, encoding='utf-8'))['chars'] == {}
+    s.page('Characters and shortcuts'); s.click(f'Fleet(Forget({FIRST}))', False); assert PILOTS[0] in w.answer(1); until(lambda: s.has('Log in a character'), 'no login'); assert load(w.fleet)['chars'] == {}
 
 def t_fleet_kick_and_invite(w):
     s, game = fleet(w, saved={}); s.click(f'Fleet(Mark({pid("Elin Marsh")}))'); s.click(f'Fleet(Mark({pid("Finn Tarrow")}))'); assert s.has('2 selected'); s.click('Fleet(NewGroup)'); s.type('', 'Out'); until(lambda: s.has('Input("Out")'), 'group')
-    s.type('Edit(Fleet(GroupName("Out"))', 'Payout', 0); s.click('Fleet(KickGroup('); until(lambda: 'Elin Marsh' not in game.inside() and 'Finn Tarrow' not in game.inside() and len(game.inside()) == 7, 'kicked by a click right after the new name'); until(lambda: json.load(open(w.fleet, encoding='utf-8'))['groups'] == {'Payout': [1004, 1005]}, 'saved')
+    s.type('Edit(Fleet(GroupName("Out"))', 'Payout', 0); s.click('Fleet(KickGroup('); until(lambda: 'Elin Marsh' not in game.inside() and 'Finn Tarrow' not in game.inside() and len(game.inside()) == 7, 'kicked by a click right after the new name'); until(lambda: load(w.fleet)['groups'] == {'Payout': [1004, 1005]}, 'saved')
     s.page('Members'); until(lambda: s.has('2 pilots'), 'invite back'); s.click('Fleet(Command(InviteBack))'); until(lambda: set(game.invites) == {1004, 1005}, 'invited'); until(lambda: 'Elin Marsh' in names_of(s) and s.has('Waiting for Accept'), 'waiting'); time.sleep(1.1); game.accept('Elin Marsh'); until(lambda: s.has('Elin Marsh is in the fleet'), 'accepted', 9)
     s.click(f'Fleet(Kick({pid("Gwen Holt")}))'); until(lambda: 'Gwen Holt' not in game.inside(), 'kicked'); s.type('Edit(Fleet(Invite)', 'pike danner'); until(lambda: pid('Pike Danner') in game.invites and 'Pike Danner' in names_of(s), 'invited by name'); s.type('Edit(Fleet(Invite)', 'Nobody Here'); until(lambda: s.has('no character named Nobody Here'), 'unknown name')
     s.page('Groups'); s.click('Fleet(DeleteGroup("Payout"))', False); w.answer(2); assert s.has('Input("Payout")'); s.click('Fleet(DeleteGroup("Payout"))', False); w.answer(1); until(lambda: s.has('No groups yet'), 'deleted')
@@ -1076,7 +1091,7 @@ def t_fleet_shortcuts(w):
         for k in keys: key(k, True); time.sleep(0.015)
         for k in keys[::-1]: key(k, False)
     press('ctrl', 'alt', 'f8'); until(lambda: len(game.inside()) == 8, 'also with the settings window in front', 5); time.sleep(1.1); game.join(1006, {}); until(lambda: 'Gwen Holt' in names_of(s), 'back', 9)
-    s.click('Edit(Fleet(Invite)'); until(s.field, 'input field'); press('ctrl', 'alt', 'f8'); stays(lambda: len(game.inside()) == 9, 'not while typing', 0.6); u.PostMessageW(s.field(), 0x100, 0x1B, 1); until(lambda: not s.field(), 'input ended'); s.page('Groups'); s.click('Fleet(UseGroup("Out"))'); until(lambda: json.load(open(w.fleet, encoding='utf-8'))['settings']['hotkey_group'] == 'Out', 'saved'); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); w.focus(w.clients[NAMES[0]])
+    s.click('Edit(Fleet(Invite)'); until(s.field, 'input field'); press('ctrl', 'alt', 'f8'); stays(lambda: len(game.inside()) == 9, 'not while typing', 0.6); u.PostMessageW(s.field(), 0x100, 0x1B, 1); until(lambda: not s.field(), 'input ended'); s.page('Groups'); s.click('Fleet(UseGroup("Out"))'); until(lambda: load(w.fleet)['settings']['hotkey_group'] == 'Out', 'saved'); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); w.focus(w.clients[NAMES[0]])
     w.tap('ctrl', 'alt', 'f8'); until(lambda: len(game.inside()) == 7, 'group kicked', 5); w.tap('ctrl', 'alt', 'f9'); until(lambda: set(game.invites) == {1004, 1005}, 'invited back', 5); w.tap('ctrl', 'alt', 'f10'); until(lambda: pid(NAMES[3]) in game.invites, 'running clients invited', 5)
     assert game.seat(NAMES[0])[0] == 'wing_commander', 'the boss makes room'; assert not [k for k in w.keys(w.clients[NAMES[0]]) if k.split()[1] in ('77', '78', '79')], 'the game does not see the shortcuts'
 
@@ -1102,7 +1117,7 @@ def t_fleet_buttons(w):
 def t_fleet_buttons_moved(w):
     """The buttons are moved like thumbnails, snap to each other, keep their place in all profiles and hide together with the thumbnails."""
     c = new(); c['global_Settings']['Fleet'] = dict(KickGroupButton=1, ArrangeButton=1, ButtonLayout='separate'); ts(c)['HideThumbnailsOnLostFocus'] = 1; s, game = fleet(w, saved={}, settings=c); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); w.focus(w.clients[NAMES[0]]); until(lambda: len(on_screen(w)) == 2, 'shown with a client in front')
-    place = lambda n: rect(on_screen(w)[n]); x, y, a, b = place('KickGroup'); drag(w, (x + 20, y + 10), (420, 510)); until(lambda: place('KickGroup') == (400, 500, a, b), lambda: f"moved, {place('KickGroup')}"); assert fg() == w.clients[NAMES[0]], 'the game keeps the focus'
+    place = lambda n: rect(on_screen(w)[n]); x, y, a, b = place('KickGroup'); busy_drag(w, (x + 20, y + 10), (420, 510)); until(lambda: place('KickGroup') == (400, 500, a, b), lambda: f"moved, {place('KickGroup')}"); assert fg() == w.clients[NAMES[0]], 'the game keeps the focus'
     x, y, _, _ = place('Arrange'); drag(w, (x + 20, y + 10), (400 + a + 20 + 6, 510 + 5)); until(lambda: place('Arrange') == (400 + a, 500, a, b), lambda: f"snapped, {place('Arrange')}"); until(lambda: w.saved()['global_Settings']['Fleet'].get('ButtonPlaces', {}).get('Arrange') == dict(x=400 + a, y=500), 'saved')
     w.menu('Profiles', 'Default'); w.focus(w.clients[NAMES[1]]); until(lambda: len(on_screen(w)) == 2 and place('KickGroup')[:2] == (400, 500), 'the same place in another profile'); w.menu('Profiles', 'T'); o = w.client('Other', w.other); w.focus(o); until(lambda: not on_screen(w), 'hidden with the thumbnails'); w.focus(w.clients[NAMES[1]]); until(lambda: len(on_screen(w)) == 2, 'back')
     for n in NAMES: u.PostMessageW(w.clients[n], 0x10, 0, 0)
@@ -1117,19 +1132,19 @@ def t_fleet_layout(w):
     P = lambda n, free=True: f'Fleet(Carry(Pilot({pid(n)}, {str(free).lower()})'
     drag_to(s, P(PILOTS[0]), 'Fleet(Spot(Fleet))'); drag_to(s, P(PILOTS[1]), 'Fleet(Spot(Wing(1)))'); drag_to(s, P(PILOTS[2]), 'Fleet(Spot(Squad(1, 1)))'); drag_to(s, P(PILOTS[4]), 'Fleet(Spot(Members(1, 1)))', 40, 75); assert all(s.find(P(PILOTS[i], False)) for i in (0, 1, 2, 4)), 'seats'
     s.click('Fleet(Spot(Members(0, 0)))'); s.click(P(PILOTS[5])); drag_to(s, P(PILOTS[4], False), 'Fleet(Spot(List))', 60, 300); assert s.find(P(PILOTS[4])), 'back in the list'
-    s.type('Edit(Fleet(Folder)', 'Pack'); until(lambda: s.has('Heading("Pack")'), 'folder'); drag_to(s, P(PILOTS[6]), 'Fleet(Spot(Folder("Pack")))', 20, 12); drag_to(s, P(PILOTS[7]), 'Fleet(Spot(Folder("Pack")))', 20, 12); until(lambda: json.load(open(w.fleet, encoding='utf-8'))['folders'] == {'Pack': [1006, 1007]}, 'folder saved')
+    s.type('Edit(Fleet(Folder)', 'Pack'); until(lambda: s.has('Heading("Pack")'), 'folder'); drag_to(s, P(PILOTS[6]), 'Fleet(Spot(Folder("Pack")))', 20, 12); drag_to(s, P(PILOTS[7]), 'Fleet(Spot(Folder("Pack")))', 20, 12); until(lambda: load(w.fleet)['folders'] == {'Pack': [1006, 1007]}, 'folder saved')
     drag_to(s, 'Fleet(Carry(Folder("Pack")', 'Fleet(Spot(Members(1, 0)))', 40, 60); assert s.has('Pack: 2 pilots added') and s.has('6 of 256 pilots')
     s.pick('Fleet(EditFolder("Pack"))', 'Rename'); s.type('', 'Pack 2'); until(lambda: s.has('Heading("Pack 2")'), 'renamed'); s.click('Fleet(Carry(Folder("Pack 2")'); until(lambda: s.has('Caret(false)') or not s.has('Caret(true)'), 'shut')
     i = next(i for i in s.items() if i[5].startswith('MenuPage("Groups"')); s.click(i[6][5:-1], False); assert 'without saving' in w.answer(2); assert s.has('Title("Layout")'), 'stays'
-    s.click('Fleet(Save)'); until(lambda: s.has('Heading("Site")'), 'saved'); l = json.load(open(w.fleet, encoding='utf-8'))['layouts']['Site']; assert l['squads'] == [1, 2] and len(l['pilots']) == 6, l
+    s.click('Fleet(Save)'); until(lambda: s.has('Heading("Site")'), 'saved'); l = load(w.fleet)['layouts']['Site']; assert l['squads'] == [1, 2] and len(l['pilots']) == 6, l
     s.click('Fleet(Arrange("Site"))'); until(lambda: 'Working' not in str(s.items()) and s.has('Used for invites') or game.seat(PILOTS[2]) == ('squad_commander', 1, 1), 'arranged', 8); until(lambda: (game.seat(PILOTS[0])[0], game.seat(PILOTS[1]), game.seat(PILOTS[2]), game.seat(PILOTS[6]), game.seat(PILOTS[5])) == ('fleet_commander', ('wing_commander', 1, -1), ('squad_commander', 1, 1), ('squad_member', 1, 0), ('squad_member', 0, 0)), lambda: f'{[game.seat(p) for p in game.inside()]}', 8)
-    s.click('Fleet(Design("Site"))'); s.click('Fleet(RemoveWing(1))'); s.click('Fleet(Cancel)', False); w.answer(1); until(lambda: s.has('Heading("Site")'), 'left'); assert len(json.load(open(w.fleet, encoding='utf-8'))['layouts']['Site']['pilots']) == 6, 'not saved'
+    s.click('Fleet(Design("Site"))'); s.click('Fleet(RemoveWing(1))'); s.click('Fleet(Cancel)', False); w.answer(1); until(lambda: s.has('Heading("Site")'), 'left'); assert len(load(w.fleet)['layouts']['Site']['pilots']) == 6, 'not saved'
 
 def t_fleet_take_over(w):
     """Logins, groups and settings of PochvenFleetMaker; its own file stays as it is."""
     old = os.path.join(w.dir, 'PochvenFleetMaker', 'data.json'); os.makedirs(os.path.dirname(old))
     with open(old, 'w', encoding='utf-8') as f: json.dump(dict(chars={str(FIRST): dict(name=PILOTS[0], refresh=protect(f'token {FIRST}'))}, groups={'Out': [1004]}, settings=dict(boss_position='squad', hotkeys=dict(kick_group='Ctrl+Alt+K', invite_back='Ctrl+Shift+F9'))), f)
-    before = open(old, 'rb').read(); s, game = fleet(w); s.page('Members'); s.click('Fleet(TakeOver)'); until(lambda: s.has('"In the fleet"'), 'fleet', 8); f = until(lambda: (f := w.saved()['global_Settings'].get('Fleet')) and f.get('BossPosition') == 'squad' and f, 'settings saved'); assert (f['InviteBackHotkey'], f.get('KickGroupHotkey', '^!F8')) == ('^+F9', '^!F8'), f
+    before = open(old, 'rb').read(); s, game = fleet(w); s.page('Members'); s.click('Fleet(TakeOver)'); until(lambda: members_shown(s), 'fleet', 8); f = until(lambda: (f := w.saved()['global_Settings'].get('Fleet')) and f.get('BossPosition') == 'squad' and f, 'settings saved'); assert (f['InviteBackHotkey'], f.get('KickGroupHotkey', '^!F8')) == ('^+F9', '^!F8'), f
     s.page('Groups'); assert s.has('Input("Out")') and open(old, 'rb').read() == before; s.page('Characters and shortcuts'); assert s.has('Input("Ctrl + Shift + F9")') and not s.find('Apply') and s.find('Fleet(TakeOver)'), 'also after a login'
 
 def t_fleet_no_answer(w):
@@ -1146,8 +1161,8 @@ def t_fleet_exit_while_waiting(w):
     """What was saved last is on the disk, also when the servers let the program wait."""
     s, game = fleet(w, saved={}); s.page('Layouts'); s.click('Fleet(Design(""))'); s.type('Edit(Fleet(Design)', 'Late'); drag_to(s, f'Fleet(Carry(Pilot({pid(PILOTS[4])}, true)', 'Fleet(Spot(Squad(0, 0)))'); n = len(game.calls); game.broken = 'slow'; until(lambda: len(game.calls) > n, 'request that hangs', 9)
     s.type('Edit(Fleet(Folder)', 'Pack'); assert s.has('Heading("Pack")'), 'folder shown at once'; open_ = str(s.items()).count('Caret(true)'); s.click('Fleet(Carry(Folder("Pack")'); assert str(s.items()).count('Caret(true)') != open_, 'shut at once'
-    s.click('Fleet(Save)'); s.click('Fleet(UseLayout("Late"))'); assert s.has('Heading("Late")') and s.has('Stop using it') and 'Late' not in json.load(open(w.fleet, encoding='utf-8')).get('layouts', {}), 'shown, not saved yet'
-    w.stop(); f = json.load(open(w.fleet, encoding='utf-8')); assert 'Late' in f['layouts'] and f['folders'] == {'Pack': []} and f['settings']['layout'] == 'Late', f
+    s.click('Fleet(Save)'); s.click('Fleet(UseLayout("Late"))'); assert s.has('Heading("Late")') and s.has('Stop using it') and 'Late' not in load(w.fleet).get('layouts', {}), 'shown, not saved yet'
+    w.stop(); f = load(w.fleet); assert 'Late' in f['layouts'] and f['folders'] == {'Pack': []} and f['settings']['layout'] == 'Late', f
 
 def t_fleet_full(w):
     """256 pilots, also in the smallest window."""
@@ -1164,8 +1179,8 @@ def t_fleet_logins_and_old_connections(w):
     try:
         game.RequestHandlerClass.timeout = 2; authorize = game.RequestHandlerClass.authorize
         def slow(self, q): c = socket.create_connection(('127.0.0.1', 8766)); idle.append(c); authorize(self, q)
-        game.RequestHandlerClass.authorize = slow; s.click('Fleet(Login)'); until(lambda: s.has('"In the fleet"') and not s.has('Working'), 'fleet', 14); assert len(idle) == 1
-        game.login = pid('Bram Kestrel'); s.page('Characters and shortcuts'); s.click('Fleet(Login)'); until(lambda: len(json.load(open(w.fleet, encoding='utf-8'))['chars']) == 2, lambda: f'second login, {[i[5] for i in s.items() if "8766" in i[5]]}', 14); assert not s.has('8766')
+        game.RequestHandlerClass.authorize = slow; s.click('Fleet(Login)'); until(lambda: members_shown(s) and not s.has('Working'), 'fleet', 14); assert len(idle) == 1
+        game.login = pid('Bram Kestrel'); s.page('Characters and shortcuts'); s.click('Fleet(Login)'); until(lambda: len(load(w.fleet)['chars']) == 2, lambda: f'second login, {[i[5] for i in s.items() if "8766" in i[5]]}', 14); assert not s.has('8766')
         s.page('Groups'); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); time.sleep(4); w.focus(w.clients[NAMES[0]]); n = len(game.invites); w.tap('ctrl', 'alt', 'f10'); until(lambda: pid(NAMES[3]) in game.invites, 'invited after a pause', 6)
     finally: game.RequestHandlerClass.timeout = old; game.RequestHandlerClass.authorize = authorize; [c.close() for c in idle]
 
