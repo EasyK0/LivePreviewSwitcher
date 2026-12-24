@@ -385,7 +385,14 @@ impl Page_<'_> {
         let value = slot.read(&self.ui.draft);
         let warn = match kind {
             Kind::Key => self.also(slot),
-            Kind::Folder if !value.is_empty() && !on_network(&value) && !std::path::Path::new(&value).is_dir() => "This folder is not there.".into(),
+            Kind::Folder if !value.is_empty() && !on_network(&value) => {
+                let sub = if matches!(slot, Slot::Path(p) if p[2] == "gameLogsDirectory") { "Gamelogs" } else { "Chatlogs" };
+                let log = |f: std::io::Result<std::fs::DirEntry>| f.is_ok_and(|f| f.path().extension().is_some_and(|e| e == "txt"));
+                match std::fs::read_dir(crate::win::entered_dir(&value, sub)) {
+                    Err(_) => "This folder is not there.".into(),
+                    Ok(mut files) => if files.any(log) { "" } else { "There are no logs of the game in this folder." }.into(),
+                }
+            }
             _ => String::new(),
         };
         if kind == Kind::Lines {
@@ -1834,7 +1841,7 @@ fn run(act: Act, r: Box4) {
                 Order::SaveThumbs | Order::SaveClients | Order::Recover if other => Some("Click Apply first: this profile is not in use yet.".into()),
                 Order::SaveThumbs => app::with(|a| a.save_thumb_positions()).map(|_| "The thumbnail positions are saved.".to_string()),
                 Order::SaveClients => app::with(|a| a.save_client_positions()).map(|_| "The client positions are saved.".to_string()),
-                Order::Recover => app::with(|a| a.recover()).map(|n| if n == 0 { "All thumbnails are on the screen.".into() } else { format!("Thumbnails brought back: {n}.") }),
+                Order::Recover => app::with(|a| a.recover()).map(|n| if n == 0 { "No thumbnail is outside the screens.".into() } else { format!("Thumbnails brought back: {n}.") }),
                 Order::ResetSizes => {
                     change(|u| {
                         u.sizes = Some(u.draft.profile());

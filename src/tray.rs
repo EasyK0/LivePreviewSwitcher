@@ -240,7 +240,7 @@ pub fn command(id: usize) {
         }
         RECOVER => {
             let n = app::with(|a| a.recover()).unwrap_or(0);
-            tip(&if n == 0 { "All thumbnails are on the screen".to_string() } else { format!("Thumbnails brought back: {n}") });
+            tip(&if n == 0 { "No thumbnail is outside the screens".to_string() } else { format!("Thumbnails brought back: {n}") });
         }
         id if SWITCHES.iter().any(|s| s.0 == id) => {
             let s = SWITCHES.iter().find(|s| s.0 == id).unwrap();

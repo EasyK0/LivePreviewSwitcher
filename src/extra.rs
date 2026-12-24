@@ -171,12 +171,23 @@ impl Extra {
                 volume: num(&["p", LOGS, "monitoredEvents", EVENTS[i].0, "soundVolume"], 0, 300),
             })
             .collect();
+        // the same line in another spelling is the same program
+        let mut known: Vec<Program> = vec![];
+        let mut one = |p: Program| {
+            let small = |p: &Program| (p.0.to_lowercase(), p.1.to_lowercase());
+            if let Some(k) = known.iter().find(|k| small(k) == small(&p)) {
+                return k.clone();
+            }
+            known.push(p.clone());
+            p
+        };
+        let programs = program_rows(s).into_iter().filter(|(p, _)| !p.0.is_empty()).map(|(p, key)| (one(p), key)).collect();
         let program_groups = s.keys(&["p", "Non-EVE Applications", "NonEVEGroups"]).into_iter().map(|name| {
             let part = |k: &str| s.list(&["p", "Non-EVE Applications", "NonEVEGroups", &name, k]);
             let key = |k: &str| text(s.get(&["p", "Non-EVE Applications", "NonEVEGroups", &name, k]));
             let (exes, titles) = (part("exe"), part("title"));
             let programs = exes.iter().enumerate().map(|(i, e)| (e.trim().to_string(), titles.get(i).map_or(String::new(), |t| t.trim().to_string())));
-            ProgramGroup { programs: programs.filter(|p| !p.0.is_empty()).collect(), next: key("fkey"), previous: key("bkey"), name }
+            ProgramGroup { programs: programs.filter(|p| !p.0.is_empty()).map(&mut one).collect(), next: key("fkey"), previous: key("bkey"), name }
         });
         let names = |path: &[&str]| s.list(path).iter().map(|n| clean_title(n.trim()).to_lowercase()).collect::<HashSet<_>>();
         Extra {
@@ -217,7 +228,7 @@ impl Extra {
             keep_excluded_open: flag(KEYS, "DontCloseDisabledClients"),
             keep_quick_open: flag(KEYS, "DontCloseQuickGroupClients"),
             dont_close: names(&["p", "Client Settings", "DontCloseClients"]),
-            programs: program_rows(s).into_iter().filter(|(p, _)| !p.0.is_empty()).collect(),
+            programs,
             program_groups: program_groups.collect(),
             system_colors: flag(LOGS, "systemColorsEnabled"),
             alerts,

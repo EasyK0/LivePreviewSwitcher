@@ -340,7 +340,7 @@ impl App {
                 self.timer(TIMER_SAVE, 1000);
                 diag::log(&format!("save failed: {e}"));
                 if self.save_errors == 3 {
-                    self.warnings.push(format!("{NOT_SAVED}: {e}\n\nMove the program to a folder you can write to."));
+                    self.warnings.push(format!("{NOT_SAVED}: {e}\n\nClose the program that has the file open, take the mark \"Read-only\" off the file, or move this program to a folder you can write to."));
                     post(APP_WARN, 0, 0);
                 }
             }
@@ -511,12 +511,12 @@ impl App {
         found.sort_by_key(|f| self.old.iter().position(|o| o.0 == f.0).unwrap_or(usize::MAX));
         // windows of programs whose title fits another line of the list now
         let line = |c: &Client| found.iter().find(|f| f.0 == c.eve && f.1 != c.program).map(|f| f.1.clone());
-        let lines: Vec<(usize, String)> = self.clients.iter().enumerate().filter_map(|(i, c)| Some((i, line(c)?))).collect();
-        for (i, program) in &lines {
+        let lines: Vec<(usize, String, bool)> = self.clients.iter().enumerate().filter_map(|(i, c)| Some((i, line(c)?, self.never_shown(i)))).collect();
+        for (i, program, _) in &lines {
             self.clients[*i].program.clone_from(program);
         }
-        for (i, _) in lines {
-            if self.saved_place(i).is_some() {
+        for (i, _, hidden) in lines {
+            if hidden || self.saved_place(i).is_some() {
                 self.go_home(i);
             }
             self.set_text(i);
@@ -1990,6 +1990,7 @@ fn client_place(eve: HWND) -> (Rect4, bool) {
 /// the one it has (`old`); otherwise it gets the one with exactly its title or the top one. Lines without a window
 /// of their own come last and share one.
 fn own_windows(mut lines: Vec<&Program>, old: &[(Program, isize)], windows: &[(HWND, String, String)]) -> Vec<(Program, isize)> {
+    let old: Vec<_> = old.iter().filter(|o| lines.contains(&&o.0)).collect();
     let fits = |p: &Program, w: usize| windows[w].1 == p.0.to_lowercase() && windows[w].2.to_lowercase().contains(&p.1.to_lowercase());
     let had = |p: &Program| old.iter().position(|o| o.0 == *p && (0..windows.len()).any(|w| windows[w].0 as isize == o.1 && fits(p, w)));
     lines.sort_by_cached_key(|p| (p.1.is_empty(), had(p).unwrap_or(usize::MAX), Reverse(p.1.len()), *p));
@@ -1999,10 +2000,10 @@ fn own_windows(mut lines: Vec<&Program>, old: &[(Program, isize)], windows: &[(H
     let mut owner: Vec<Option<usize>> = vec![None; windows.len()];
     let best = |line: usize, w: usize, taken: bool| {
         let had = |own: bool| old.iter().any(|o| o.1 == windows[w].0 as isize && (o.0 == *lines[line]) == own);
-        if had(true) && !taken { 0 } else if windows[w].2 == lines[line].1 { 1 } else { 2 + (taken || had(false)) as i32 }
+        (if had(true) && !taken { 0 } else if windows[w].2 == lines[line].1 { 1 } else { 2 }, taken || had(false))
     };
     // a window that is taken is given away when its line can have another one
-    fn give(line: usize, choice: &[Vec<usize>], best: &dyn Fn(usize, usize, bool) -> i32, owner: &mut [Option<usize>], seen: &mut [bool]) -> bool {
+    fn give(line: usize, choice: &[Vec<usize>], best: &dyn Fn(usize, usize, bool) -> (i32, bool), owner: &mut [Option<usize>], seen: &mut [bool]) -> bool {
         while let Some(w) = choice[line].iter().copied().filter(|w| !seen[*w]).min_by_key(|w| best(line, *w, owner[*w].is_some())) {
             seen[w] = true;
             if owner[w].is_none_or(|o| give(o, choice, best, owner, seen)) {
@@ -2185,6 +2186,9 @@ mod tests {
         assert_eq!(windows_of(&["", "Mail"], old, &[(1, "Mail")]), [1, 1]);
         assert_eq!(old[0].0.1, "Mail");
         assert_eq!(windows_of(&["", "Mail"], old, &[(1, "Mail"), notes]), [3, 1]);
+        // a line that was changed has the window of the old one, and of two with the same title the free one is taken
+        assert_eq!(windows_of(&["Browser"], &mut vec![(("A.exe".into(), "Mail".into()), 2)], &[mail, dotlan]), [2]);
+        assert_eq!(windows_of(&["Not", "Notes"], &mut vec![(("A.exe".into(), "Not".into()), 3), (("A.exe".into(), "Notes".into()), 3)], &[notes, (6, "Notes")]), [3, 6]);
         // a window that comes to the front changes nothing
         assert_eq!(windows_of(&["", "Mail"], old, &[notes, (1, "Mail")]), [3, 1]);
     }
