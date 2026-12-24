@@ -164,6 +164,13 @@ impl Hotkey {
         }
         Ok(h)
     }
+    /// Of several hotkeys for the same key press the smallest wins: it names the most modifiers, then the key
+    /// more exactly ("Enter" is also the one on the number pad), then the side of the modifiers.
+    fn rank(&self) -> (Reverse<u32>, usize, Reverse<u32>) {
+        let k = self.key;
+        let vague = [k.sc == 0, k.ext.is_none(), matches!(k.vk, 0x10..=0x12)].iter().filter(|v| **v).count();
+        (Reverse(self.any.count_ones() + self.side.count_ones()), vague, Reverse(self.side.count_ones()))
+    }
     /// The same key press, whatever it does.
     pub fn same_keys(&self, o: &Hotkey) -> bool {
         self.keys() == o.keys()
@@ -439,25 +446,19 @@ impl Engine {
             self.prefixes.iter_mut().filter(|(pe, ..)| pe.id() != e.id()).for_each(|p| p.1 = true);
         }
         // second key of a combination
-        for (i, h) in list.iter().enumerate() {
-            let Some(p) = h.prefix else { continue };
-            if !h.key.matches(&e) {
-                continue;
+        let held = |p: Key| self.prefixes.iter().position(|(pe, ..)| p.matches(pe));
+        let fits = list.iter().enumerate().filter(|(_, h)| h.prefix.is_some_and(|p| held(p).is_some() || mods & p.mod_bits() != 0) && h.key.matches(&e) && live(h));
+        if let Some((i, h)) = fits.min_by_key(|(_, h)| h.rank()) {
+            if let Some(n) = h.prefix.and_then(held) {
+                self.prefixes[n].0.time = e.time;
+                self.prefixes[n].1 = true;
             }
-            let held = self.prefixes.iter().position(|(pe, ..)| p.matches(pe));
-            if (held.is_some() || mods & p.mod_bits() != 0) && live(h) {
-                if let Some(n) = held {
-                    self.prefixes[n].0.time = e.time;
-                    self.prefixes[n].1 = true;
-                }
-                return self.fired(h, i, e);
-            }
+            return self.fired(h, i, e);
         }
         // "a" wins over "a up", which acts on release, and the exact hotkey over one for any modifiers
-        // of several for any modifiers, the one that names the most of them
         let solo = |up, wild| {
             let fits = list.iter().enumerate().filter(|(_, h)| h.up == up && h.wild == wild && h.prefix.is_none() && h.key.matches(&e) && h.mods_fit(&e, mods) && live(h));
-            fits.min_by_key(|(_, h)| Reverse(h.any.count_ones() + h.side.count_ones())).map(|(i, _)| i)
+            fits.min_by_key(|(_, h)| h.rank()).map(|(i, _)| i)
         };
         let solo = solo(false, false).or_else(|| solo(false, true)).or_else(|| solo(true, false)).or_else(|| solo(true, true));
         // first key of a combination: loses its own meaning until released
@@ -512,7 +513,7 @@ impl Engine {
             // Ctrl, Alt or Shift alone: not after Ctrl+C and the like
             let alone = self.last == e.id();
             let fits = list.iter().enumerate().filter(|(_, h)| h.up && (alone || !h.is_modifier_alone()) && h.prefix.is_none() && h.key.matches(&e) && h.mods_fit(&e, mods) && live(h));
-            fire = fits.min_by_key(|(_, h)| Reverse(h.any.count_ones() + h.side.count_ones())).map(|(i, _)| i);
+            fire = fits.min_by_key(|(_, h)| h.rank()).map(|(i, _)| i);
         }
         Outcome { swallow, fire }
     }
@@ -616,6 +617,21 @@ mod tests {
                 assert!(Hotkey::parse(bad, Scope::Suspend, Action::Suspend).is_err(), "{bad}");
             }
         }
+    }
+    #[test]
+    fn the_exact_key_wins() {
+        // "Enter" is both Enter keys, "Ctrl" both Ctrl keys, whatever comes first in the list
+        for (any, exact, vk, sc) in [("Enter", "NumpadEnter", 0x0D, 0x11C), ("^Enter", "^NumpadEnter", 0x0D, 0x11C), ("Ctrl", "RCtrl", 0xA3, 0x11D), ("a", "sc01E", 0x41, 0x1E), ("^a", "<^a", 0x41, 0x1E), ("Enter up", "NumpadEnter up", 0x0D, 0x11C), ("F9 & Enter", "F9 & NumpadEnter", 0x0D, 0x11C)] {
+            for (l, i) in [([hk(any), hk(exact)], 1), ([hk(exact), hk(any)], 0)] {
+                let mods = if exact.contains('^') { LCTRL } else { 0 };
+                let mut e = Engine::default();
+                e.on_event(&l, ev(0x78, true, 0), 0, |_| true);
+                let down = e.on_event(&l, Event { vk, sc, down: true, time: 0 }, mods, |_| true).fire;
+                assert_eq!(down.or(e.on_event(&l, Event { vk, sc, down: false, time: 0 }, mods, |_| true).fire), Some(i), "{any}, {exact}");
+            }
+        }
+        let l = [hk("NumpadEnter"), hk("Enter")];
+        assert_eq!(Engine::default().on_event(&l, Event { vk: 0x0D, sc: 0x1C, down: true, time: 0 }, 0, |_| true).fire, Some(1));
     }
     #[test]
     fn exact_wins_and_menu_mask() {
