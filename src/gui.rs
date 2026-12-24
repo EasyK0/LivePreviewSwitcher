@@ -656,7 +656,7 @@ impl Page_<'_> {
             More::Positions => {
                 self.heading("At once");
                 self.buttons("Thumbnail positions", "Saves where the thumbnails are now.", &[("Save positions", 130, Act::Do(Order::SaveThumbs), false)]);
-                self.buttons("Thumbnails outside of the screen", "For example after a monitor was removed.", &[("Bring back", 130, Act::Do(Order::Recover), false)]);
+                self.buttons("Thumbnails outside of the screen", "For example after a monitor was removed. Their new places are saved.", &[("Bring back", 130, Act::Do(Order::Recover), false)]);
                 self.buttons("Saved sizes", "All saved thumbnails get the start width and height. Counts after Apply.", &[("Reset sizes", 130, Act::Do(Order::ResetSizes), false)]);
             }
             More::Clients => {

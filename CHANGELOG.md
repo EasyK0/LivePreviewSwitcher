@@ -37,6 +37,7 @@ Fixed:
 - With "Border around inactive clients" on and "Border around the active client" off, the thumbnail of the client used last got its border only some time after leaving EVE.
 - Typing only "EVE -" over the name of a character removed its row with the colors or the shortcut.
 - Scrolling very slowly with a touchpad moved the settings window too little or not at all.
+- Texts in the settings that were not exact: when the places of thumbnails are saved, which programs hide the thumbnails, and which shortcuts two options of the page Keyboard shortcuts are about.
 - The README says that the solar system on the thumbnails is only tested with the English game client.
 
 ## [2.0.0] - 2026-12-24
