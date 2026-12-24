@@ -726,6 +726,10 @@ mod tests {
         let x = Cfg::new(&s).extra;
         assert_eq!(x.program_groups[0].programs, [("Firefox.exe".into(), "Mail".into()), ("firefox.exe".to_string(), String::new())]);
         assert_eq!(x.programs[0].0, x.program_groups[0].programs[0]);
+        // always the spelling that comes first, also when it stands in a group
+        s.set(&["p", "Non-EVE Applications", "NonEVEHotkeys", "exe"], serde_json::json!(["firefox.exe"]));
+        s.set(&["p", "Non-EVE Applications", "NonEVEGroups", "G", "exe"], serde_json::json!(["Firefox.exe"]));
+        assert_eq!(Cfg::new(&s).extra.programs[0].0, ("Firefox.exe".into(), "mail".into()));
     }
     #[test]
     fn profile_replaced_by_another_one() {

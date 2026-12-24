@@ -1122,7 +1122,7 @@ impl App {
                 } else {
                     // two rows can fit the same window, which counts once
                     let targets: Vec<_> = list.iter().enumerate().map(|(i, h)| Some(*h).filter(|h| !h.is_null() && !list[..i].contains(h) && self.in_groups(*h))).collect();
-                    let id = format!("\0{id}");
+                    let id = format!("\0{id}{programs:?}");
                     self.cycle(&id, at(&list), self.last_place(&id), &targets, *step)
                 }
             }

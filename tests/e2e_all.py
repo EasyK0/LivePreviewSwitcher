@@ -781,6 +781,13 @@ def t_other_programs(w):
     for k in ('f18', 'f17'):
         w.focus(p); w.tap(k); until(lambda: fg() == q, 'the other one'); w.tap(k); until(lambda: fg() == p, 'and back')
 
+def t_changed_application_group(w):
+    """The place in a group is one in the list as it was: a changed list starts at its first program again."""
+    h = [w.client(n, w.other) for n in ('My notes', 'Second notes', 'Third notes')]; s = new(Hotkeys_Settings=dict(KeepGroupsPositions=1)); s['_Profiles']['T']['Non-EVE Applications'] = dict(NonEVEGroups=dict(G=dict(exe=['other.exe'] * 3, title=['My', 'Second', 'Third'], fkey='F18', bkey='')))
+    w.start(s, wait=False); until(lambda: w.app and w.main() and {'My notes', 'Third notes'} <= set(w.thumbs()), 'thumbnails', 5); w.focus(w.clients[NAMES[0]])
+    for p in h: w.tap('f18'); until(lambda: fg() == p, 'one after the other')
+    s = Gui(w); s.page('Application groups'); s.click('Remove(AppGroup("G"), 0)'); s.apply(); w.focus(w.clients[NAMES[0]]); w.tap('f18'); until(lambda: fg() == h[1], 'the first one of the new list'); w.focus(w.clients[NAMES[0]]); w.tap('f18'); until(lambda: fg() == h[2], 'and on from there')
+
 # ---------------------------------------------------------------- alerts
 
 def events(**on): return {k: dict(enabled=1, **v) for k, v in on.items()}
