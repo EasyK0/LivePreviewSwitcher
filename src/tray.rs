@@ -230,8 +230,13 @@ pub fn command(id: usize) {
             suspended(off);
         }
         PAUSE => {
+            let paused = || app::with(|a| a.paused);
+            let before = paused();
             app::with(|a| a.pause());
-            tip(if app::with(|a| a.paused) == Some(true) { "Live previews paused" } else { "Live previews on" });
+            // otherwise Windows still cannot show them, and that has just been said
+            if paused() != before {
+                tip(if before == Some(true) { "Live previews on" } else { "Live previews paused" });
+            }
         }
         RECOVER => {
             let n = app::with(|a| a.recover()).unwrap_or(0);
