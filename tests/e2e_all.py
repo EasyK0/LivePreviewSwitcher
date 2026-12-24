@@ -708,6 +708,12 @@ def t_log_folder(w):
     log = Log(w, NAMES[1]); w.start(new(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), monitoringInterval=100))); s = Gui(w); s.page('Log sources'); s.type(path, other + 'x'); assert s.has('This folder is not there')
     s.type(path, other); assert not s.has('This folder is not there'); s.apply(); w.focus(w.clients[NAMES[0]]); time.sleep(0.8); log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[1]) == '2196F3', 'alert border')
 
+def t_log_folder_on_a_computer_that_is_off(w):
+    """Windows gives up after 20 seconds; the settings window and the shortcuts do not wait for it."""
+    w.start(new(Game_Logs_Monitoring=dict(gameLogsDirectory=r'\\192.0.2.1\logs'))); s = Gui(w); start = time.time()
+    s.page('Log sources'); assert s.find('Edit(Path(["p", "Game Logs Monitoring", "gameLogsDirectory"])') and not s.has('This folder is not there')
+    w.focus(w.clients[NAMES[0]]); w.tap('ctrl', 'f13'); w.active(NAMES[1]); assert time.time() - start < 8, time.time() - start
+
 def t_alerts(w):
     wav = os.path.join(w.dir, 'a.wav')
     import wave

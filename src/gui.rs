@@ -385,7 +385,7 @@ impl Page_<'_> {
         let value = slot.read(&self.ui.draft);
         let warn = match kind {
             Kind::Key => self.also(slot),
-            Kind::Folder if !value.is_empty() && !std::path::Path::new(&value).is_dir() => "This folder is not there.".into(),
+            Kind::Folder if !value.is_empty() && !on_network(&value) && !std::path::Path::new(&value).is_dir() => "This folder is not there.".into(),
             _ => String::new(),
         };
         if kind == Kind::Lines {

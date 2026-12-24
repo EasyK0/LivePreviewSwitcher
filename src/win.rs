@@ -154,6 +154,11 @@ pub fn program_windows() -> Vec<(HWND, String, String)> {
     unsafe { EnumWindows(Some(add), &mut list as *mut _ as LPARAM) };
     list.into_iter().filter_map(|h| Some((h, exe_name(h)?, window_text(h)))).collect()
 }
+/// A PC that is switched off answers after 20 seconds only, too long for the main thread.
+pub fn on_network(path: &str) -> bool {
+    // SAFETY: the text ends with a zero
+    unsafe { windows_sys::Win32::UI::Shell::PathIsNetworkPathW(wide(path).as_ptr()) != 0 }
+}
 /// The folder somebody entered, or `sub` in it when that is there: `EVE\logs` counts too.
 pub fn entered_dir(folder: &str, sub: &str) -> std::path::PathBuf {
     let (own, inside) = (std::path::PathBuf::from(folder), std::path::Path::new(folder).join(sub));
