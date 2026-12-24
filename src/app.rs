@@ -312,7 +312,7 @@ impl App {
         lock(&LOG_CFG).clone_from(&self.cfg.extra.logs);
         let of_fleet = |k| crate::settings::text(self.settings.get(&["g", "Fleet", k]));
         let options = fleet::Options::new(&of_fleet("BossPosition"), of_fleet("ClientID"));
-        fleet::run(false, move |d| d.options = options);
+        fleet::run(false, move |d| d.set_options(options));
     }
     pub fn changed(&mut self) {
         self.reload_cfg();

@@ -668,6 +668,15 @@ impl Desk {
     fn client_id(&self) -> String {
         Some(self.options.client_id.trim()).filter(|c| !c.is_empty()).unwrap_or(CLIENT_ID).into()
     }
+    pub fn set_options(&mut self, options: Options) {
+        let before = self.client_id();
+        self.options = options;
+        // a login belongs to one application: ask with the new one, as after a start
+        if self.client_id() != before {
+            self.tokens.clear();
+            self.expired.clear();
+        }
+    }
 
     // --- logins ---
 
@@ -1939,6 +1948,22 @@ mod tests {
         t.d.expired.clear();
         t.d.refresh();
         assert!(t.d.expired.contains(&1001));
+    }
+    #[test]
+    fn another_application() {
+        let mut t = Test::new("application");
+        t.d.expired.insert(1019);
+        t.d.set_options(Options::new("wing", format!(" {CLIENT_ID} ")));
+        assert_eq!((t.d.tokens.len(), t.d.expired.len(), t.d.options.boss), (1, 1, Some(Role::Wing)));
+        t.d.set_options(Options::new("", "another one".into()));
+        assert_eq!((t.d.tokens.len(), t.d.expired.len()), (0, 0));
+        t.game().broken = Some(("/token", 400));
+        t.d.refresh();
+        assert!(t.d.expired.contains(&1000) && t.d.status == Status::NoFleet);
+        t.game().broken = None;
+        t.d.set_options(Options::default());
+        t.d.refresh();
+        assert_eq!((t.d.expired.len(), t.d.status), (0, Status::Ok));
     }
     #[test]
     fn browser_comes_back() {

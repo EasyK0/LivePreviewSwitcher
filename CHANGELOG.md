@@ -30,6 +30,8 @@ Fixed:
 - "Pause Live Previews" no longer hides the reason when Windows still cannot show the pictures.
 - The page Log sources says when there are no logs of the game in the chosen folder. "Recover Off-Screen Thumbnails" no longer says that all thumbnails are on the screen while some are hidden.
 - A sound of an alert is only played from a file. An address on the internet in the settings file of somebody else would have been opened.
+- An own log folder that was taken out of the settings was still read until the program was closed, when the program could not find the logs by itself.
+- After a change of the application ID of the fleet part, the logins of the one before stayed in use for up to 20 minutes and then ended all at once.
 - With a fleet file from another PC, the names of the running characters were looked up at the EVE servers before anybody had logged in on this PC.
 - A pilot with a name like "Regrouping Bob" could set off "Fleet regroup" instead of "Under attack by a player".
 - The exe no longer loads DLLs that lie next to it, for example in the Downloads folder.
