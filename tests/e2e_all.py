@@ -1130,6 +1130,10 @@ def t_titles_that_overlap(w):
     a, b = w.client('Dotlan - Browser', w.other), w.client('zKill - Browser', w.other); w.start(lines('Browser', 'zKill'), wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 6, 'thumbnails', 5); goes('f17', a); goes('f18', b)
     w.stop(); rename(a, 'Notes'); rename(b, 'Notes old'); w.start(lines('Notes', 'Notes old'), wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 6, 'thumbnails', 5); goes('f17', a); goes('f18', b)
     u.PostMessageW(a, 0x10, 0, 0); until(lambda: len(w.thumbs()) == 5, 'closed'); time.sleep(1.2); goes('f18', b); goes('f17', b); c = w.client('Notes', w.other); until(lambda: len(w.thumbs()) == 6, 'open again', 3); goes('f17', c); goes('f18', b)
+    # the general line has the longer text: the other one keeps its window and its place when they fit only this one
+    w.stop(); rename(b, 'Dotlan - Browser'); rename(c, 'Mail - Browser'); s = lines('Browser', 'Dot'); s['_Profiles']['T']['Thumbnail Positions'] = {'Dot': dict(x=600, y=400, width=250, height=140), 'Browser': dict(x=600, y=600, width=250, height=140)}; w.start(s, wait=False); place = lambda n: rect(w.thumbs().get(n, 0))[:2]
+    until(lambda: place('Dotlan - Browser') == (600, 400) and place('Mail - Browser') == (600, 600), 'both places', 5); u.PostMessageW(c, 0x10, 0, 0); until(lambda: len(w.thumbs()) == 5, 'closed'); time.sleep(2.3); assert place('Dotlan - Browser') == (600, 400), place('Dotlan - Browser')
+    w.client('Mail - Browser', w.other); until(lambda: place('Mail - Browser') == (600, 600), 'open again', 3); assert place('Dotlan - Browser') == (600, 400), place('Dotlan - Browser')
 
 def t_who_is_next(w):
     """Next logged-in character leaves out the excluded one and the Quick Group. One key for several: Quick Group, character, group."""
