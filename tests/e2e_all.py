@@ -395,8 +395,8 @@ def t_smooth_wheel(w):
 
 def t_slow_scrolling(w):
     """A touchpad sends a notch in very small parts: together they scroll as far as the notch."""
-    w.start(new()); s = Gui(w); s.page('Appearance'); top = lambda: min(int(i[1]) for i in s.items() if i[4] == 'Page'); roll = lambda by: u.SendMessageW(s.h, 0x20A, (by & 0xFFFF) << 16, s.at(400, 300, True)); start = top(); roll(-120); far = start - top(); assert far > 50, far; roll(120); assert top() == start
-    for by, n, goal in ((-1, 120, far), (1, 120, 0), (-40, 3, far)): [roll(by) for _ in range(n)]; assert start - top() == goal, f'{n} times {by}: {start - top()}, not {goal}'
+    w.start(new()); s = Gui(w); s.page('Appearance'); act = next(i[6] for i in s.items() if i[4] == 'Page' and i[6] != 'None' and 300 < int(i[1]) < 450); y = lambda: int(next(i[1] for i in s.items() if i[6] == act)); roll = lambda by: u.SendMessageW(s.h, 0x20A, (by & 0xFFFF) << 16, s.at(400, 300, True)); start = y(); roll(-120); far = start - y(); assert far > 60, far; roll(120); assert y() == start
+    for by, n, goal in ((-1, 120, far), (1, 120, 0), (-40, 3, far)): [roll(by) for _ in range(n)]; assert start - y() == goal, f'{n} times {by}: {start - y()}, not {goal}'
 
 def t_click_through_thumbnail_and_border(w):
     """With click-through every part of a thumbnail lets the click through to the game behind it."""
