@@ -720,6 +720,12 @@ def t_alerts(w):
     log.write('(combat) <color=0xffffffff><b>Warp scramble attempt</b> <color=0x77ffffff><font size=10>from</font> <b>Test Pilot</b> <font size=10>to <b>you!</b>'); until(lambda: edge(w, NAMES[1]) == 'F2FF00', 'second alert')
     w.tap('f14'); w.active(NAMES[1]); until(lambda: edge(w, NAMES[1]) == 'E36A0D' and edge(w, NAMES[1], 5) != 'F2FF00', 'switching ends it'); time.sleep(0.6); assert not SOUND or not said(w)
 
+def t_alert_on_a_busy_computer(w):
+    """What the game writes while the program does not get to run for some seconds is still told."""
+    log = Log(w, NAMES[1]); w.start(looks(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), flashBorderInterval=60000, monitoringInterval=100))); w.focus(w.clients[NAMES[0]]); time.sleep(0.8)
+    with frozen(w.app.pid): time.sleep(2); log.write(JUMP); time.sleep(2.5)
+    until(lambda: edge(w, NAMES[1]) == '2196F3', 'alert')
+
 def t_alerts_at_once(w):
     """Two alerts in one reading: both are heard, each kind once. A sound that is not there is told in the log."""
     s = new(Game_Logs_Monitoring=dict(monitoredEvents=events(warpDisrupted=dict(color='F2FF00', sound='no1.wav'), gateJumped=dict(color='2196F3', sound='no2.wav')), monitoringInterval=300)); log = Log(w, NAMES[1]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.8)
@@ -1113,6 +1119,8 @@ def t_fleet_shortcuts(w):
     w.tap('ctrl', 'alt', 'f8'); until(lambda: len(game.inside()) == 7, 'group kicked', 5); w.tap('ctrl', 'alt', 'f9'); until(lambda: set(game.invites) == {1004, 1005}, 'invited back', 5); w.tap('ctrl', 'alt', 'f10'); until(lambda: pid(NAMES[3]) in game.invites, 'running clients invited', 5)
     assert game.seat(NAMES[0])[0] == 'wing_commander', 'the boss makes room'; assert not [k for k in w.keys(w.clients[NAMES[0]]) if k.split()[1] in ('77', '78', '79')], 'the game does not see the shortcuts'
 
+def wins_below(h):
+    while h := u.GetWindow(h, 2): yield h
 def on_screen(w): return {title(h): h for h in wins('LpsButtons', w.app.pid)}
 def push(h, n, of, out=False):
     """Clicks button n of a window with `of` columns and rows; `out` = the mouse leaves it before the release."""
@@ -1133,10 +1141,13 @@ def t_fleet_buttons(w):
     s.click(f'Fleet(Forget({FIRST}))', False); w.answer(1); until(lambda: not on_screen(w), 'gone without a login')
 
 def t_fleet_buttons_in_front(w):
-    """A button over a thumbnail stays in front of it, also when its client becomes the active one or another one starts."""
-    c = looks(); c['global_Settings']['Fleet'] = dict(InviteAllButton=1, ButtonPlaces=dict(Together=dict(x=660, y=60))); s, game = fleet(w, saved={}, settings=c); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); front = lambda: at_point(700, 80) == on_screen(w).get('Together')
+    """A button over a thumbnail stays in front of it, also when its client becomes the active one or another one starts, but not in front of a note."""
+    c = looks(); c['global_Settings']['Fleet'] = dict(InviteAllButton=1, ButtonPlaces=dict(Together=dict(x=660, y=60))); c['_Profiles']['T']['Tray Menu Settings'] = dict(TrayMenuShortcuts={'Pause Live Previews': 1}); s, game = fleet(w, saved={}, settings=c); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); front = lambda: at_point(700, 80) == on_screen(w).get('Together')
     for n in NAMES[0], NAMES[2]: w.focus(w.clients[n]); until(front, n); stays(front, f'{n} is active', 0.6)
     w.client('EVE - Extra'); until(lambda: 'Extra' in w.thumbs(), 'another one'); stays(front, 'in front of a new one')
+    for _ in range(2): w.menu('Pause Live Previews'); stays(front, 'pictures off and on')
+    w.stop(); c['global_Settings']['Fleet'].update(ArrangeButton=1, ButtonLayout='column', ButtonPlaces=dict(Together=dict(x=900, y=600))); w.start(c); h = until(lambda: on_screen(w).get('Together'), 'buttons'); w.focus(w.clients[NAMES[0]]); move(910, 615); mouse(2); mouse(4)
+    note = until(lambda: next((n for n in wins('tooltips_class32', w.app.pid) if visible(n)), None), 'note', 6); _, y, _, b = rect(note); over = lambda: h in wins_below(note); assert over() and y + b // 2 < 600 + rect(h)[3], 'over the buttons'; w.focus(w.clients[NAMES[2]]); w.focus(w.clients[NAMES[0]]); stays(over, 'the note is still in front', 0.6)
 
 def t_fleet_buttons_moved(w):
     """The buttons are moved like thumbnails, snap to each other, keep their place in all profiles and hide together with the thumbnails."""
