@@ -6,6 +6,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      random_seconds:
+        description: Length of each of the two tests with random use
+        default: '25'
 
 permissions:
   contents: read
@@ -48,6 +52,7 @@ jobs:
         part: [0, 1, 2, 3]
     env:
       E2E_SHOTS: ${{ github.workspace }}\shots
+      RANDOM_SECONDS: ${{ inputs.random_seconds }}
     steps:
       - uses: actions/checkout@v4
 

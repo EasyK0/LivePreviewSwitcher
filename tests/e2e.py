@@ -463,12 +463,13 @@ def t_moved_client_and_resize(w):
     w.start(base()); h = w.clients[NAMES[0]]; w.focus(h); u.SetWindowPos(h, None, 100, 400, 500, 500, 0x14); time.sleep(0.2); u.ShowWindow(h, 6); time.sleep(0.2); u.ShowWindow(h, 9); time.sleep(0.1); assert w.app.poll() is None
     u.SetWindowPos(h, None, 300, 360, 800, 450, 0x14)
 
+RANDOM = int(os.environ.get('RANDOM_SECONDS') or 25)
 def t_random_actions(w):
-    """Random use for 25 s; after every step the thumbnails, the border and the settings file must agree."""
+    """Random use for a while; after every step the thumbnails, the border and the settings file must agree."""
     import random
     seed = int(os.environ.get('SEED') or time.time()); r = random.Random(seed); print(f'      seed {seed}', flush=True)
     s = base(MinimizeInactiveClients=r.randint(0, 1), AlwaysMaximize=r.randint(0, 1), TrackClientPossitions=r.randint(0, 1)); t = ts(s); t['HideThumbnailsOnLostFocus'] = r.randint(0, 1); t['ShowThumbnailsAlwaysOnTop'] = 1
-    s['_Profiles']['Two'] = json.loads(json.dumps(s['_Profiles']['T'])); w.start(s); o = w.client('Other program', w.other); w.focus(w.clients[NAMES[0]]); extra = 0; end = time.time() + 25; done = []
+    s['_Profiles']['Two'] = json.loads(json.dumps(s['_Profiles']['T'])); w.start(s); o = w.client('Other program', w.other); w.focus(w.clients[NAMES[0]]); extra = 0; end = time.time() + RANDOM; done = []
     def step():
         nonlocal extra
         a = r.choice(['key', 'key', 'key', 'group', 'click', 'click', 'drag', 'login', 'new', 'close', 'other', 'settings', 'profile', 'reload', 'save', 'minimize']); done.append(a); n = r.choice(list(w.clients)); h = w.clients[n]

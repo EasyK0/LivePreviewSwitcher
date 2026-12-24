@@ -1191,6 +1191,47 @@ def t_fleet_layout_by_shortcut(w):
     w.tap('ctrl', 'alt', 'f10'); until(lambda: pid(NAMES[3]) in game.invites, 'invited', 6); i = game.invites[pid(NAMES[3])]; assert i['role'] == 'squad_commander' and list(game.wings).index(i['wing_id']) == 1 and game.wings[i['wing_id']].index(i['squad_id']) == 1, i; until(note, 'note')
     w.tap('ctrl', 'alt', 'f11'); until(lambda: [game.seat(n) for n in (*NAMES[:3], 'Elin Marsh')] == [('fleet_commander', -1, -1), ('wing_commander', 1, -1), ('squad_member', 0, 0), ('squad_member', 1, 0)], lambda: f'seats {[game.seat(n) for n in (*NAMES[:3], "Elin Marsh")]}', 8); assert set(game.inside()) >= set(PILOTS[4:10]), 'the ones without a seat stay in the fleet'
 
+def t_random_settings(w):
+    """Random use of the settings window with a fleet for a while: no crash, and the program always answers."""
+    import random
+    seed = int(os.environ.get('SEED') or time.time()); r = random.Random(seed); print(f'      seed {seed}', flush=True); done = []; end = time.time() + e2e.RANDOM
+    skip = ('Pick(', 'Font(', 'Folder(', 'EventColor', 'EventSound', 'Add(Library', 'Record('); words = ['', 'Out', 'Site 12', 'Aria Voss', 'kara lind', 'x' * 60, '\u0105\u0119 & "q"', '12', '-5', '^!F5', 'FF00AA', 'Nobody', 'a\tb']
+    old = dict(squads=[2, 1], pilots=[dict(id=1000, role='fleet_commander', wing=0, squad=0), dict(id=1004, role='squad_member', wing=1, squad=0)])
+    s, game = fleet(w, PILOTS[:12], saved=dict(groups={'Out': [1004, 1005], 'Logi': [1001]}, folders={'P': [1003, 1012]}, layouts={'Old': old}, ids={p.lower(): FIRST + i for i, p in enumerate(PILOTS[:16])}))
+    post = lambda m, a, b: u.PostMessageW(s.h, m, a, b); some = lambda i, k: r.randrange(max(1, int(i[k])))
+    def in_game():
+        with game.lock:
+            a = r.randrange(6); done.append(f'game {a}')
+            if a == 0 and game.invites: i = r.choice(list(game.invites)); seat = game.invites.pop(i); known = any(seat.get('squad_id') in q for q in game.wings.values()); game.join(i, dict(seat, wing_id=seat.get('wing_id', 10), squad_id=seat['squad_id'] if known else 100))
+            elif a == 1 and len(game.rows) > 2: game.rows.pop(r.choice([i for i in game.rows if i != FIRST]))
+            elif a == 2: game.broken = r.choice([500, 429, 404, 401])
+            elif a == 3: game.broken = 0
+            elif a == 4: game.join(r.randrange(FIRST + 1, FIRST + 16), {})
+            elif a == 5: game.boss = r.choice([FIRST, FIRST, FIRST, FIRST + 1])
+    def step():
+        nonlocal s
+        if box := [h for h in wins('#32770', w.app.pid) if visible(h)]: i = r.choice([i for i in (1, 2, 6, 7) if u.GetDlgItem(box[0], i)]); done.append(f'box {i}'); u.PostMessageW(u.GetDlgItem(box[0], i), 0xF5, 0, 0); return time.sleep(0.05)
+        if any(map(visible, wins('#32768', w.app.pid))): n = r.randrange(5); done.append(f'menu {n}'); [post(0x100, 0x28, 1) for _ in range(n)]; post(0x100, 0x0D if n else 0x1B, 1); return time.sleep(0.05)
+        if not u.IsWindow(s.h): done.append('open'); s = Gui(w); return
+        items = [i for i in s.items() if i[6] != 'None' and not any(k in i[6] for k in skip)]; x = r.random(); field = s.field()
+        if field and x < 0.5:
+            t = r.choice(words); done.append(f'type {t[:9]}'); b = C.create_unicode_buffer(t); u.SendMessageW(field, 0xB1, 0, -1); u.SendMessageW(field, 0xC2, 1, C.addressof(b))
+            if r.random() < 0.7: u.PostMessageW(field, 0x100, r.choice([0x0D, 0x1B, 0x09, 0x26]), 1)
+        elif x < 0.74 and items: i = r.choice(items); done.append(i[6][5:60]); p = s.at(int(i[0]) + some(i, 2), int(i[1]) + some(i, 3)); post(0x201, 1, p); post(0x202, 0, p)
+        elif x < 0.86 and items:
+            i = r.choice([i for i in items if 'Carry' in i[6]] or items); a, b = r.randrange(230, 1180), r.randrange(50, 900); done.append(f'drag {i[6][5:40]} to {a}, {b}'); post(0x201, 1, s.at(int(i[0]) + 15, int(i[1]) + 8)); post(0x200, 1, s.at(a - 20, b)); post(0x200, 1, s.at(a, b))
+            post(*(0x202, 0, s.at(a, b)) if r.random() < 0.9 else (0x215, 0, 0))
+        elif x < 0.9: done.append('wheel'); post(0x20A, (r.choice([120, -120, -600]) & 0xFFFF) << 16, s.at(r.choice([100, 500, 1100]), 400, True))
+        elif x < 0.95: n = r.choice([9, 9, 0x20, 0x0D, 0x1B, *range(0x21, 0x29)]); done.append(f'key {n:x}'); post(0x100, n, 1)
+        elif x < 0.96: a, b = r.randrange(400, 1500), r.randrange(200, 1000); done.append(f'size {a}, {b}'); u.SetWindowPos(s.h, None, 0, 0, a, b, 6)
+        elif x < 0.965: done.append('minimize'); u.ShowWindow(s.h, 6); time.sleep(0.05); u.ShowWindow(s.h, 9)
+        elif x < 0.975: done.append('close'); post(0x10, 0, 0)
+        else: in_game()
+    while time.time() < end:
+        try: step(); assert w.app.poll() is None, f'crashed: {w.app.returncode}'; assert u.SendMessageTimeoutW(w.main(), 0, 0, 0, 2, 2500, C.byref(C.c_size_t())), 'hangs'
+        except Exception as e: raise AssertionError(f'{e!r} after {len(done)} steps, {done[-14:]} (seed {seed})') from e
+    assert len(done) > 100, len(done); w.app.kill(); w.app = None  # a box can still be open
+
 def main():
     here = {n: f for n, f in globals().items() if getattr(f, '__module__', '') == __name__}
     e2e.main(here | {n: f for n, f in vars(e2e).items() if n not in here})
