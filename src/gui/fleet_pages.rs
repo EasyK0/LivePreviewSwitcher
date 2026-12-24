@@ -1154,7 +1154,7 @@ pub fn run_fleet(act: Do, r: Box4) {
             _ => {}
         },
         Do::Find => match take_text(Entry::Find) {
-            Some(name) => fleet::run(true, move |d| _ = d.find(&name)),
+            Some(name) => fleet::run(true, move |d| d.add_name(&name)),
             None => return start_edit(Slot::Fleet(Entry::Find), Kind::Text),
         },
         Do::Cancel => _ = leave(),

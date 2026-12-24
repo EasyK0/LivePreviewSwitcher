@@ -780,7 +780,7 @@ impl Desk {
         self.running = self.resolve(&names, false);
     }
     /// Looks up a name the user has typed.
-    pub fn find(&mut self, name: &str) -> Option<u64> {
+    fn find(&mut self, name: &str) -> Option<u64> {
         if self.data.logins.is_empty() {
             self.fail("Log in a character first: the EVE servers are only asked after a login".into());
             return None;
@@ -791,6 +791,12 @@ impl Desk {
             self.fail(if unknown { format!("There is no character named {}", name.trim()) } else { format!("{} could not be looked up: the EVE servers do not answer", name.trim()) });
         }
         id
+    }
+    /// A pilot for the layouts, who is not in the fleet yet.
+    pub fn add_name(&mut self, name: &str) {
+        if let Some(id) = self.find(name) {
+            self.say(format!("{} is in the list of pilots", self.data.name(id)));
+        }
     }
 
     // --- reading the fleet ---
@@ -914,10 +920,14 @@ impl Desk {
             self.poll();
         }
     }
+    /// When to read the fleet again: rarely, when nobody looks and nobody is invited.
+    fn next(&self) -> i64 {
+        let busy = WATCHED.load(Relaxed) || !self.pending.is_empty();
+        self.now() + if busy { 5 } else { 30 }.max((self.cost * 3.0).ceil() as i64)
+    }
     fn fetch(&mut self) {
         let Some(boss) = self.boss else { return };
-        let busy = WATCHED.load(Relaxed) || !self.pending.is_empty();
-        self.next_poll = self.now() + if busy { 5 } else { 30 }.max((self.cost * 3.0).ceil() as i64);
+        self.next_poll = self.next();
         match self.read_members(boss, self.fleet) {
             Ok(members) => self.loaded(boss, self.fleet, members),
             Err(e) if e.temporary() => {
@@ -1184,6 +1194,8 @@ impl Desk {
                 }
             }
         }
+        // who accepts is seen soon, also without a fleet page
+        self.next_poll = self.next_poll.min(self.next()).max(self.quiet);
         if !sent.is_empty() || all > 1 {
             self.done("Invited", &sent, ", waiting for Accept", all - sent.len());
         }
@@ -1955,6 +1967,8 @@ mod tests {
         assert_eq!(t.invited(), [1015]);
         t.d.invite_name("Nobody");
         assert_eq!((t.invited().len(), t.d.log[0].text.as_str()), (1, "There is no character named Nobody"));
+        t.d.add_name("pilot 15");
+        assert_eq!(t.d.log[0].text, "Pilot 15 is in the list of pilots");
         assert!(t.d.state().known().contains(&1015));
         // a running client whose character was unknown until now
         t.d.data.ids.insert("Pilot 13".into(), 0);
@@ -2189,6 +2203,8 @@ mod tests {
         t.poll();
         assert_eq!((t.d.next_poll, t.d.rest()), (NEW + 30, Duration::from_secs(30)));
         assert_eq!((seconds_each("150/15m"), seconds_each("3600/1h"), seconds_each("x"), seconds_each("0/1m"), seconds_each("5/")), (6.0, 1.0, 0.0, 0.0, 0.0));
+        t.d.invite(&[1015]);
+        assert_eq!(t.d.next_poll, NEW + 5, "waiting for Accept");
         t.d.cost = 20.0;
         t.poll();
         assert!(t.d.next_poll >= NEW + 30);
