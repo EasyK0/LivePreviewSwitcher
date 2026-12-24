@@ -1123,7 +1123,7 @@ impl App {
     }
     /// Moves or resizes to the mouse.
     fn move_drag(&mut self, all: bool) {
-        let now = cursor();
+        let now = mouse_then();
         let Some(d) = &mut self.drag else { return };
         let resizing = d.resizing;
         let (dx, dy) = (now.0 - d.from.0, now.1 - d.from.1);
@@ -1594,7 +1594,7 @@ impl App {
             self.save_moved(&d);
         }
         if !self.cfg.extra.locked {
-            self.drag = Some(Drag { thumb, all, from: cursor(), rects: self.rects(), resizing, moved: false, buttons: keys & (LEFT | RIGHT) });
+            self.drag = Some(Drag { thumb, all, from: mouse_then(), rects: self.rects(), resizing, moved: false, buttons: keys & (LEFT | RIGHT) });
             // SAFETY: our own window
             unsafe { SetCapture(thumb) };
         }
@@ -1602,11 +1602,12 @@ impl App {
     /// The mouse moved or a button was released.
     fn gesture_to(&mut self, keys: u32) {
         let Some(d) = &self.drag else { return };
-        if keys & (LEFT | RIGHT) == d.buttons {
-            let all = d.all;
-            return self.move_drag(all);
+        let (thumb, all, moving) = (d.thumb, d.all, keys & (LEFT | RIGHT) == d.buttons);
+        // also when released: a busy program can get that without the last movement
+        self.move_drag(all);
+        if moving {
+            return;
         }
-        let thumb = d.thumb;
         let next = self.cfg.extra.gestures.get(&(keys & 15));
         if keys & (LEFT | RIGHT) != 0 && matches!(next, Some(Gesture::Move { .. } | Gesture::Resize { .. })) {
             self.gesture(thumb, keys);
