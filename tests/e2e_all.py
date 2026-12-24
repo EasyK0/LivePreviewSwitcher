@@ -426,6 +426,11 @@ def t_exit_question_in_front(w):
     w.tap('f23'); b = until(lambda: box(w), 'question'); time.sleep(0.3); assert at_point(*middle(b)) == b, title(at_point(*middle(b))); w.focus(a); w.tap('f23'); time.sleep(0.4); assert len([h for h in wins('#32770', w.app.pid) if visible(h)]) == 1; w.answer(2); time.sleep(0.2); assert w.app.poll() is None and not box(w)
     u.ShowWindow(s.h, 6); w.focus(a); w.menu('Exit'); b = until(lambda: box(w), 'question'); time.sleep(0.3); assert at_point(*middle(b)) == b, 'also while the settings window is minimized'; w.answer(7); assert w.app.wait(3) == 0
 
+def t_reload_while_not_saved(w):
+    """Reload does not go back to the old file when the last changes could not be saved yet."""
+    w.start(looks()); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 100, c[1] + 200)); r = rect(w.thumbs()[NAMES[1]]); k32 = C.WinDLL('kernel32'); k32.CreateFileW.restype = W.HANDLE
+    f = W.HANDLE(k32.CreateFileW(w.json, 0x80000000, 1, None, 3, 0, None)); w.menu('Save Thumbnail Positions'); w.menu('Reload'); assert 'could not be saved' in w.answer(2); until(lambda: NAMES[1] in w.thumbs() and rect(w.thumbs()[NAMES[1]]) == r, 'the new place'); k32.CloseHandle(f); until(lambda: w.profile()['Thumbnail Positions'][NAMES[1]]['y'] == r[1], 'saved later', 5)
+
 def t_save_fails_at_exit(w):
     """Settings that cannot be saved at the end are not lost without a word."""
     w.start(new()); w.focus(w.clients[NAMES[0]]); k32 = C.WinDLL('kernel32'); k32.CreateFileW.restype = W.HANDLE; f = W.HANDLE(k32.CreateFileW(w.json, 0x80000000, 0, None, 3, 0, None)); w.menu('Save Thumbnail Positions'); w.menu('Exit')
@@ -499,6 +504,11 @@ def t_login_while_moving_all(w):
     s = new(Thumbnails_Behavior=dict(AutoSaveThumbnailPositions=1)); s['_Profiles']['T']['Thumbnail Positions']['Elin Marsh'] = dict(x=900, y=600, width=260, height=150); h = w.client('EVE'); w.clients.pop('EVE'); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5)
     w.focus(w.clients[NAMES[0]]); r = rect(w.thumbs()[NAMES[1]]); x, y = w.center(NAMES[1]); move(x, y); key('lctrl', True); mouse(8); move(x + 20, y + 100); w.clients['Elin Marsh'] = h; rename(h, 'EVE - Elin Marsh'); until(lambda: 'Elin Marsh' in w.thumbs(), 'logged in'); move(x + 30, y + 250); mouse(0x10); key('lctrl', False)
     until(lambda: rect(w.thumbs()[NAMES[1]])[:2] == (r[0] + 30, r[1] + 250), 'moved'); assert rect(w.thumbs()['Elin Marsh']) == (900, 600, 260, 150), rect(w.thumbs()['Elin Marsh']); time.sleep(0.4); at = w.profile()['Thumbnail Positions']['Elin Marsh']; assert (at['x'], at['y']) == (900, 600), at
+
+def t_closed_while_moving_all(w):
+    """When the client of the held thumbnail closes, the others stay where they are, also when the mouse comes back later."""
+    w.start(looks()); w.focus(w.clients[NAMES[0]]); x, y = w.center(NAMES[1]); t = w.thumbs()[NAMES[1]]; move(x, y); key('lctrl', True); mouse(8); move(x + 20, y + 40); u.PostMessageW(w.clients.pop(NAMES[1]), 0x10, 0, 0); until(lambda: not u.IsWindow(t), 'its thumbnail is gone')
+    move(900, 700); mouse(0x10); key('lctrl', False); places = lambda: {n: rect(h) for n, h in w.thumbs().items()}; at = places(); assert at[NAMES[2]][:2] == (640, 60), at; move(*w.center(NAMES[2])); stays(lambda: places() == at, lambda: f'{at} is {places()}')
 
 def t_apply_keeps_places(w):
     w.start(new()); w.focus(w.clients[NAMES[0]]); c = w.center(NAMES[1]); e2e.drag(w, c, (c[0] + 50, c[1] + 200)); r = rect(w.thumbs()[NAMES[1]]); s = Gui(w); s.click('Toggle(Path(["p", "Thumbnail Settings", "ShowAllColoredBorders"]))'); s.apply(); assert rect(w.thumbs()[NAMES[1]]) == r
@@ -939,6 +949,14 @@ def t_released_while_busy(w):
     """A moved thumbnail ends where the button was released."""
     w.start(looks()); w.focus(w.clients[NAMES[0]]); x, y, *_ = rect(w.thumbs()[NAMES[1]]); c = w.center(NAMES[1]); busy_drag(w, c, (c[0] + 100, c[1] + 200)); now = lambda: rect(w.thumbs()[NAMES[1]])[:2]; until(lambda: now() == (x + 100, y + 200), lambda: f'released at {(x + 100, y + 200)}, is at {now()}')
 
+def t_closed_while_held(w):
+    """A client that closes while its thumbnail is held, or buttons that go away while one is held, stop no later click."""
+    c = looks(); c['global_Settings']['Fleet'] = dict(InviteAllButton=1, ArrangeButton=1); s, game = fleet(w, saved={}, settings=c); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); t = w.thumbs()[NAMES[1]]; w.focus(w.clients[NAMES[0]])
+    u.SendMessageW(t, 0x204, 2, 0); u.PostMessageW(w.clients.pop(NAMES[1]), 0x10, 0, 0); until(lambda: not u.IsWindow(t), 'its thumbnail is gone'); u.PostMessageW(w.thumbs()[NAMES[2]], 0x201, 1, 0); w.active(NAMES[2])
+    for m in 0x201, 0x204:
+        h = until(lambda: on_screen(w).get('Together'), 'buttons'); u.SendMessageW(h, m, 1 if m == 0x201 else 2, 5 << 16 | 5); w.menu('Reload'); until(lambda: not u.IsWindow(h), 'made again')
+    h = until(lambda: on_screen(w).get('Together'), 'buttons again'); push(h, 0, (2, 1)); until(lambda: pid(NAMES[3]) in game.invites, 'a click works', 4)
+
 def t_busy_taskbar(w):
     """The thumbnails do not wait for a taskbar that is busy, like right after the logon. The icon comes later."""
     if not os.environ.get('GITHUB_ACTIONS'): return  # not on a computer somebody works with
@@ -1113,6 +1131,12 @@ def t_fleet_buttons(w):
     s.pick(LOOK, 'Separate, each at its own place'); s.apply(); until(lambda: set(on_screen(w)) == {'KickGroup', 'InviteBack', 'InviteAll', 'Arrange'}, 'four windows'); places = [rect(i) for i in on_screen(w).values()]; assert len(set(places)) == 4 and len({i[1] for i in places}) == 1 and all(j[0] - i[0] >= i[2] for i, j in zip(sorted(places), sorted(places)[1:])), places
     s.click(SWITCHES[0]); s.apply(); until(lambda: set(on_screen(w)) == {'InviteBack', 'InviteAll', 'Arrange'}, 'one less'); f = w.saved()['global_Settings']['Fleet']; assert (f['KickGroupButton'], f['ArrangeButton'], f['ButtonLayout']) == (0, 1, 'separate'), 'for all profiles'
     s.click(f'Fleet(Forget({FIRST}))', False); w.answer(1); until(lambda: not on_screen(w), 'gone without a login')
+
+def t_fleet_buttons_in_front(w):
+    """A button over a thumbnail stays in front of it, also when its client becomes the active one or another one starts."""
+    c = looks(); c['global_Settings']['Fleet'] = dict(InviteAllButton=1, ButtonPlaces=dict(Together=dict(x=660, y=60))); s, game = fleet(w, saved={}, settings=c); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); front = lambda: at_point(700, 80) == on_screen(w).get('Together')
+    for n in NAMES[0], NAMES[2]: w.focus(w.clients[n]); until(front, n); stays(front, f'{n} is active', 0.6)
+    w.client('EVE - Extra'); until(lambda: 'Extra' in w.thumbs(), 'another one'); stays(front, 'in front of a new one')
 
 def t_fleet_buttons_moved(w):
     """The buttons are moved like thumbnails, snap to each other, keep their place in all profiles and hide together with the thumbnails."""

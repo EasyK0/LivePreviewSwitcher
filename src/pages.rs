@@ -831,10 +831,17 @@ impl Slot {
                 Ok(n) if (min as i64..=max as i64).contains(&n) => Ok(n.to_string()),
                 _ => Err(format!("\"{v}\" is not a whole number from {min} to {max}.")),
             },
-            Number(_) => match v.replace(',', ".").parse::<f64>() {
-                Ok(n) if (0.0..=1e12).contains(&n) => Ok(n.to_string()),
-                _ => Err(format!("\"{v}\" is not a number from 0 on.")),
-            },
+            Number(_) => {
+                // "1,000" is a thousand
+                let n = match v.split_once([',', '.']) {
+                    Some((a, b)) if b.len() == 3 => format!("{a}{b}"),
+                    _ => v.replace(',', "."),
+                };
+                match n.parse::<f64>() {
+                    Ok(n) if (0.0..=1e12).contains(&n) => Ok(n.to_string()),
+                    _ => Err(format!("\"{v}\" is not a number from 0 on.")),
+                }
+            }
             // the normal color
             Color if v.is_empty() && matches!(self, Slot::Cell(..)) => Ok(String::new()),
             Color => {
@@ -1032,6 +1039,8 @@ mod tests {
     fn names() {
         let mut s = Settings::new(Path::new(""));
         s.new_profile("Two", true);
+        let number = |v| Slot::Profile.check(&s, Number(""), v).ok();
+        assert_eq!(["1,5", "1,000", "1.500", "0.25", "1,000,000"].map(number), [Some("1.5"), Some("1000"), Some("1500"), Some("0.25"), None].map(|n| n.map(String::from)));
         assert!(Slot::Profile.check(&s, Title, "Default").is_err() && Slot::Profile.check(&s, Title, " ").is_err());
         Slot::Profile.write(&mut s, Title, "Three");
         assert_eq!((s.profile(), s.profiles()), ("Three".into(), vec!["Default".to_string(), "Three".into()]));

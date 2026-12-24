@@ -339,6 +339,10 @@ impl App {
     /// Reads the settings file again, so a file copied or edited by hand counts.
     pub fn reload(&mut self) {
         self.save_now();
+        if self.save_errors > 0 {
+            // what could not be saved stays in use
+            return self.rebuild();
+        }
         match self.settings.reload() {
             Ok(s) => {
                 self.settings = s;
@@ -523,6 +527,7 @@ impl App {
             false
         });
         if changed || gone {
+            buttons::raise();
             QUICK.store(self.clients.iter().any(|c| c.quick.is_some()), Relaxed);
             self.share_clients();
             self.history.retain(|h| self.clients.iter().any(|c| c.eve == *h));
@@ -549,7 +554,8 @@ impl App {
     /// The buttons of the fleet are there while a client is open and hide together with the thumbnails,
     /// but not in front of the settings window, where they are turned on.
     pub fn update_buttons(&self) {
-        let hidden = self.cfg.hide_on_lost_focus && (self.away || self.active.is_null()) && front() as isize != SETTINGS_WINDOW.load(Relaxed);
+        let (fg, own) = (front(), SETTINGS_WINDOW.load(Relaxed));
+        let hidden = self.cfg.hide_on_lost_focus && (self.away || self.active.is_null()) && (fg.is_null() || fg as isize != own);
         let shown = self.fleet && !hidden && self.clients.iter().any(|c| !c.is_program());
         buttons::update(&self.settings, shown, self.cfg.extra.no_capture);
     }
@@ -580,6 +586,7 @@ impl App {
                 if let Some(c) = self.clients.iter().find(|c| c.eve == fg).filter(|_| self.cfg.topmost) {
                     // SAFETY: our own window
                     unsafe { SetWindowPos(c.thumb, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+                    buttons::raise();
                 }
                 self.update_borders();
             }
@@ -1122,8 +1129,7 @@ impl App {
         self.clients.iter().map(|c| (c.thumb, window_rect(c.thumb))).collect()
     }
     /// Moves or resizes to the mouse.
-    fn move_drag(&mut self, all: bool) {
-        let now = mouse_then();
+    fn move_drag(&mut self, all: bool, now: (i32, i32)) {
         let Some(d) = &mut self.drag else { return };
         let resizing = d.resizing;
         let (dx, dy) = (now.0 - d.from.0, now.1 - d.from.1);
@@ -1555,7 +1561,8 @@ impl App {
 
     // mouse actions
 
-    fn gesture(&mut self, thumb: HWND, keys: u32) {
+    fn gesture(&mut self, thumb: HWND, keys: u32, at: (i32, i32)) {
+        self.lost_drag();
         let Some(i) = self.index(thumb) else { return };
         let action = self.cfg.extra.gestures.get(&(keys & 15)).copied();
         let eve = self.clients[i].eve;
@@ -1594,23 +1601,29 @@ impl App {
             self.save_moved(&d);
         }
         if !self.cfg.extra.locked {
-            self.drag = Some(Drag { thumb, all, from: mouse_then(), rects: self.rects(), resizing, moved: false, buttons: keys & (LEFT | RIGHT) });
+            self.drag = Some(Drag { thumb, all, from: at, rects: self.rects(), resizing, moved: false, buttons: keys & (LEFT | RIGHT) });
             // SAFETY: our own window
             unsafe { SetCapture(thumb) };
         }
     }
+    /// A thumbnail that is hidden or closed while it is held gets no release.
+    fn lost_drag(&mut self) {
+        // SAFETY: state query
+        self.drag.take_if(|d| unsafe { GetCapture() } != d.thumb);
+    }
     /// The mouse moved or a button was released.
-    fn gesture_to(&mut self, keys: u32) {
+    fn gesture_to(&mut self, keys: u32, at: (i32, i32)) {
+        self.lost_drag();
         let Some(d) = &self.drag else { return };
         let (thumb, all, moving) = (d.thumb, d.all, keys & (LEFT | RIGHT) == d.buttons);
         // also when released: a busy program can get that without the last movement
-        self.move_drag(all);
+        self.move_drag(all, at);
         if moving {
             return;
         }
         let next = self.cfg.extra.gestures.get(&(keys & 15));
         if keys & (LEFT | RIGHT) != 0 && matches!(next, Some(Gesture::Move { .. } | Gesture::Resize { .. })) {
-            self.gesture(thumb, keys);
+            self.gesture(thumb, keys, at);
         } else {
             self.end_drag();
         }
@@ -1962,8 +1975,8 @@ pub fn snap(r: Rect4, others: &[Rect4], range: i32) -> Option<Rect4> {
         for a in corners(&r) {
             for b in corners(other) {
                 let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-                let dist = dx * dx + dy * dy;
-                if dist <= range * range && best.is_none_or(|(d, _)| dist < d) {
+                let dist = (dx as i64).pow(2) + (dy as i64).pow(2);
+                if dist <= (range as i64).pow(2) && best.is_none_or(|(d, _)| dist < d) {
                     best = Some((dist, (r.0 + dx, r.1 + dy, r.2, r.3)));
                 }
             }
@@ -2002,8 +2015,8 @@ unsafe extern "system" fn thumb_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
         WM_ERASEBKGND => return unsafe { fill(h, w as HDC) },
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
         WM_CLOSE => return 0,
-        WM_LBUTTONDOWN | WM_RBUTTONDOWN => _ = with(|a| a.gesture(h, keys)),
-        WM_MOUSEMOVE | WM_LBUTTONUP | WM_RBUTTONUP => _ = with(|a| a.gesture_to(keys)),
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN => _ = with(|a| a.gesture(h, keys, mouse_of(h, l))),
+        WM_MOUSEMOVE | WM_LBUTTONUP | WM_RBUTTONUP => _ = with(|a| a.gesture_to(keys, mouse_of(h, l))),
         WM_CAPTURECHANGED => _ = with(|a| a.drag = None),
         WM_DESTROY => {}
         _ => return unsafe { DefWindowProcW(h, m, w, l) },

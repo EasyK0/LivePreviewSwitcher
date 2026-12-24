@@ -526,7 +526,8 @@ impl Desk {
                 }
                 None => {
                     let broken = d.path.with_extension(format!("json.{}.broken", (d.now)()));
-                    _ = std::fs::rename(&d.path, &broken);
+                    // a copy when another program has it open
+                    _ = std::fs::rename(&d.path, &broken).or_else(|_| std::fs::copy(&d.path, &broken).map(|_| ()));
                     d.fail(format!("The fleet file is damaged. It is kept as {}.", broken.file_name().unwrap_or_default().to_string_lossy()));
                 }
             }
@@ -2507,6 +2508,14 @@ mod tests {
         assert_eq!((d.data.layouts.len(), d.data.logins.len(), &d.data.groups["a"], d.log.len()), (0, 1, &vec![1], 0));
         std::fs::write(&t.d.path, "{\"chars\": {").unwrap();
         let d = load();
-        assert!(d.data == Data::default() && d.log[0].bad && dir.join("EVE-X-Preview-Fleet.json.5.broken").exists());
+        let kept = dir.join("EVE-X-Preview-Fleet.json.5.broken");
+        assert!(d.data == Data::default() && d.log[0].bad && kept.exists());
+        // another program has it open, so it cannot be moved
+        std::fs::remove_file(&kept).unwrap();
+        std::fs::write(&t.d.path, "{").unwrap();
+        let open = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::File::options().read(true), 3).open(&t.d.path).unwrap();
+        load();
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "{");
+        drop(open);
     }
 }

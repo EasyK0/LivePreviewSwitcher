@@ -89,11 +89,12 @@ pub fn cursor() -> (i32, i32) {
     unsafe { GetCursorPos(&mut p) };
     (p.x, p.y)
 }
-/// Where the mouse was at the message that is being handled. It can have moved on when the program was busy.
-pub fn mouse_then() -> (i32, i32) {
-    // SAFETY: plain call
-    let p = unsafe { GetMessagePos() };
-    (p as i16 as i32, (p >> 16) as i16 as i32)
+/// Where on the screen a mouse message with this `lParam` came from. The mouse can have moved on when the program was busy.
+pub fn mouse_of(h: HWND, l: isize) -> (i32, i32) {
+    let mut p = POINT { x: l as i16 as i32, y: (l >> 16) as i16 as i32 };
+    // SAFETY: p is valid for writing
+    unsafe { windows_sys::Win32::Graphics::Gdi::ClientToScreen(h, &mut p) };
+    (p.x, p.y)
 }
 /// The window in front. When a program hangs, Windows puts a picture of its window in its place; then the real one counts.
 pub fn front() -> HWND {

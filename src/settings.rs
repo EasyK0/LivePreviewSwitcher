@@ -635,7 +635,7 @@ impl Cfg {
                 }
                 color
             };
-            for (i, name) in s.list(&["p", "Custom Colors", "cColors", "CharNames"]).iter().enumerate().filter(|(_, n)| !n.is_empty()) {
+            for (i, name) in s.list(&["p", "Custom Colors", "cColors", "CharNames"]).iter().map(|n| clean_title(n.trim())).enumerate().filter(|(_, n)| !n.is_empty()) {
                 let c = CustomColor { border: at("Bordercolor", i, name), text: at("TextColor", i, name), inactive: at("IABordercolor", i, name) };
                 custom.entry(name.to_lowercase()).or_insert(c);
             }
@@ -948,7 +948,7 @@ mod tests {
     fn custom_colors_by_line() {
         let mut s = Settings::new(Path::new("."));
         s.set(&["p", "Custom Colors", "cColorActive"], 1.into());
-        s.set(&["p", "Custom Colors", "cColors", "CharNames"], serde_json::json!(["Bob", "Eve Two"]));
+        s.set(&["p", "Custom Colors", "cColors", "CharNames"], serde_json::json!(["EVE - Bob", "Eve Two"]));
         s.set(&["p", "Custom Colors", "cColors", "Bordercolor"], serde_json::json!(["ff0000"]));
         let c = Cfg::new(&s);
         assert_eq!(c.custom("BOB").border, Some(0xFF));

@@ -127,7 +127,7 @@ pub fn recover(r: Rect4, screens: &[Screen]) -> Option<(i32, i32)> {
     let far = |s: &Screen| {
         let (x, y) = spot(s);
         // a screen it fits on comes first
-        (r.2 > s.2 - s.0 || r.3 > s.3 - s.1, (x - r.0).pow(2) as i64 + (y - r.1).pow(2) as i64)
+        (r.2 > s.2 - s.0 || r.3 > s.3 - s.1, ((x - r.0) as i64).pow(2) + ((y - r.1) as i64).pow(2))
     };
     screens.iter().min_by_key(|s| far(s)).map(spot).filter(|p| *p != (r.0, r.1))
 }
@@ -171,5 +171,6 @@ mod tests {
         assert_eq!(recover((190, 0, 30, 30), &two), Some((170, 0)));
         assert_eq!(recover((-5, 0, 150, 90), &[(0, 0, 100, 100)]), Some((0, 0)));
         assert_eq!(recover((0, 0, 9, 9), &[]), None);
+        assert_eq!(recover((100_000, 0, 9, 9), &two), Some((recover((5_000, 0, 9, 9), &two).unwrap().0, 0)), "very far away");
     }
 }
