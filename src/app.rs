@@ -60,8 +60,8 @@ struct Client {
     restoring: Option<Instant>,
     /// The command to minimize it was sent. A busy client carries it out later.
     minimizing: Option<Instant>,
-    /// Where it stood when it was told to go to its saved position. A busy client carries that out later too.
-    moving: Option<(Rect4, Instant)>,
+    /// Where it stood, and whether maximized, when it was told to go to its saved position. A busy client carries that out later too.
+    moving: Option<((Rect4, bool), Instant)>,
     /// The border and the window size they were last shaped for.
     frame: Option<(Border, i32, i32)>,
     missing: Option<Instant>,
@@ -287,7 +287,7 @@ impl App {
                 (c.excluded, c.quick) = (o.excluded, o.quick);
                 c.alert = o.alert.filter(|_| stay);
                 c.place = c.place.or(o.place);
-                c.moving = c.moving.or(o.moving);
+                c.moving = c.moving.or(o.moving.filter(|_| stay));
                 (c.restoring, c.minimizing) = (o.restoring, o.minimizing);
                 c.hidden = keep && o.hidden;
                 if c.hidden {
@@ -1276,7 +1276,7 @@ impl App {
     pub fn save_client_positions(&mut self) {
         self.tick(); // who has just logged in counts too
         // a window that is still on its way to its saved position keeps that one
-        let moving = |c: &Client| c.moving.is_some_and(|(r, t)| t.elapsed() < Duration::from_secs(10) && client_place(c.eve).0 == r);
+        let moving = |c: &Client| c.moving.is_some_and(|(place, t)| t.elapsed() < Duration::from_secs(10) && client_place(c.eve) == place);
         for c in self.clients.iter().filter(|c| !c.name.is_empty() && !c.is_program() && !moving(c)) {
             // SAFETY: state query
             let small = unsafe { IsIconic(c.eve) } != 0;
@@ -1292,7 +1292,7 @@ impl App {
             return;
         }
         let Some((r, max)) = self.settings.client_pos(&c.name) else { return };
-        c.moving = Some((client_place(c.eve).0, Instant::now()));
+        c.moving = Some((client_place(c.eve), Instant::now()));
         // SAFETY: p is initialized; the change itself is asynchronous
         unsafe {
             let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..std::mem::zeroed() };
