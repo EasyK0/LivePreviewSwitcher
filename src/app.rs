@@ -744,10 +744,11 @@ impl App {
             self.settle(i, r);
         }
         // the thumbnail of the same character stays where it was, unless another one stands there now
-        let stays = placed && !name.is_empty() || again && !(self.cfg.extra.place_free && place::covered(before, &self.other_rects(i)));
+        let covered = self.cfg.extra.place_free && place::covered(before, &self.other_rects(i));
+        let stays = placed && !name.is_empty() || again && !covered;
         // so does one at a free place: it was moved there by hand on the login screen
         let stays = stays || self.cfg.extra.place_free && !name.is_empty() && !hidden && before != self.cfg.start && !self.other_rects(i).iter().chain(&self.offline(i)).any(|o| place::overlap(&before, o));
-        if (rect.is_none() != name.is_empty() || rect.is_none() && hidden) && !stays {
+        if (rect.is_none() != name.is_empty() || rect.is_none() && (hidden || covered)) && !stays {
             self.auto_place(i);
         } else if rect.is_some_and(|r| r != before || hidden) {
             self.make_room(&[i]);
@@ -1375,12 +1376,12 @@ impl App {
     fn used(&mut self, eve: HWND) {
         self.history.retain(|h| *h != eve);
         self.history.insert(0, eve);
+        // a group goes on from here, not from its place before the Quick Group
+        self.after_quick.take_if(|h| !h.is_null() && self.clients.iter().any(|c| c.eve == eve && c.quick.is_none()));
     }
     /// Another client is active now.
     fn activated(&mut self, fg: HWND) {
         self.used(fg);
-        // a group goes on from here, not from its place before the Quick Group
-        self.after_quick.take_if(|h| !h.is_null() && self.clients.iter().any(|c| c.eve == fg && c.quick.is_none()));
         let x = &self.cfg.extra;
         let (hide_active, texts) = (x.hide_active, x.hide_focused_dps || x.hide_focused_alert || x.clear_on_switch);
         if x.clear_on_switch
@@ -1440,7 +1441,7 @@ impl App {
         place::Grid { first: (x, y, w, h), screen: place::monitor_at(x, y), direction: self.cfg.extra.direction, step: self.cfg.extra.step }
     }
     fn other_rects(&self, i: usize) -> Vec<Rect4> {
-        self.clients.iter().enumerate().filter(|(n, _)| *n != i && !self.never_shown(*n)).map(|(_, c)| window_rect(c.thumb)).collect()
+        self.clients.iter().enumerate().filter(|(n, c)| *n != i && !self.never_shown(*n) && alive(c.eve)).map(|(_, c)| window_rect(c.thumb)).collect()
     }
     /// The settings say: no thumbnail for this one.
     fn never_shown(&self, i: usize) -> bool {
