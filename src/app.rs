@@ -539,7 +539,7 @@ impl App {
         }
         if !self.paused
             && self.links_now()
-            && let Some(i) = self.clients.iter().position(|c| !c.linked && c.missing.is_none())
+            && let Some(i) = self.clients.iter().position(|c| !c.linked)
         {
             self.link(i);
         }
@@ -1336,7 +1336,8 @@ impl App {
         let failed = c.dwm == 0 && unsafe { DwmRegisterThumbnail(c.thumb, c.eve, &mut c.dwm) } != 0;
         if failed {
             c.dwm = 0;
-            if self.cfg.extra.pause_on_failure && !self.paused {
+            // SAFETY: state query; a client that has just been closed is no failure
+            if self.cfg.extra.pause_on_failure && !self.paused && unsafe { IsWindow(c.eve) } != 0 {
                 self.pause();
                 tray::tip("Live previews paused: Windows cannot show them now");
                 return;
@@ -1570,11 +1571,25 @@ impl App {
         self.lost_drag();
         let Some(i) = self.index(thumb) else { return };
         let action = self.cfg.extra.gestures.get(&(keys & 15)).copied();
+        if !matches!(action, Some(Gesture::Move { .. } | Gesture::Resize { .. }))
+            && let Some(d) = &self.drag
+        {
+            // the right button came first and began to move it: a click counts when it has not gone far
+            if action.is_none() || (at.0 - d.from.0).abs() > 4 || (at.1 - d.from.1).abs() > 4 {
+                return;
+            }
+            let back = d.rects.clone();
+            self.stop_drag();
+            for (t, r) in back {
+                if let Some(i) = self.index(t) {
+                    self.place_thumb(i, r);
+                }
+            }
+        }
         let eve = self.clients[i].eve;
         let (all, resizing) = match action {
             Some(Gesture::Move { all }) => (all, false),
             Some(Gesture::Resize { all }) => (all, true),
-            _ if self.drag.is_some() => return,
             Some(Gesture::Activate) => return self.activate(eve, false),
             Some(Gesture::Minimize) => {
                 self.clients[i].restoring = None;
@@ -1669,8 +1684,8 @@ impl App {
                 continue;
             }
             for i in mine {
-                // the same one again goes on flashing
-                let flash = self.clients[i].alert.as_ref().filter(|a| a.visible && a.event == event).map(|a| (a.on, a.next));
+                // the flashing goes on; a new kind is seen at once
+                let flash = self.clients[i].alert.as_ref().filter(|a| a.visible).map(|a| (a.on || a.event != event, a.next));
                 let (on, next) = flash.unwrap_or_else(|| (true, after(x.flash.unwrap_or(0))));
                 self.clients[i].alert = Some(Shown { event, until: after(x.alert_time), visible: !hide, on, next });
                 done.push((i, event));
