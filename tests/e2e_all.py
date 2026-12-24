@@ -128,6 +128,12 @@ def t_rename_profile(w):
     s.page('Layout'); s.click('Do(SaveThumbs)'); assert s.has('Click Apply first'); w.menu('Save Thumbnail Positions')
     s.apply(); until(lambda: list(w.saved()['_Profiles']) == ['Default', 'Renamed'], 'renamed'); assert rect(w.thumbs()[NAMES[1]]) == r; p = w.profile()['Thumbnail Positions'][NAMES[1]]; assert (p['x'], p['y']) == r[:2], 'positions saved meanwhile stay'
 
+def t_profile_with_the_name_of_a_deleted_one(w):
+    """The profile in use is deleted, and another one gets its name: it is not the same profile, so its places count."""
+    s = new(); s['_Profiles']['Other'] = json.loads(json.dumps(s['_Profiles']['T'])); places = s['_Profiles']['Other']['Thumbnail Positions'] = {n: dict(x=20 + 300 * i, y=500, width=200, height=120) for i, n in enumerate(NAMES)}; w.start(s); s = Gui(w)
+    s.page('Profile management'); s.click('DeleteProfile'); s.pick('PickProfile', 'Other'); s.type('Edit(Profile', 'T'); s.page('Layout'); s.click('Do(SaveThumbs)'); assert s.has('Click Apply first')
+    s.apply(); until(lambda: {n: rect(h) for n, h in w.thumbs().items()} == {n: tuple(p.values()) for n, p in places.items()}, 'the places of the other profile'); assert sorted(w.saved()['_Profiles']) == ['Default', 'T'] and w.profile()['Thumbnail Positions'] == places
+
 def t_number_colors(w):
     s = new(Custom_Colors=dict(cColorActive=1, cColors=dict(CharNames=[NAMES[0]], Bordercolor=[5722190], IABordercolor=[0], TextColor=[0]))); w.start(s); s = Gui(w); s.page('Character colors'); assert s.has('Input("57504E")') and s.has('Input("000000")')
     s.type('Edit(Cell(Colors, 0, 3)', ''); s.apply(); c = w.profile()['Custom Colors']['cColors']; assert (c['Bordercolor'], c['IABordercolor'], c['TextColor']) == (['57504e'], ['000000'], ['']), c; w.focus(w.clients[NAMES[0]]); until(lambda: edge(w, NAMES[0]) == '57504E', 'border')
@@ -532,6 +538,12 @@ def t_places_of_offline_characters(w):
     """A new character does not get the place of one that is not running. Saved, both would be at the same place."""
     s = new(Thumbnails_Behavior=dict(AutoSaveThumbnailPositions=1)); s['_Profiles']['T']['Thumbnail Positions'] = {}; w.start(s); first, moved, *_ = sorted(NAMES, key=lambda n: rect(w.thumbs()[n])); w.focus(w.clients[moved]); old = rect(w.thumbs()[first]); c = w.center(moved); e2e.drag(w, c, (c[0] + 60, c[1] + 330)); until(lambda: first in w.profile()['Thumbnail Positions'], 'saved')
     u.PostMessageW(w.clients.pop(first), 0x10, 0, 0); until(lambda: len(w.thumbs()) == 3, 'closed'); w.client('EVE - Finn Tarrow'); until(lambda: 'Finn Tarrow' in w.thumbs(), 'another one'); time.sleep(0.2); assert rect(w.thumbs()['Finn Tarrow']) not in (old, *(rect(h) for n, h in w.thumbs().items() if n != 'Finn Tarrow')), rect(w.thumbs()['Finn Tarrow'])
+
+def t_login_screen_moved_by_hand(w):
+    """A login screen that was moved stays there when a character without a saved place logs in, but not at the place of another character."""
+    s = new(); s['_Profiles']['T']['Thumbnail Positions'] = {'Elin Marsh': dict(x=700, y=300, width=250, height=140)}; w.start(s); w.focus(w.clients[NAMES[0]]); h = w.client('EVE'); w.clients.pop('EVE'); until(lambda: '' in w.thumbs(), 'login screen'); time.sleep(0.2); c = w.center(''); e2e.drag(w, c, (c[0] + 60, 600)); r = rect(w.thumbs()['']); assert r[1] > 400, r
+    u.PostMessageW(w.clients.pop(NAMES[1]), 0x10, 0, 0); until(lambda: NAMES[1] not in w.thumbs(), 'a gap in the row'); rename(h, 'EVE - Finn Tarrow'); until(lambda: 'Finn Tarrow' in w.thumbs(), 'logged in'); time.sleep(0.2); assert rect(w.thumbs()['Finn Tarrow']) == r, (rect(w.thumbs()['Finn Tarrow']), r)
+    h = w.client('EVE'); w.clients.pop('EVE'); until(lambda: '' in w.thumbs(), 'second login screen'); time.sleep(0.2); e2e.drag(w, w.center(''), (800, 400)); assert rect(w.thumbs()[''])[1] > 250; rename(h, 'EVE - Gwen Holt'); until(lambda: 'Gwen Holt' in w.thumbs(), 'logged in'); time.sleep(0.2); assert rect(w.thumbs()['Gwen Holt'])[1] < 200, rect(w.thumbs()['Gwen Holt'])
 
 def t_only_the_new_one_needs_room(w):
     """A thumbnail without a saved place covers a bit of a saved one. It stays when a third character comes that stands elsewhere, and goes when one comes to its place."""

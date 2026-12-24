@@ -745,6 +745,8 @@ impl App {
         }
         // the thumbnail of the same character stays where it was, unless another one stands there now
         let stays = placed && !name.is_empty() || again && !(self.cfg.extra.place_free && place::covered(before, &self.other_rects(i)));
+        // so does one at a free place: it was moved there by hand on the login screen
+        let stays = stays || self.cfg.extra.place_free && !name.is_empty() && !hidden && !self.other_rects(i).iter().chain(&self.offline(i)).any(|o| place::overlap(&before, o));
         if (rect.is_none() != name.is_empty() || rect.is_none() && hidden) && !stays {
             self.auto_place(i);
         } else if rect.is_some_and(|r| r != before || hidden) {
@@ -1406,9 +1408,7 @@ impl App {
         let grid = self.grid(self.cfg.start.2, self.cfg.start.3);
         let find = |taken: &[Rect4]| grid.free_anywhere(taken, &place::monitors()).filter(|_| x.place_free);
         // a character does not get the place of one that is not running, unless there is no other
-        let own = self.place_key(i);
-        let offline = self.settings.keys(&["p", "Thumbnail Positions"]).into_iter().filter(|n| !own.is_empty() && *n != own).filter_map(|n| self.settings.thumb_pos(&n));
-        let mut spot = find(&offline.chain(running.iter().copied()).collect::<Vec<_>>()).or_else(|| find(&running));
+        let mut spot = find(&[self.offline(i), running.clone()].concat()).or_else(|| find(&running));
         // one that has a place stays there when no other one is free
         if !x.place_free || spot.is_none() && window_rect(self.clients[i].thumb) == self.cfg.start {
             spot = grid.next(self.next_spot).or_else(|| grid.next(None));
@@ -1417,6 +1417,12 @@ impl App {
             self.next_spot = Some(s);
             self.settle(i, (s.0, s.1, self.cfg.start.2, self.cfg.start.3));
         }
+    }
+    /// The saved places of all other characters. A login screen does not care about them.
+    fn offline(&self, i: usize) -> Vec<Rect4> {
+        let own = self.place_key(i);
+        let others = self.settings.keys(&["p", "Thumbnail Positions"]).into_iter().filter(|n| !own.is_empty() && *n != own);
+        others.filter_map(|n| self.settings.thumb_pos(&n)).collect()
     }
     /// Gives a thumbnail its own place. When all are being moved, it stays behind there.
     fn settle(&mut self, i: usize, r: Rect4) {
@@ -1705,11 +1711,12 @@ impl App {
     pub fn apply(&mut self, s: Settings, renamed: &[(String, String)], sizes: bool) {
         let (mut rects, next) = (self.places(), self.next_spot);
         let mut old = std::mem::replace(&mut self.settings, s);
+        let replaced = old.replaced(renamed);
         for (from, to) in renamed {
             old.rename_profile(from, to);
         }
         let other = |path: &[&str]| old.get(path) != self.settings.get(path);
-        let (same, start) = (old.profile() == self.settings.profile(), other(&["g", "ThumbnailStartLocation"]));
+        let (same, start) = (!replaced && old.profile() == self.settings.profile(), other(&["g", "ThumbnailStartLocation"]));
         if other(&["p", "Thumbnails Visuals", "AnonymousNames"]) {
             self.aliases.clear();
         }
