@@ -4,7 +4,7 @@ target/
 *.log
 dist/
 # live user config (the program rewrites it)
-EVE-X-Preview.json
+EVE-X-Preview.json*
 EVE-X-Preview-Fleet.json*
 *.json.backup*
 __pycache__/
