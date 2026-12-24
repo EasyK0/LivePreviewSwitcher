@@ -91,6 +91,7 @@ def t_apply_and_discard(w):
 def t_wrong_input(w):
     w.start(new()); s = Gui(w); size = 'Edit(Path(["p", "Thumbnail Settings", "ClientHighligtBorderthickness"])'
     s.type(size, '1000'); assert s.has('is not a whole number from 1 to 100') and not s.find('Apply')
+    s.type(size, '1000', 0x26); assert s.has('is not a whole number from 1 to 100') and not s.find('Apply'), 'also with an arrow'
     s.type(size, '7', 0x1B); assert not s.find('Apply'), 'Esc leaves the old value'
     s.type(size, '7', 0); s.click('Toggle(Path(["p", "Thumbnail Settings", "ShowThumbnailTextOverlay"]))'); assert s.has('Input("7")'), 'a click elsewhere keeps the text'
     s.type('Edit(Path(["p", "Thumbnail Settings", "ClientHighligtColor"])', 'pinkish'); assert s.has('is not a color')
@@ -111,6 +112,7 @@ def t_rows_that_move(w):
     s.pick('Add(Hidden)', 'Other name, spelled as in EVE\u2026'); s.click('Remove(Hidden, 1)'); assert names('Hidden') == ['Cid Lane'], names('Hidden')
     s.pick('Add(Hidden)', 'Other name, spelled as in EVE\u2026'); s.type('', NAMES[2].lower()); assert NAMES[2] in names('Hidden'), 'spelled as in EVE'
     s.type(f'Edit(Cell(Hidden, {names("Hidden").index("Cid Lane")}, 0)', 'cid LANE'); assert 'cid LANE' in names('Hidden'), 'an unknown name stays as it was typed'
+    before = names('Hidden'); s.type('Edit(Cell(Hidden, 0, 0)', ''); assert names('Hidden') == before and s.has('The name cannot be empty'), names('Hidden')
     s.pick('Add(Hidden)', 'Other name, spelled as in EVE\u2026'); s.type('', NAMES[1].upper(), 0); w.click(NAMES[0]); w.active(NAMES[0]); until(lambda: not s.field(), 'input ended'); assert NAMES[1] in names('Hidden'), f'also when a click on a thumbnail ends it: {names("Hidden")}'
     s.page('Character groups'); s.type('Edit(Cell(Group("Main"), 0', '', 0); s.click('Remove(Group("Main"), 0)'); assert names('Group("Main")') == ['Bob', 'Cid']
     s.click('NewGroup(false)'); s.type('', 'Third', 0); s.pick('Add(Group("New group"))', NAMES[1]); assert names('Group("Third")') == [NAMES[1]], 'the click after a new name counts'
@@ -1260,6 +1262,9 @@ def t_fleet_full(w):
     """256 pilots, also in the smallest window."""
     s, game = fleet(w, PILOTS, saved=dict(groups={'All': [FIRST + i for i in range(1, 256)]})); assert s.has('256 in the fleet'); u.SetWindowPos(s.h, None, 0, 0, 500, 300, 6); s.click('Fleet(MarkAll)'); assert s.has('255 selected')
     for p in ('Groups', 'Layouts', 'History', 'Characters and shortcuts', 'Members'): s.page(p); u.SendMessageW(s.h, 0x100, 0x23, 0); u.SendMessageW(s.h, 0xF, 0, 0)
+    news = lambda: [i[5] for i in s.items() if i[4] == 'Fixed' and i[5].startswith(('Muted("', 'Warn("')) and len(i[5]) > 9 and int(i[1]) > 800]
+    u.SetWindowPos(s.h, None, 0, 0, 1200, 900, 6); s.page('Groups'); assert news(); s.page('Members'); assert not news(), news(); [u.SendMessageW(s.h, 0x20A, (-120 & 0xFFFF) << 16, s.at(400, 300, True)) for _ in range(30)]; assert news(), 'the list of messages is out of sight'
+    u.SetWindowPos(s.h, None, 0, 0, 500, 300, 6)
     s.page('Layouts'); s.type('Edit(Fleet(Layout)', 'Full'); until(lambda: s.has('Heading("Full")'), 'saved', 5); s.click('Fleet(Design("Full"))'); assert s.has('256 of 256 pilots'); t = time.perf_counter()
     for _ in range(10): u.SendMessageW(s.h, 0x20A, (-120 & 0xFFFF) << 16, s.at(400, 300, True)); u.UpdateWindow(s.h)
     assert time.perf_counter() - t < 1.5, f'slow: {time.perf_counter() - t:.2f} s'; s.click('Fleet(AddSquad(0))'); s.click('Fleet(Cancel)', False); w.answer(1)
