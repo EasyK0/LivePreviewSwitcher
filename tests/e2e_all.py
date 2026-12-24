@@ -839,6 +839,13 @@ def t_flashing_border(w):
         if (now := edge(w, NAMES[1]) == '2196F3') != seen[-1]: seen.append(now)
         time.sleep(0.01)
     assert 5 <= len(seen) <= 7, f'{len(seen)} changes in 2.4 s'; time.sleep(0.5); stays(lambda: edge(w, NAMES[1]) != '2196F3', 'it has ended', 0.6)
+    seen, end = [False], time.perf_counter() + 2.4  # the same alert again and again: it goes on flashing
+    while time.perf_counter() < end:
+        log.write(JUMP)
+        for _ in range(8):
+            if (now := edge(w, NAMES[1]) == '2196F3') != seen[-1]: seen.append(now)
+            time.sleep(0.01)
+    assert 5 <= len(seen) <= 8, f'{len(seen)} changes in 2.4 s with new alerts'
 
 def t_two_alerts_in_a_row(w):
     """The newest alert or the first one until it ends. Both can be heard."""

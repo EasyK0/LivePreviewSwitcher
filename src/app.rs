@@ -539,7 +539,7 @@ impl App {
         }
         if !self.paused
             && self.links_now()
-            && let Some(i) = self.clients.iter().position(|c| !c.linked)
+            && let Some(i) = self.clients.iter().position(|c| !c.linked && c.missing.is_none())
         {
             self.link(i);
         }
@@ -1648,6 +1648,7 @@ impl App {
         let mut done: Vec<(usize, usize)> = vec![];
         let fg = front();
         let now = Instant::now();
+        let running = self.clients.iter().any(|c| c.alert.is_some());
         for (name, event) in std::mem::take(&mut *lock(&ALERTS)) {
             // a character can have two windows, for example a disconnected one
             let mine: Vec<usize> = (0..self.clients.len()).filter(|i| self.clients[*i].name == name && !self.clients[*i].is_program()).collect();
@@ -1668,7 +1669,10 @@ impl App {
                 continue;
             }
             for i in mine {
-                self.clients[i].alert = Some(Shown { event, until: after(x.alert_time), visible: !hide, on: true, next: after(x.flash.unwrap_or(0)) });
+                // the same one again goes on flashing
+                let flash = self.clients[i].alert.as_ref().filter(|a| a.visible && a.event == event).map(|a| (a.on, a.next));
+                let (on, next) = flash.unwrap_or_else(|| (true, after(x.flash.unwrap_or(0))));
+                self.clients[i].alert = Some(Shown { event, until: after(x.alert_time), visible: !hide, on, next });
                 done.push((i, event));
             }
         }
@@ -1677,6 +1681,8 @@ impl App {
         for (i, _) in done {
             self.set_text(i);
             self.shape_border(i);
+        }
+        if !running {
             self.timer(TIMER_ALERT, 50);
         }
     }
@@ -1960,6 +1966,11 @@ fn press_own_key() {
         keybd_event(OWN_KEY, 0, 0, OWN_INPUT);
         keybd_event(OWN_KEY, 0, KEYEVENTF_KEYUP, OWN_INPUT);
     }
+}
+/// False = another version of the program has it.
+pub fn own_key_is_free() -> bool {
+    // SAFETY: a key of this thread, given back at once
+    unsafe { RegisterHotKey(null_mut(), 0, 0, OWN_KEY as u32) != 0 && UnregisterHotKey(null_mut(), 0) != 0 }
 }
 /// The own key with every combination of held modifiers. False = another program has it.
 pub fn register_own_key(main: HWND) -> bool {

@@ -400,6 +400,13 @@ def t_first_start(w):
     h = until(lambda: next((h for h in wins('LpsSettings', w.app.pid) if visible(h)), None), 'the settings open by themselves'); until(lambda: fg() == h, 'in front')
     w.stop(); w.start(keep=True); time.sleep(0.5); assert not wins('LpsSettings', w.app.pid), 'only the first time'
 
+def t_first_start_next_to_an_old_version(w):
+    """The old version still runs and has the key: nothing is asked and written, and the next start is the first one."""
+    assert u.RegisterHotKey(None, 99, 0, 0xE8), 'the key is free'
+    try: w.start(None, wait=False); assert 'Another version' in w.answer(2); until(lambda: w.app.poll() is not None, 'ended'); assert not os.path.exists(w.json)
+    finally: u.UnregisterHotKey(None, 99)
+    w.start(None); until(lambda: any(map(visible, wins('LpsSettings', w.app.pid))), 'the settings open by themselves')
+
 def t_import_old_settings(w):
     old = os.path.join(w.dir, 'old version'); os.makedirs(old); f = os.path.join(old, 'EVE-X-Preview.json'); s = base(); s['global_Settings']['Unknown setting'] = 'kept'
     with open(f, 'w', encoding='utf-8') as o: json.dump(s, o)
