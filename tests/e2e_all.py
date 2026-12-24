@@ -1228,7 +1228,8 @@ def t_fleet_layout(w):
     i = next(i for i in s.items() if i[5].startswith('MenuPage("Groups"')); s.click(i[6][5:-1], False); assert 'without saving' in w.answer(2); assert s.has('Title("Layout")'), 'stays'
     s.click('Fleet(Save)'); until(lambda: s.has('Heading("Site")'), 'saved'); l = load(w.fleet)['layouts']['Site']; assert l['squads'] == [1, 2] and len(l['pilots']) == 6, l
     s.click('Fleet(Arrange("Site"))'); until(lambda: 'Working' not in str(s.items()) and s.has('Used for invites') or game.seat(PILOTS[2]) == ('squad_commander', 1, 1), 'arranged', 8); until(lambda: (game.seat(PILOTS[0])[0], game.seat(PILOTS[1]), game.seat(PILOTS[2]), game.seat(PILOTS[6]), game.seat(PILOTS[5])) == ('fleet_commander', ('wing_commander', 1, -1), ('squad_commander', 1, 1), ('squad_member', 1, 0), ('squad_member', 0, 0)), lambda: f'{[game.seat(p) for p in game.inside()]}', 8)
-    s.click('Fleet(Design("Site"))'); s.click('Fleet(RemoveWing(1))'); s.click('Fleet(Cancel)', False); w.answer(1); until(lambda: s.has('Heading("Site")'), 'left'); assert len(load(w.fleet)['layouts']['Site']['pilots']) == 6, 'not saved'
+    s.click('Fleet(Design("Site"))'); s.type('Edit(Fleet(Find)', 'Nobody Here'); until(lambda: s.has('no character named Nobody Here'), 'typo'); s.type('Edit(Fleet(Find)', 'pike danner'); until(lambda: s.has('Pike Danner is in the list') and s.find(f'Fleet(Carry(Pilot({pid("Pike Danner")}'), 'added')
+    s.click('Fleet(RemoveWing(1))'); s.click('Fleet(Cancel)', False); w.answer(1); until(lambda: s.has('Heading("Site")'), 'left'); assert len(load(w.fleet)['layouts']['Site']['pilots']) == 6, 'not saved'
 
 def t_fleet_take_over(w):
     """Logins, groups and settings of PochvenFleetMaker; its own file stays as it is."""
