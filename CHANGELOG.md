@@ -15,7 +15,8 @@ Fixed:
 - The damage types of the Academy drones and of the fighters Shadow and Standup Shadow were not known.
 - The alert "Officer NPC" did not know the ten officers in frigates and cruisers, for example Ramaku Basta.
 - The page "Shared sections" did not say that some sections also hold options of other pages, for example "Keyboard shortcuts, Quick Group" those of the page Switching behavior.
-- With "Minimize the other clients after switching" on, fast presses of a group shortcut could end at the wrong client: a client that opens slowly came to the front late, took the front from the one chosen after it, and the next press went on from there.
+- With "Minimize the other clients after switching" on, fast presses of a group shortcut could end at the wrong client: a client that opens slowly came to the front late, took the front from the one chosen after it, and the next press went on from there or was lost.
+- With the same option on, going back to a client right after leaving it could end with that client minimized and another window in front: the command to minimize it was still on its way.
 - On a slow disk, saving the settings could stop the program for a moment.
 - With one shortcut on Enter and another one on the Enter of the number pad, the number pad could run the wrong one. The same with Ctrl and right Ctrl, where both could run.
 - Two lines in the lists of other programs whose titles fit the same window, like "Notes" and "Notes old", could both open that window while the other one was left out.

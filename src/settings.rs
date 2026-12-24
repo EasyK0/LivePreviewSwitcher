@@ -384,7 +384,8 @@ pub fn patient<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
 /// Takes the folders and sounds on other computers out of the settings and returns them.
 pub fn take_network_paths(v: &mut Value, path: bool) -> Vec<String> {
     // `\??\` stands for the names inside Windows, which can be those of other computers too
-    let outside = |s: &str| [r"\\", r"\??\"].iter().any(|p| s.trim_start().replace('/', r"\").starts_with(p));
+    // and `plain_names` later cuts the "EVE - "
+    let outside = |s: &str| [r"\\", r"\??\"].iter().any(|p| s.trim_start_matches("EVE - ").trim_start().replace('/', r"\").starts_with(p));
     match v {
         Value::String(s) if path && outside(s) => vec![std::mem::take(s)],
         Value::Array(a) => {
@@ -819,13 +820,13 @@ mod tests {
         let mut v = serde_json::json!({
             "global_Settings": {"SoundLibrary": [r"\\pc\a.wav", "", r"C:\b.wav", "//pc/c.wav"], "Name": r"\\no path\x"},
             "_Profiles": {"\\\\P": {"Client Settings": {"chatLogsDirectory": r" \\1.2.3.4\logs", "gameLogsDirectory": own},
-                "Game Logs Monitoring": {"monitoredEvents": {"attack": {"sound": r"\/?\UNC/pc\d.wav", "soundVolume": 50}, "jump": {"SOUND": r"\??\UNC\pc\e.wav"}, "warp": {"sound": ""}}}}}
+                "Game Logs Monitoring": {"monitoredEvents": {"attack": {"sound": r"\/?\UNC/pc\d.wav", "soundVolume": 50}, "jump": {"SOUND": r"\??\UNC\pc\e.wav"}, "warp": {"sound": ""}, "decloak": {"sound": r"EVE - \\pc\f.wav"}}}}}
         });
-        assert_eq!(take_network_paths(&mut v, false).len(), 5);
+        assert_eq!(take_network_paths(&mut v, false).len(), 6);
         let p = &v["_Profiles"][r"\\P"];
         assert_eq!((&v["global_Settings"]["SoundLibrary"], &v["global_Settings"]["Name"]), (&serde_json::json!(["", r"C:\b.wav"]), &serde_json::json!(r"\\no path\x")));
         assert_eq!(p["Client Settings"], serde_json::json!({"chatLogsDirectory": "", "gameLogsDirectory": own}));
-        assert_eq!(p["Game Logs Monitoring"]["monitoredEvents"], serde_json::json!({"attack": {"sound": "", "soundVolume": 50}, "jump": {"SOUND": ""}, "warp": {"sound": ""}}));
+        assert_eq!(p["Game Logs Monitoring"]["monitoredEvents"], serde_json::json!({"attack": {"sound": "", "soundVolume": 50}, "jump": {"SOUND": ""}, "warp": {"sound": ""}, "decloak": {"sound": ""}}));
         assert!(take_network_paths(&mut v, false).is_empty());
     }
     #[test]

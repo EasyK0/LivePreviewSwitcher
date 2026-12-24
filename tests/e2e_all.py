@@ -242,6 +242,17 @@ def t_slow_clients_and_fast_presses(w):
         time.sleep(0.9); assert fg() == w.clients[NAMES[want]], f'{NAMES[want]} after {steps} from {NAMES[at]} with {slow}, but {title(fg() or 0)}'; at = want
     until(lambda: all(u.IsIconic(h) for n, h in w.clients.items() if n != NAMES[at]), 'the others are minimized', 3)
 
+def t_press_while_no_window_is_in_front(w):
+    """That is so for a moment while a client opens late. The press still goes on from the client chosen last."""
+    s = base(); s['_Profiles']['T']['Hotkey Groups']['Main']['Characters'] = NAMES; w.start(s); a, d = w.clients[NAMES[0]], w.clients[NAMES[3]]
+    w.focus(a); press(w, 'ctrl', 'f13'); w.active(NAMES[1]); busy(d, 700); u.keybd_event(0xE7, 0, 0, 0); u.keybd_event(0xE7, 0, 2, 0); u.SetForegroundWindow(d); assert not fg(), title(fg()); press(w, 'ctrl', 'f13'); w.active(NAMES[2], 0.4)
+
+def t_back_to_a_client_that_is_being_minimized(w):
+    """The command to minimize it is still on its way when the player goes back to it."""
+    s = base(MinimizeInactiveClients=1); s['_Profiles']['T']['Hotkey Groups']['Main']['Characters'] = NAMES; w.start(s); a, b = (w.clients[n] for n in NAMES[:2])
+    for nap, wait in (500, 0.15), (500, 0.35), (120, 0.12), (120, 0.16):
+        w.focus(a); press(w, 'ctrl', 'f13'); w.active(NAMES[1]); time.sleep(0.6); u.PostMessageW(b, 0x8002, nap, 0); press(w, 'ctrl', 'f14'); time.sleep(wait); press(w, 'ctrl', 'f13'); time.sleep(1.8); assert fg() == b and not u.IsIconic(b), (nap, wait, title(fg() or 0), bool(u.IsIconic(b)))
+
 def t_loading_only_in_game(w):
     """Shortcuts that work only in the game do so also on the way to a client that is loading."""
     s = base(); s['_Profiles']['T']['Hotkey Groups']['Main']['Characters'] = NAMES; s['global_Settings']['Global_Hotkeys'] = 0; w.start(s); w.focus(w.clients[NAMES[1]]); busy(w.clients[NAMES[2]], 2500); press(w, 'ctrl', 'f13'); time.sleep(0.8)
@@ -1008,7 +1019,7 @@ def t_first_alert_with_many_sounds(w):
     log.write(JUMP); time.sleep(0.5); log.write('\r\n'.join([SCRAM] + [f'[ {log.now()} ] {SCRAM}'] * 4)); time.sleep(0.8); assert said(w) == 1, said(w); log.write(SCRAM); until(lambda: said(w) == 2, 'the next reading')
 
 def t_alert_stays_after_apply(w):
-    s = looks(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), flashBorderInterval=60000, eventDisplayDuration=3500, monitoringInterval=100, showEventText=1)); log = Log(w, NAMES[1]); w.start(s); g_ = Gui(w); w.focus(w.clients[NAMES[0]]); time.sleep(0.5); log.write(JUMP); until(lambda: edge(w, NAMES[1]) == '2196F3', 'alert')
+    s = looks(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), flashBorderInterval=60000, eventDisplayDuration=3500, monitoringInterval=100, showEventText=1)); log = Log(w, NAMES[1]); w.start(s); g_ = Gui(w); u.SetWindowPos(g_.h, None, 100, 300, 0, 0, 0x15); w.focus(w.clients[NAMES[0]]); time.sleep(0.5); log.write(JUMP); until(lambda: edge(w, NAMES[1]) == '2196F3', 'alert')
     g_.type('Edit(Path(["p", "Thumbnail Settings", "ClientHighligtBorderthickness"])', '6'); g_.apply(); until(lambda: edge(w, NAMES[1], 5) == '2196F3' and ink(w, NAMES[1], 'FFFFFF', 1), 'still there'); until(lambda: edge(w, NAMES[1]) != '2196F3' and not ink(w, NAMES[1], 'FFFFFF', 1), 'it ends in time', 4)
 
 def t_logs_kept_open(w):
@@ -1340,6 +1351,7 @@ def t_settings_in_front(w):
     g.click('Toggle(Path(["p", "Thumbnail Settings", "ShowClientHighlightBorder"]))'); u.PostMessageW(g.h, 0x10, 0, 0); q = until(lambda: next((h for h in wins('#32770', w.app.pid) if visible(h)), None), 'question'); stays(lambda: front() and g.h in wins_below(q), 'the question is in front of both'); w.answer(2); g.apply(); until(front, 'in front after Apply')
     w.focus(w.clients[NAMES[1]]); until(behind, 'behind the thumbnails'); assert g.h in wins_below(w.clients[NAMES[1]]), 'and behind the client'
     w.settings(); until(lambda: fg() == g.h, 'used again'); until(front, 'in front again'); d = u.GetShellWindow(); u.keybd_event(0xE7, 0, 0, 0); u.keybd_event(0xE7, 0, 2, 0); u.SetForegroundWindow(d); until(lambda: fg() == d, 'the desktop is used'); until(behind, 'behind the thumbnails'); assert d in wins_below(g.h) and not set(w.clients.values()) & set(wins_above(g.h)), 'still in front of the clients'
+    o, d = w.client('Main window', w.other), w.client('Dialog', w.other); u.SetWindowLongPtrW(d, -8, C.c_void_p(o)); assert u.GetWindow(d, 4) == o; w.settings(); until(lambda: fg() == g.h, 'used again'); until(front, 'in front again'); w.focus(d); until(behind, 'behind the thumbnails'); assert g.h in wins_below(o), 'and behind the window of the dialog'
 
 def t_fleet_buttons_moved(w):
     """The buttons are moved like thumbnails, snap to each other, keep their place in all profiles and hide together with the thumbnails."""

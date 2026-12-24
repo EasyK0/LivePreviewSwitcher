@@ -1133,6 +1133,8 @@ pub fn stay_in_front(thumbs: &[HWND], fg: HWND) {
             let Some(after) = buttons::in_front_of(h, thumbs) else { return };
             (after, 0)
         } else if topmost(h) && process_of(fg) != process_of(h) {
+            // a dialog lies in front of the window it belongs to
+            let fg = std::iter::successors(Some(fg), |h| Some(GetWindow(*h, GW_OWNER)).filter(|o| IsWindowVisible(*o) != 0)).last().unwrap_or(fg);
             // the desktop is used without being in front of anything
             (if topmost(fg) || is_desktop(fg) { HWND_NOTOPMOST } else { fg }, SWP_NOOWNERZORDER)
         } else {
