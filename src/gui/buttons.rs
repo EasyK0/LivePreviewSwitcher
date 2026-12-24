@@ -262,12 +262,17 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize
         }
         (WM_RBUTTONDOWN, None) => {
             if app::with(|a| a.extra().locked) == Some(false) {
-                hold(Mouse::Move(h, cursor(), window_rect(h)));
+                hold(Mouse::Move(h, mouse_then(), window_rect(h)));
             }
         }
-        (WM_MOUSEMOVE, Some(Mouse::Move(_, from, r))) => {
-            let to = cursor();
+        (WM_MOUSEMOVE | WM_RBUTTONUP, Some(Mouse::Move(_, from, r))) => {
+            let to = mouse_then();
             place(h, (r.0 + to.0 - from.0, r.1 + to.1 - from.1, r.2, r.3));
+            if m == WM_RBUTTONUP {
+                // SAFETY: releases our own capture
+                unsafe { ReleaseCapture() };
+                moved(h, r);
+            }
         }
         (WM_LBUTTONUP, Some(Mouse::Press(_, i))) => {
             // SAFETY: releases our own capture
@@ -278,11 +283,6 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize
             {
                 click(&p.faces[i]);
             }
-        }
-        (WM_RBUTTONUP, Some(Mouse::Move(_, _, r))) => {
-            // SAFETY: as above
-            unsafe { ReleaseCapture() };
-            moved(h, r);
         }
         (WM_CAPTURECHANGED, _) => {
             MOUSE.set(None);

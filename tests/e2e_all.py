@@ -830,7 +830,7 @@ def t_system_colors(w):
 
 def t_chosen_characters_only(w):
     s = looks(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3', sound='no1.wav')), flashBorderInterval=60000, eventDisplayDuration=3000, monitoringInterval=100, monitorOnlySelectedChars=1, charsToMonitor=[NAMES[2].upper()])); a, b = Log(w, NAMES[1]), Log(w, NAMES[2]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5)
-    a.write(JUMP); time.sleep(0.5); b.write(JUMP); until(lambda: edge(w, NAMES[2]) == '2196F3', 'the chosen one'); assert edge(w, NAMES[1]) != '2196F3' and said(w) == 1
+    a.write(JUMP); time.sleep(0.5); b.write(JUMP); until(lambda: edge(w, NAMES[2]) == '2196F3', 'the chosen one'); until(lambda: said(w), 'sound'); time.sleep(0.2); assert edge(w, NAMES[1]) != '2196F3' and said(w) == 1
 
 def t_shooting_stopped(w):
     s = looks(Game_Logs_Monitoring=dict(monitoredEvents=events(stoppedShooting=dict(color='2196F3')), flashBorderInterval=60000, eventDisplayDuration=1000, monitoringInterval=100, shootingInterval=1500)); log = Log(w, NAMES[1]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5); on = lambda: edge(w, NAMES[1]) == '2196F3'

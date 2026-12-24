@@ -41,7 +41,7 @@ Fixed:
 Changed:
 
 - When a character and a group have the same hotkey, it belongs to the character. Before it was the group.
-- Snapping picks the nearest corner, and a right click without moving no longer moves the thumbnail.
+- Snapping picks the nearest corner, and a right click without moving no longer moves the thumbnail. A moved thumbnail ends where the button was released, also on a busy computer.
 - An invalid hotkey or colour gives one clear message, and the rest keeps working.
 - The border of the active client goes away one second after another program comes to the front; the time is a setting.
 - The DPS are the average of the last 10 seconds instead of the whole fight; the time is a setting.
