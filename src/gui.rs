@@ -780,8 +780,9 @@ impl Ui {
         put((x, d(10), side, d(18)), Look::Muted("Profile".into()), None, Zone::Fixed);
         put((x, d(31), side, d(LINE)), Look::List(shown(&self.draft.profile())), Some(Act::PickProfile), Zone::Fixed);
         let search = Some(Act::Edit(Slot::Search, Kind::Search));
-        put((x, d(66), side, d(LINE)), if self.search.is_empty() { Look::Hint("Search settings") } else { Look::Input(self.search.clone()) }, search, Zone::Fixed);
+        put((x, d(66), side, d(LINE)), if self.search.is_empty() { Look::Hint("Search settings") } else { Look::Input(String::new()) }, search, Zone::Fixed);
         if !self.search.is_empty() {
+            put((x + d(9), d(66), side - d(33), d(LINE)), Look::Line(self.search.clone()), None, Zone::Fixed);
             put((x + side - d(24), d(66), d(24), d(LINE)), Look::Muted(" \u{2715}".into()), Some(Act::ClearSearch), Zone::Fixed);
         }
         let area = self.area(Zone::Menu);

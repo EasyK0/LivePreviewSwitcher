@@ -254,6 +254,16 @@ fn main() {
             }
         }
         SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+        let alone = |ok: bool| {
+            if !ok {
+                win::message(null_mut(), "Another version of EVE-X-Preview is running. Close it first (right-click its tray icon, Exit).", MB_ICONWARNING);
+            }
+            ok
+        };
+        // before the settings: the next start is still the first one then
+        if !alone(app::own_key_is_free()) {
+            return;
+        }
         let first = !dir.join(settings::FILE).exists();
         let Some(settings) = load_settings(&dir) else { return };
         win::register_class("LivePreviewSwitcher", main_proc, null_mut());
@@ -262,8 +272,7 @@ fn main() {
         MAIN.store(main as isize, Relaxed);
         // also when the program runs as administrator
         ChangeWindowMessageFilterEx(main, TASKBAR_CREATED.load(Relaxed), MSGFLT_ALLOW, null_mut());
-        if !app::register_own_key(main) {
-            win::message(null_mut(), "Another version of EVE-X-Preview is running. Close it first (right-click its tray icon, Exit).", MB_ICONWARNING);
+        if !alone(app::register_own_key(main)) {
             return;
         }
         tray::add();
