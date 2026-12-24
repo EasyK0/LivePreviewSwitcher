@@ -147,8 +147,8 @@ class World:
     def active(self, name, sec=1.0):
         until(lambda: fg() == self.clients[name], lambda: f'{name} active, but it is "{title(fg() or 0)}"', sec)
     def keys(self, h):
-        # Windows hands only the release of the program's own unassigned key (vkE8) to the active window
-        time.sleep(0.05); return [l for l in open(h_log[h]).read().split('\n') if l and l != 'up E8' and not l.startswith('command')]
+        # Windows hands only the release of the program's own unassigned key (vkE8) to the active window, as "alt-up" when that has no focus
+        time.sleep(0.05); return [l for l in open(h_log[h]).read().split('\n') if l and l not in ('up E8', 'alt-up E8') and not l.startswith('command')]
     def center(self, name): x, y, w, h = rect(self.thumbs()[name]); return x + w // 2, y + h // 2
     def click(self, name): move(*self.center(name)); mouse(2); mouse(4)
     def menu(self, *path):
@@ -410,12 +410,14 @@ def t_first_start_next_to_an_old_version(w):
 def t_import_old_settings(w):
     old = os.path.join(w.dir, 'old version'); os.makedirs(old); f = os.path.join(old, 'EVE-X-Preview.json'); s = base(); s['global_Settings']['Unknown setting'] = 'kept'
     with open(f, 'w', encoding='utf-8') as o: json.dump(s, o)
+    groups = os.path.join(old, 'EVE-X-Preview-Fleet.json'); json.dump(dict(groups={'Logi': [7]}), open(groups, 'w'))
     before = open(f, 'rb').read(); w.start(None, wait=False); assert 'older version' in w.answer(6)
     def pick(f):
         d = until(lambda: next((h for h in wins('#32770', w.app.pid) if visible(h) and u.GetDlgItem(h, 0x47C)), None), 'file dialog', 8); time.sleep(0.5)
         b = C.create_unicode_buffer(f); u.SendMessageW(u.GetDlgItem(d, 0x47C), 0xC, 0, C.addressof(b)); time.sleep(0.2); u.PostMessageW(u.GetDlgItem(d, 1), 0xF5, 0, 0); until(lambda: not u.IsWindow(d), 'dialog closed')
     wrong = os.path.join(old, 'other.json'); open(wrong, 'w').write('{"a": 1}'); pick(wrong); assert 'not an EVE-X-Preview settings file' in w.answer(2); assert not os.path.exists(w.json); w.answer(6); pick(f)
     until(lambda: w.main() and len(w.thumbs()) == 4, 'started', 5); until(lambda: any(map(visible, wins('LpsSettings', w.app.pid))), 'the settings open by themselves'); time.sleep(0.3); assert has(w.saved(), s) and open(f, 'rb').read() == before; w.focus(w.clients[NAMES[0]]); w.tap('f14'); w.active(NAMES[1])
+    assert json.load(open(os.path.join(w.dir, 'EVE-X-Preview-Fleet.json')))['groups'] == {'Logi': [7]}, 'the fleet comes along'
 
 def t_broken_file(w):
     open(w.json, 'w').write('{"_Profiles": {'); w.start(keep=True, wait=False); w.answer(2); assert w.app.wait(2) == 0 and open(w.json).read() == '{"_Profiles": {', 'Cancel must keep the file'

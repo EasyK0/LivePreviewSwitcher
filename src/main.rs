@@ -186,10 +186,20 @@ fn import_settings(dir: &std::path::Path) {
         No = start with default settings.";
     while !to.exists() && win::message(null_mut(), text, MB_YESNO | MB_ICONQUESTION) == IDYES {
         let Some(from) = win::pick_file(null_mut(), "EVE-X-Preview settings (*.json)\0*.json;*.json.original\0", "Choose EVE-X-Preview.json from the folder of the old version") else { continue };
-        let error = match std::fs::read(from) {
+        let error = match std::fs::read(&from) {
             Ok(b) if settings::parse(&b).is_none() => "This is not an EVE-X-Preview settings file, or it is damaged.".into(),
             Ok(b) => match settings::replace_file(&to, &b, false) {
-                Ok(()) => return,
+                Ok(()) => {
+                    // the groups, layouts and logins of the fleet are in a file of their own next to it
+                    let to = dir.join(fleet::FILE);
+                    if !to.exists()
+                        && let Err(e) = std::fs::copy(from.with_file_name(fleet::FILE), to)
+                        && e.kind() != std::io::ErrorKind::NotFound
+                    {
+                        win::message(null_mut(), &format!("The settings are copied, but not {}: {e}", fleet::FILE), MB_ICONWARNING);
+                    }
+                    return;
+                }
                 Err(e) => format!("The settings could not be copied: {e}"),
             },
             Err(e) => format!("The file could not be read: {e}"),
