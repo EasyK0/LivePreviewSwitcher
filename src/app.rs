@@ -1848,7 +1848,9 @@ impl App {
         }
     }
     /// Where the thumbnails are; the ones that are never shown have no place of their own.
-    fn places(&self) -> Vec<(HWND, Rect4)> {
+    fn places(&mut self) -> Vec<(HWND, Rect4)> {
+        // a character that has just logged in goes to its place first
+        self.tick();
         self.clients.iter().enumerate().filter(|(i, _)| !self.never_shown(*i)).map(|(_, c)| (c.eve, window_rect(c.thumb))).collect()
     }
     pub fn extra(&self) -> &Extra {

@@ -1360,6 +1360,12 @@ def t_fleet_buttons_in_front(w):
     def click(): mouse(2); mouse(4); time.sleep(0.2); return next((n for n in wins('tooltips_class32', w.app.pid) if visible(n)), None)  # it is grey while the fleet is read
     note = until(click, 'note', 6); _, y, _, b = rect(note); over = lambda: h in wins_below(note); assert over() and y + b // 2 < 600 + rect(h)[3], 'over the buttons'; w.focus(w.clients[NAMES[2]]); w.focus(w.clients[NAMES[0]]); stays(over, 'the note is still in front', 0.6)
 
+def t_apply_in_the_moment_of_a_login(w):
+    """A character that logs in just before Apply or a command of the tray menu gets its saved place, not that of the login screen."""
+    s = new(Thumbnails_Behavior=dict(ThumbnailPollingInterval=1000)); s['_Profiles']['T']['Thumbnail Positions']['Extra'] = dict(x=700, y=500, width=260, height=150); h = w.client('EVE'); w.clients.pop('EVE'); w.start(s, wait=False); until(lambda: w.app and w.main() and '' in w.thumbs(), 'login screen', 5); g = Gui(w); w.focus(g.h); at = lambda: (h := w.thumbs().get('Extra')) and rect(h)[:2]
+    for _ in range(3):
+        g.click('Toggle(Path(["p", "Thumbnail Settings", "ShowClientHighlightBorder"]))'); time.sleep(0.2); rename(h, 'EVE - Extra'); g.click('Apply'); until(lambda: at() == (700, 500), lambda: f'Apply: {at()}', 2); stays(lambda: at() == (700, 500), 'stays there'); rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'logged out')
+
 def t_settings_in_front(w):
     """The settings window is in front of the thumbnails while it is used, behind the next client afterwards, and in front of the desktop."""
     s = new(); s['_Profiles']['T']['Thumbnail Positions']['Extra'] = dict(x=700, y=300, width=260, height=150); ts(s)['HideThumbnailsOnLostFocus'] = 0; w.start(s); g = Gui(w); u.SetWindowPos(g.h, None, 200, 50, 1000, 650, 0x14); topmost = lambda: bool(u.GetWindowLongW(g.h, -20) & 8)
