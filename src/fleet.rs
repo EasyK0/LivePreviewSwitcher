@@ -481,6 +481,8 @@ pub struct Desk {
     /// The last try to save failed.
     unsaved: bool,
     offline: bool,
+    /// Answers in a row that ESI cannot reach the game. Each one can take many seconds.
+    unreachable: u32,
 }
 
 impl Desk {
@@ -516,6 +518,7 @@ impl Desk {
             locked: false,
             unsaved: false,
             offline: false,
+            unreachable: 0,
         };
         let failed = |r: &std::io::Result<Vec<u8>>| r.as_ref().is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound);
         let bytes = crate::settings::patient(|| std::fs::read(&d.path));
@@ -640,7 +643,12 @@ impl Desk {
         if r.as_ref().is_err_and(|e| e.status == 401) {
             self.tokens.retain(|_, t| t.0 != token);
         }
+        self.unreachable = if r.as_ref().is_err_and(|e| matches!(e.status, 502..=504)) { self.unreachable + 1 } else { 0 };
         r
+    }
+    /// Does it make no sense to go on with the other pilots? One of them alone can be the reason for an error.
+    fn gives_up(&self, e: &Fail) -> bool {
+        e.stops() || self.unreachable > 1
     }
     /// Public lists of ESI: names of IDs and IDs of names. Nothing is sent before a login.
     fn look_up(&mut self, path: &str, list: Value) -> Answer<Value> {
@@ -795,7 +803,7 @@ impl Desk {
     /// A pilot for the layouts, who is not in the fleet yet.
     pub fn add_name(&mut self, name: &str) {
         if let Some(id) = self.find(name) {
-            self.say(format!("{} is in the list of pilots", self.data.name(id)));
+            self.say(format!("{} is in the list of pilots or has a seat", self.data.name(id)));
         }
     }
 
@@ -885,7 +893,7 @@ impl Desk {
             self.no_fleet();
             self.status = status;
             if std::mem::take(&mut self.offline) {
-                self.say(format!("The EVE servers answer again{}", if status == Status::NoFleet { ", the fleet has ended" } else { "" }));
+                self.say(format!("The EVE servers answer again{}", if status == Status::NoFleet && self.expired.is_empty() { ", the fleet has ended" } else { "" }));
             }
         } else if self.boss.is_none() {
             self.status = Status::Offline; // else the known fleet stays
@@ -1111,7 +1119,7 @@ impl Desk {
                 Ok(()) => moved.push(*id),
                 Err(e) => {
                     self.fail(format!("{} could not be moved: {}", self.data.name(*id), e.text));
-                    if e.stops() {
+                    if self.gives_up(&e) {
                         break;
                     }
                 }
@@ -1188,7 +1196,7 @@ impl Desk {
                 }
                 Err(e) => {
                     self.fail(format!("{} could not be invited: {}", self.data.name(id), e.text));
-                    if e.stops() {
+                    if self.gives_up(&e) {
                         break;
                     }
                 }
@@ -1236,7 +1244,7 @@ impl Desk {
                         unsure.push(id); // it can have worked all the same, now or the time before
                     }
                     self.fail(format!("{} could not be kicked: {}", self.data.name(id), e.text));
-                    if e.stops() {
+                    if self.gives_up(&e) {
                         break;
                     }
                 }
@@ -1430,7 +1438,7 @@ impl Desk {
         if !l.open {
             let server = match TcpListener::bind(("127.0.0.1", PORT)).and_then(|s| s.set_nonblocking(true).map(|_| s)) {
                 Ok(s) => s,
-                Err(_) => return self.fail("The login needs port 8766, which another program uses. Close PochvenFleetMaker and try again".into()),
+                Err(_) => return self.fail("The login needs port 8766, which is taken. Close PochvenFleetMaker or restart the PC, and try again".into()),
             };
             l.open = true;
             std::thread::spawn(move || listen(server));
@@ -1968,7 +1976,7 @@ mod tests {
         t.d.invite_name("Nobody");
         assert_eq!((t.invited().len(), t.d.log[0].text.as_str()), (1, "There is no character named Nobody"));
         t.d.add_name("pilot 15");
-        assert_eq!(t.d.log[0].text, "Pilot 15 is in the list of pilots");
+        assert_eq!(t.d.log[0].text, "Pilot 15 is in the list of pilots or has a seat");
         assert!(t.d.state().known().contains(&1015));
         // a running client whose character was unknown until now
         t.d.data.ids.insert("Pilot 13".into(), 0);
@@ -2077,6 +2085,16 @@ mod tests {
         assert_eq!(t.d.status, Status::NoLogin);
     }
     #[test]
+    fn an_ended_login_is_no_ended_fleet() {
+        let mut t = Test::new("ended while away");
+        t.game().broken = Some(("/members", 0));
+        t.poll();
+        t.d.tokens.clear();
+        t.game().broken = Some(("/token", 400));
+        t.poll();
+        assert_eq!((t.d.boss, t.d.log[0].text.as_str()), (None, "The EVE servers answer again"));
+    }
+    #[test]
     fn stops_when_the_servers_do_not_answer() {
         let mut t = Test::new("stops");
         let calls = |t: &Test, kind: &str| t.game().calls.iter().filter(|c| c.starts_with(kind)).count();
@@ -2118,6 +2136,12 @@ mod tests {
             assert!(t.d.log[1].text.starts_with("Pilot 4 could not be kicked"), "{}", t.d.log[1].text);
             assert_eq!((t.d.log[0].text.as_str(), t.d.log[0].bad), (format!("Not kicked: 8. {}", t.d.log[1].text).as_str(), true));
         }
+        // the servers do not reach the game: not all 8 are tried, which could take minutes
+        t.game().broken = Some(("/members/", 504));
+        t.game().calls.clear();
+        t.d.command(Command::KickGroup);
+        assert_eq!(t.game().calls.iter().filter(|c| c.starts_with("DELETE")).count(), 2);
+        assert!(t.d.log[0].text.starts_with("Not kicked: 8"));
         // the fleet has ended since the last look
         t.game().rows.clear();
         t.game().broken = Some(("/members", 404));
