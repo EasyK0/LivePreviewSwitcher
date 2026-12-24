@@ -265,7 +265,6 @@ impl App {
         self.active = null_mut();
         self.lit = null_mut();
         self.hiding = false;
-        self.switch = None;
         self.reload_cfg();
         if !stay {
             self.positions.clear();
@@ -652,7 +651,7 @@ impl App {
         let since = self.unfocused.get_or_insert_with(Instant::now).elapsed();
         if let Some(delay) = self.cfg.extra.border_clear_delay
             && !self.lit.is_null()
-            && since >= Duration::from_millis(delay as u64)
+            && (since >= Duration::from_millis(delay as u64) || !self.cfg.highlight)
         {
             self.lit = null_mut();
             self.update_borders();
@@ -994,13 +993,18 @@ impl App {
                 // no window is in front until a client that is loading takes the switch, which can last seconds
                 let loading = fg.is_null() && !s.arrived;
                 let minimizing = clients.iter().any(|c| c.eve == s.to && c.is_minimizing());
+                if minimizing && (fg.is_null() || fg == s.to) {
+                    // three more looks once another window is in front: the player goes on with that one,
+                    // or Windows has activated it a moment before the client is minimized
+                    s.tries = 4;
+                }
                 let opening = clients.iter().any(|c| c.restoring.is_some() && s.late.contains(&c.eve) && IsIconic(c.eve) != 0);
                 if minimizing && IsIconic(s.to) != 0 {
                     // the command was still on its way when the player came back to the client
                     restore(clients, s.to, maximize);
                     (s.from, s.arrived, s.tries, s.waiting, press, done) = (fg, false, 1, true, true, false);
                     diag::log("switch after minimizing");
-                } else if (s.tries <= 6 || loading || opening || minimizing || stolen.is_some()) && IsWindow(s.to) != 0 && !elsewhere {
+                } else if (s.tries <= 6 || loading || opening || stolen.is_some()) && IsWindow(s.to) != 0 && (!elsewhere || minimizing) {
                     done = false;
                     if IsIconic(s.to) != 0 {
                         restore(clients, s.to, maximize);

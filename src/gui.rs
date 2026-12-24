@@ -6,7 +6,7 @@ use crate::canvas::*;
 use crate::extra::GESTURES;
 use crate::hotkeys::{Hotkey, key_name, readable};
 use crate::pages::*;
-use crate::settings::{Settings, convert_to_hex, int, on, parse_color, text};
+use crate::settings::{Settings, clean_title, convert_to_hex, int, on, parse_color, text};
 use crate::shared::{CLIENTS, RECORDING, SETTINGS_WINDOW, lock};
 use crate::win::*;
 use crate::{fleet, net, sound, tray};
@@ -710,18 +710,38 @@ impl Page_<'_> {
             }
         }
     }
+    /// What is different from what one expects on this page.
+    fn warnings(&mut self, page: &Page) {
+        let shared: Vec<&str> = PARTS.iter().filter(|part| page.parts.contains(&part.0) && self.ui.draft.is_shared(part.0)).map(|part| part.1).collect();
+        if !shared.is_empty() {
+            self.note(&format!("Shared with the profile Default: {}. A change counts for every profile that shares this.", shared.join(", ")), Look::Warn);
+        }
+        if matches!(page.name, "Alert behavior" | "Event alerts" | "DPS") && !on(self.ui.draft.get(&["p", "Game Logs Monitoring", "gameLogsMonitoringEnabled"])) {
+            self.note("The game logs are not read, so nothing of this happens. Turn them on first, on the page Log sources.", Look::Warn);
+        }
+    }
     /// Every setting and page with these words.
     fn found(&mut self) {
         let words: Vec<String> = self.ui.search.to_lowercase().split_whitespace().map(String::from).collect();
         let fits = |text: String| words.iter().all(|w| text.to_lowercase().contains(w));
         let start = self.y;
         for (i, p) in PAGES.iter().enumerate() {
-            let whole = fits(format!("{} {} {} {}", p.group, p.name, p.help, p.words));
+            let more: Vec<&str> = match p.more {
+                More::Events => EVENTS.iter().map(|e| e.1).collect(),
+                More::Gestures => GESTURE_NAMES.to_vec(),
+                More::Sharing => PARTS.iter().map(|part| part.1).collect(),
+                More::Tray => tray::OPTIONAL.iter().map(|o| o.0).collect(),
+                _ => vec![],
+            };
+            let whole = fits(format!("{} {} {} {} {}", p.group, p.name, p.help, p.words, more.join(" ")));
             let fields: Vec<&Field> = p.fields.iter().filter(|f| fits(format!("{} {} {}", p.name, f.label, f.help))).collect();
             if !whole && fields.is_empty() {
                 continue;
             }
             self.heading(&format!("{}: {}", p.group, p.name));
+            if !fields.is_empty() {
+                self.warnings(p);
+            }
             for f in fields {
                 self.field(&f.slot(), f.label, &with_scope(f), f.kind, !f.enabled(&self.ui.draft));
             }
@@ -816,13 +836,7 @@ impl Ui {
         put((x, d(14), width, d(34)), Look::Title(title), None, Zone::Fixed);
         let mut p = Page_ { ui: self, items, keys: shortcuts(&self.draft), x, y: area.1 - self.scroll, w: width, zone: Zone::Page, pool: 0 };
         if p.ui.search.is_empty() {
-            let shared: Vec<&str> = PARTS.iter().filter(|part| page.parts.contains(&part.0) && p.ui.draft.is_shared(part.0)).map(|part| part.1).collect();
-            if !shared.is_empty() {
-                p.note(&format!("Shared with the profile Default: {}. A change counts for every profile that shares this.", shared.join(", ")), Look::Warn);
-            }
-            if matches!(page.name, "Alert behavior" | "Event alerts" | "DPS") && !on(p.ui.draft.get(&["p", "Game Logs Monitoring", "gameLogsMonitoringEnabled"])) {
-                p.note("The game logs are not read, so nothing of this happens. Turn them on first, on the page Log sources.", Look::Warn);
-            }
+            p.warnings(page);
             p.note(if designing { "" } else { page.help }, Look::Muted);
             if !matches!(page.more, More::Fleet(_)) {
                 p.fields(page);
@@ -1134,7 +1148,7 @@ pub fn stay_in_front(thumbs: &[HWND], fg: HWND) {
             (after, 0)
         } else if topmost(h) && process_of(fg) != process_of(h) {
             // a dialog lies in front of the window it belongs to
-            let fg = std::iter::successors(Some(fg), |h| Some(GetWindow(*h, GW_OWNER)).filter(|o| IsWindowVisible(*o) != 0)).last().unwrap_or(fg);
+            let fg = std::iter::successors(Some(fg), |h| Some(GetWindow(*h, GW_OWNER)).filter(|o| IsWindowVisible(*o) != 0 && !is_desktop(*o))).last().unwrap_or(fg);
             // the desktop is used without being in front of anything
             (if topmost(fg) || is_desktop(fg) { HWND_NOTOPMOST } else { fg }, SWP_NOOWNERZORDER)
         } else {
@@ -1354,7 +1368,8 @@ fn end_edit(keep: bool) -> bool {
     }
     let mut fine = true;
     let table = if let Slot::Cell(t, row, _) = &e.slot { ui(|u| (t.clone(), *row, t.rows(&u.draft))) } else { None };
-    if keep && matches!(e.slot, Slot::Cell(_, _, 0)) && value.trim().is_empty() && !e.before.trim().is_empty() {
+    let typed = if e.kind == Kind::Name { clean_title(&value) } else { &value };
+    if keep && matches!(e.slot, Slot::Cell(_, _, 0)) && typed.trim().is_empty() && !e.before.trim().is_empty() {
         // often only cleared to look up the spelling: the row must not go with its colors or shortcut
         ui(|u| u.note = "The name cannot be empty. The cross removes the row.".into());
     } else if keep && value.trim() != e.before.trim() {

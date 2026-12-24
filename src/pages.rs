@@ -243,7 +243,7 @@ pub static PAGES: &[Page] = &[
         group: "Thumbnails",
         name: "Layout",
         help: "",
-        words: "position size lock snap off-screen lost monitor",
+        words: "position size lock snap off-screen outside lost monitor bring back reset save sizes",
         fields: &[
             f("p/Thumbnails Behavior/AutoSaveThumbnailPositions", "Save positions and sizes automatically", Switch, "Each time you move or resize one with the mouse. Off = only with Save positions below or in the tray menu."),
             f("p/Thumbnails Behavior/LockThumbnailPositions", "Lock positions and sizes", Switch, "Thumbnails cannot be moved or resized with the mouse."),
