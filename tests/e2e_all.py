@@ -1366,6 +1366,14 @@ def t_apply_in_the_moment_of_a_login(w):
     for _ in range(3):
         g.click('Toggle(Path(["p", "Thumbnail Settings", "ShowClientHighlightBorder"]))'); time.sleep(0.2); rename(h, 'EVE - Extra'); g.click('Apply'); until(lambda: at() == (700, 500), lambda: f'Apply: {at()}', 2); stays(lambda: at() == (700, 500), 'stays there'); rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'logged out')
 
+def t_commands_right_after_a_login(w):
+    """A command that comes before the program has looked at the windows again (here once a second) knows who has just logged in."""
+    s = looks(Thumbnails_Behavior=dict(ThumbnailPollingInterval=1000), Client_Settings=dict(DontCloseClients=['Extra']), Hotkeys_Settings=dict(Close_All_EVE_Win_Hotkey='F18', Reload_Program_Hotkey='F19', QuickGroupColor='00ffff', PreserveQuickGroupOnLogout=1)); h = w.clients[NAMES[2]]; w.start(s); w.focus(w.clients[NAMES[0]])
+    def login(name): rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen', 3); rename(h, 'EVE - ' + name)
+    shift_click(w, NAMES[2], True); until(lambda: edge(w, NAMES[2]) == '00FFFF', 'in the Quick Group'); login('Zed Quill'); w.tap('f19'); until(lambda: 'Zed Quill' in w.thumbs(), 'reloaded', 4); time.sleep(0.5); assert edge(w, 'Zed Quill') != '00FFFF', 'somebody else'
+    g = Gui(w); g.page('Activation and placement'); login('Yara Finch'); g.click('Do(SaveClients)'); until(lambda: 'Yara Finch' in w.profile()['Client Possitions'], 'place of the client saved', 3); g.page('Layout'); login('Finn Tarrow'); g.click('Do(SaveThumbs)'); until(lambda: 'Finn Tarrow' in w.profile()['Thumbnail Positions'], 'place of the thumbnail saved', 3)
+    w.focus(w.clients[NAMES[0]]); login('Extra'); w.tap('f18'); until(lambda: not any(u.IsWindow(w.clients[NAMES[i]]) for i in (0, 1, 3)), 'closed', 4); time.sleep(0.4); assert u.IsWindow(h), 'this one is protected'; w.clients = {'Extra': h}
+
 def t_settings_in_front(w):
     """The settings window is in front of the thumbnails while it is used, behind the next client afterwards, and in front of the desktop."""
     s = new(); s['_Profiles']['T']['Thumbnail Positions']['Extra'] = dict(x=700, y=300, width=260, height=150); ts(s)['HideThumbnailsOnLostFocus'] = 0; w.start(s); g = Gui(w); u.SetWindowPos(g.h, None, 200, 50, 1000, 650, 0x14); topmost = lambda: bool(u.GetWindowLongW(g.h, -20) & 8)
