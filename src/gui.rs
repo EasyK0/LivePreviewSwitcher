@@ -1458,7 +1458,8 @@ fn record_key(m: u32, w: usize, l: isize) {
             stop_record();
             write(&slot, Kind::Key, &key_name(vk, ext));
         }
-    } else if down || vk == VK_SNAPSHOT {
+    } else if (down || vk == VK_SNAPSHOT) && !matches!(vk, 0 | 0xFF) {
+        // (Fn and other keys of laptops have no code of their own and come as 0xFF)
         // Windows only tells when Print Screen is let go
         recorded(key_name(vk, ext));
         // SAFETY: takes the text of the key out of the queue, or Alt+Space would open the menu of the window

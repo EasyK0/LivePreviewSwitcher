@@ -269,6 +269,8 @@ def t_record(w):
         for k in keys: key(k, True); time.sleep(0.02)
         for k in reversed(keys): key(k, False); time.sleep(0.02)
         time.sleep(0.05); assert not s.has('Main("Press') and fg() == s.h, keys; s.apply(); until(lambda: w.profile()['Hotkeys Settings']['SwitchToPreviousWindow_Hotkey'] == stored, lambda: f'{keys}: {w.profile()["Hotkeys Settings"]["SwitchToPreviousWindow_Hotkey"]}'); w.focus(s.h)
+    # keys without a code of their own (Fn), and Shift as some programs send it
+    s.click('Record' + path); u.keybd_event(0xFF, 0x55, 0, 0); u.keybd_event(0xFF, 0x55, 2, 0); u.keybd_event(0x10, 0, 0, 0); key('f14', True); key('f14', False); u.keybd_event(0x10, 0, 2, 0); time.sleep(0.05); s.apply(); until(lambda: w.profile()['Hotkeys Settings']['SwitchToPreviousWindow_Hotkey'] == '+F14', 'other keys are passed over'); w.focus(s.h)
     s.click('Record' + path); u.SendMessageW(s.h, 0x207, 0, 0); s.apply(); until(lambda: w.profile()['Hotkeys Settings']['SwitchToPreviousWindow_Hotkey'] == 'MButton', 'middle button')
     s.click('Clear' + path); s.apply(); until(lambda: w.profile()['Hotkeys Settings']['SwitchToPreviousWindow_Hotkey'] == '', 'cleared')
 
@@ -946,6 +948,11 @@ def t_changes_behind_a_hidden_thumbnail(w):
     """Text and border are right at once when the thumbnails come back."""
     s = looks(dict(HideThumbnailsOnLostFocus=1, ShowAllColoredBorders=1, InactiveClientBorderColor='10C020')); log = Log(w, NAMES[1]); system(log, 'Kino'); other = w.client('Other program', w.other); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 4, 'thumbnails'); w.focus(w.clients[NAMES[1]]); until(lambda: ink(w, NAMES[1], 'FFFFFF', 2), 'system'); a = ink(w, NAMES[1], 'FFFFFF', 2)
     w.focus(other); until(lambda: not any(map(visible, w.thumbs().values())), 'hidden'); system(log, 'Otela'); time.sleep(1.5); w.focus(w.clients[NAMES[0]]); until(lambda: visible(w.thumbs()[NAMES[1]]), 'back'); time.sleep(0.1); b = ink(w, NAMES[1], 'FFFFFF', 2); assert b and a != b and edge(w, NAMES[1]) == '10C020' and edge(w, NAMES[0]) == 'E36A0D'
+
+def t_hidden_borders_of_login_screens(w):
+    """While another program is in front login screens stay without a border, also the one used last."""
+    s = looks(dict(HideThumbnailsOnLostFocus=1, ShowAllColoredBorders=1)); a, b = w.client('EVE'), w.client('EVE'); w.clients.pop('EVE'); other = w.client('Other program', w.other); w.start(s, wait=False); until(lambda: w.app and w.main() and len(wins('LpsThumb', w.app.pid)) == 6, 'thumbnails')
+    borders = lambda: sum(map(visible, wins('LpsBorder', w.app.pid))); w.focus(a); until(lambda: borders() == 6, 'all borders'); w.focus(other); until(lambda: borders() == 0, 'hidden'); stays(lambda: borders() == 0, 'stay hidden', 1.2); assert sum(map(visible, wins('LpsThumb', w.app.pid))) == 2; w.focus(b); until(lambda: borders() == 6, 'back')
 
 def t_every_kind_of_alert(w):
     """The lines of the game that stand for an alert, each with its own color."""
