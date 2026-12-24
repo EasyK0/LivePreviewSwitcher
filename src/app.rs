@@ -947,10 +947,7 @@ impl App {
             (info.dps, info.types) = Default::default();
         }
         if let Some(load) = self.load(c) {
-            match info.figures.last_mut().filter(|f| x.strip && f.1.is_empty()) {
-                Some(last) => last.1 = load.into(),
-                None => info.figures.push((String::new(), load.into())),
-            }
+            add_load(&mut info.figures, load.into(), x.strip);
         }
         if x.hide_focused_figures && c.eve == self.active && !self.away {
             info.figures.clear();
@@ -2211,6 +2208,13 @@ fn shape(border: HWND, frame: Option<Border>, w: i32, h: i32) {
         InvalidateRect(border, null(), 1);
     }
 }
+/// On a strip next to the last figure, if there is room, otherwise in a line of its own.
+fn add_load(figures: &mut Vec<(String, String)>, load: String, strip: bool) {
+    match figures.last_mut().filter(|f| strip && f.1.is_empty()) {
+        Some(last) => last.1 = load,
+        None => figures.push((String::new(), load)),
+    }
+}
 /// The test thumbnail of the settings window: the active client with these settings, next to that window.
 /// Returns the window to destroy.
 pub fn sample(s: &Settings, beside: HWND) -> HWND {
@@ -2233,14 +2237,20 @@ pub fn sample(s: &Settings, beside: HWND) -> HWND {
         (false, true) => "DPS: Out: 850",
         _ => "",
     };
+    let logs = &x.logs;
+    let mut figures: Vec<_> = [(logs.figures.bounty, "42.5M ISK/h", "18.3M"), (logs.figures.mining, "1240 units/h", "3 % lost"), (logs.figures.session, "2 h 05 min", "")]
+        .into_iter()
+        .filter(|f| logs.games && f.0)
+        .map(|f| (f.1.into(), f.2.into()))
+        .collect();
+    let load: Vec<&str> = [(x.cpu, "CPU 4 %"), (x.memory, "2.1 GB")].into_iter().filter(|l| l.0).map(|l| l.1).collect();
+    if !load.is_empty() {
+        add_load(&mut figures, load.join("   "), x.strip);
+    }
     overlay::set(overlay, Text {
         name: "Character Name".into(),
         system: if x.logs.systems { "Jita".into() } else { String::new() },
-        figures: [(x.logs.games && x.logs.figures.bounty, "42.5M ISK/h", "18.3M"), (x.logs.games && x.logs.figures.mining, "1240 units/h", "3 % lost"), (x.logs.games && x.logs.figures.session, "2 h 05 min", ""), (x.cpu, "", "CPU 4 %"), (x.memory, "", "2.1 GB")]
-            .into_iter()
-            .filter(|f| f.0)
-            .map(|f| (f.1.into(), f.2.into()))
-            .collect(),
+        figures,
         strip: x.strip.then_some(cfg.highlight_width),
         dps: dps.into(),
         event: alert.filter(|_| x.alert_text).map_or("", |e| EVENTS[e].1).into(),
