@@ -545,6 +545,11 @@ def t_login_screen_moved_by_hand(w):
     u.PostMessageW(w.clients.pop(NAMES[1]), 0x10, 0, 0); until(lambda: NAMES[1] not in w.thumbs(), 'a gap in the row'); rename(h, 'EVE - Finn Tarrow'); until(lambda: 'Finn Tarrow' in w.thumbs(), 'logged in'); time.sleep(0.2); assert rect(w.thumbs()['Finn Tarrow']) == r, (rect(w.thumbs()['Finn Tarrow']), r)
     h = w.client('EVE'); w.clients.pop('EVE'); until(lambda: '' in w.thumbs(), 'second login screen'); time.sleep(0.2); e2e.drag(w, w.center(''), (800, 400)); assert rect(w.thumbs()[''])[1] > 250; rename(h, 'EVE - Gwen Holt'); until(lambda: 'Gwen Holt' in w.thumbs(), 'logged in'); time.sleep(0.2); assert rect(w.thumbs()['Gwen Holt'])[1] < 200, rect(w.thumbs()['Gwen Holt'])
 
+def t_start_position_outside(w):
+    """The start position is on a monitor that is gone, and login screens are not placed: the character comes to the screen when it logs in."""
+    s = new(Thumbnails_Behavior=dict(ShiftThumbsForLoginScreen=0)); s['_Profiles']['T']['Thumbnail Positions'] = {}; s['global_Settings']['ThumbnailStartLocation'] = dict(x=-900, y=100, width=250, height=140); w.start(s, wait=False); h = w.client('EVE'); w.clients.pop('EVE'); until(lambda: w.app and w.main() and '' in w.thumbs(), 'login screen', 5); time.sleep(0.2)
+    rename(h, 'EVE - Finn Tarrow'); until(lambda: 'Finn Tarrow' in w.thumbs(), 'logged in'); until(lambda: rect(w.thumbs()['Finn Tarrow'])[0] >= 0, lambda: f"on the screen, not {rect(w.thumbs()['Finn Tarrow'])}")
+
 def t_only_the_new_one_needs_room(w):
     """A thumbnail without a saved place covers a bit of a saved one. It stays when a third character comes that stands elsewhere, and goes when one comes to its place."""
     s = new(); p = s['_Profiles']['T']['Thumbnail Positions'] = {n: dict(x=x, y=y, width=250, height=140) for n, x, y in ((NAMES[0], 20, 600), (NAMES[1], 320, 600), ('Finn Tarrow', 900, 600), ('Elin Marsh', 620, 240))}; w.start(s); w.focus(w.clients[NAMES[0]])
@@ -821,8 +826,9 @@ def t_labels_and_other_names(w):
     """A label, a made-up name and the name kept on the login screen are what the thumbnail really shows."""
     look = lambda n: ink(w, n, 'FFFFFF', 0); start = lambda **k: (w.start(looks(**k)), w.focus(w.clients[NAMES[3]]), time.sleep(0.3)); start(); real = {n: look(n) for n in NAMES}; assert len(set(map(frozenset, real.values()))) == 4; w.stop()
     start(Thumbnails_Visuals=dict(CustomThumbnailNames=dict(Characters=NAMES[1], Names=NAMES[0]))); assert look(NAMES[1]) == real[NAMES[0]] and look(NAMES[2]) == real[NAMES[2]]; w.stop()
-    start(Thumbnails_Visuals=dict(AnonymizeThumbnails=1, AnonymousNames='\n'.join(NAMES[::-1])), Tray_Menu_Settings=dict(TrayMenuShortcuts={'Anonymize Thumbnails': 1})); assert {frozenset(look(n)) for n in NAMES} == set(map(frozenset, real.values())) and any(look(n) != real[n] for n in NAMES), 'names from the list'
-    assert w.menu('Anonymize Thumbnails'); until(lambda: all(look(n) == real[n] for n in NAMES), 'real names again'); assert not w.menu('Anonymize Thumbnails'); until(lambda: any(look(n) != real[n] for n in NAMES), 'made-up names'); w.stop()
+    start(Thumbnails_Visuals=dict(AnonymizeThumbnails=1, AnonymousNames='\n'.join(NAMES[:2])), Tray_Menu_Settings=dict(TrayMenuShortcuts={'Anonymize Thumbnails': 1})); made_up = lambda: all(look(n) != real[n] for n in NAMES[2:])  # who gets which one is left to chance
+    assert made_up() and {frozenset(look(n)) for n in NAMES} > {frozenset(real[n]) for n in NAMES[:2]}, 'names from the list'
+    assert w.menu('Anonymize Thumbnails'); until(lambda: all(look(n) == real[n] for n in NAMES), 'real names again'); assert not w.menu('Anonymize Thumbnails'); until(made_up, 'made-up names'); w.stop()
     for keep in (1, 0):
         start(Thumbnails_Behavior=dict(PreserveCharNameOnLogout=keep)); h = w.clients[NAMES[1]]; rename(h, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); time.sleep(0.2); assert (look('') == real[NAMES[1]]) == bool(keep), keep; rename(h, 'EVE - ' + NAMES[1]); until(lambda: NAMES[1] in w.thumbs(), 'back'); w.stop()
 
