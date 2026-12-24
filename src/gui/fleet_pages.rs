@@ -984,7 +984,7 @@ fn add_folder(name: &str, to: Option<(usize, usize)>) {
     });
     tell(note.flatten().unwrap_or_default());
 }
-/// A place that does nothing when it is clicked.
+/// A place that the keyboard leaves out: a click does nothing there, or the same as in the box around it.
 pub fn only_for_drops(act: &Act) -> bool {
     matches!(act, Act::Fleet(Do::Spot(p)) if !matches!(p, Place::Members(..)))
 }

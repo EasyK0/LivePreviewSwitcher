@@ -193,7 +193,7 @@ pub fn menu() {
     };
     command(chosen);
 }
-/// The commands that are switched on: name, command, checked. No line at the end or twice.
+/// The commands that are switched on: name, command, checked. One line at the end, never two in a row.
 fn optional(a: &app::App) -> Vec<(&'static str, usize, bool)> {
     let mut list: Vec<(&'static str, usize, bool)> = vec![];
     for (name, id) in OPTIONAL {

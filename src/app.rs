@@ -114,7 +114,7 @@ pub struct App {
     clients: Vec<Client>,
     /// trinityWindow windows seen before: do they belong to the game?
     known: HashMap<HWND, bool>,
-    /// Characters seen since the last rebuild; their hotkeys are registered.
+    /// Characters seen since the start; their hotkeys are registered.
     names: Vec<String>,
     /// Thumbnails wait for a client to become active.
     show_pending: bool,
@@ -469,7 +469,7 @@ impl App {
         self.known.retain(|h, _| seen.contains(h));
         found
     }
-    /// Runs every 50 ms and whenever another window comes to the front.
+    /// Runs every 50 ms, or as often as chosen, and whenever another window comes to the front.
     pub fn tick(&mut self) {
         let start = Instant::now();
         let logins = !fleet::state().data.logins.is_empty();
