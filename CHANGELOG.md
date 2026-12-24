@@ -37,6 +37,7 @@ Fixed:
 - With "Border around inactive clients" on and "Border around the active client" off, the thumbnail of the client used last got its border only some time after leaving EVE.
 - Typing only "EVE -" over the name of a character removed its row with the colors or the shortcut.
 - Clicking "Apply" in the moment a character logs in could leave its thumbnail at the place of the login screen.
+- Other commands in that moment did not know the character either: "Close all clients" could close one that is on the page Close protection, saving the positions left it out, and after a reload it could have the Quick Group mark of the character before it.
 - Scrolling very slowly with a touchpad moved the settings window too little or not at all.
 - Texts in the settings that were not exact: when the places of thumbnails are saved, which programs hide the thumbnails, and which shortcuts two options of the page Keyboard shortcuts are about.
 - The README says that the solar system on the thumbnails is only tested with the English game client.

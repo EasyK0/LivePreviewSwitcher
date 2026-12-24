@@ -161,7 +161,7 @@ pub struct App {
     quick_count: u32,
     colors: SystemColors,
     next_spot: Option<(i32, i32)>,
-    /// During a restart: window, name and last name of the clients before it, in the order of their places.
+    /// During a restart: window, title and last name of the clients before it, in the order of their places.
     old: Vec<(HWND, String, String)>,
     /// Lists of shortcuts from before, for presses that are still on their way.
     old_hotkeys: Vec<Arc<Vec<Hotkey>>>,
@@ -252,7 +252,7 @@ impl App {
         let mut old = std::mem::take(&mut self.clients);
         let grid = self.grid(0, 0);
         old.sort_by_cached_key(|c| grid.order(window_rect(c.thumb)));
-        self.old = old.iter().map(|c| (c.eve, c.name.clone(), c.was.clone())).collect();
+        self.old = old.iter().map(|c| (c.eve, c.title.clone(), c.was.clone())).collect();
         self.stay = stay;
         self.next_spot = None;
         for c in &old {
@@ -283,7 +283,7 @@ impl App {
             if let Some(i) = self.clients.iter().position(|c| c.eve == o.eve) {
                 let c = &mut self.clients[i];
                 (c.excluded, c.quick) = (o.excluded, o.quick);
-                c.alert = o.alert.filter(|_| stay && c.name == o.name);
+                c.alert = o.alert.filter(|_| stay);
                 c.place = c.place.or(o.place);
                 (c.restoring, c.minimizing) = (o.restoring, o.minimizing);
                 c.hidden = keep && o.hidden;
@@ -697,11 +697,13 @@ impl App {
     }
 
     fn create(&mut self, eve: HWND, title: String, program: &str) {
-        let name = clean_title(&title).to_string();
         let old = self.old.iter().find(|o| o.0 == eve);
+        // after a restart with its title from before: who has logged in meanwhile gets their own place and marks from `rename`
+        let title = old.map_or(title, |o| o.1.clone());
+        let name = clean_title(&title).to_string();
         let was = old.filter(|_| name.is_empty()).map_or(&name, |o| &o.2).clone();
-        let stay = self.stay && old.is_some_and(|o| o.1 == name);
         let again = old.is_some();
+        let stay = self.stay && again;
         let [thumb, overlay, border] = new_windows(&self.cfg, self.main, &name, self.cfg.start);
         let client = Client {
             eve,
@@ -1247,6 +1249,7 @@ impl App {
         self.clients.iter().filter(|c| !c.name.is_empty() && !c.is_program()).map(|c| c.name.clone()).collect()
     }
     pub fn save_thumb_positions(&mut self) {
+        self.tick(); // who has just logged in counts too
         // a login screen can stand somewhere else than its character
         self.save_places(|a, i| !a.clients[i].key().is_empty());
     }
@@ -1267,6 +1270,7 @@ impl App {
         self.changed();
     }
     pub fn save_client_positions(&mut self) {
+        self.tick(); // who has just logged in counts too
         for c in self.clients.iter().filter(|c| !c.name.is_empty() && !c.is_program()) {
             // SAFETY: state query
             let small = unsafe { IsIconic(c.eve) } != 0;
@@ -1300,7 +1304,8 @@ impl App {
             SetWindowPlacement(c.eve, &p);
         }
     }
-    pub fn close_all(&self) {
+    pub fn close_all(&mut self) {
+        self.tick(); // who has just logged in can be one that stays open
         let x = &self.cfg.extra;
         // the client used last: the tray menu itself takes the focus away
         let active = self.history.iter().find(|h| self.clients.iter().any(|c| c.eve == **h && !c.is_program()));
@@ -1548,6 +1553,7 @@ impl App {
     }
     /// Brings thumbnails back that are not completely on the screens. Returns how many.
     pub fn recover(&mut self) -> usize {
+        self.tick(); // who has just logged in counts too
         let screens = place::monitors();
         let mut n = 0;
         for i in (0..self.clients.len()).filter(|i| !self.never_shown(*i)).collect::<Vec<_>>() {
@@ -1848,9 +1854,7 @@ impl App {
         }
     }
     /// Where the thumbnails are; the ones that are never shown have no place of their own.
-    fn places(&mut self) -> Vec<(HWND, Rect4)> {
-        // a character that has just logged in goes to its place first
-        self.tick();
+    fn places(&self) -> Vec<(HWND, Rect4)> {
         self.clients.iter().enumerate().filter(|(i, _)| !self.never_shown(*i)).map(|(_, c)| (c.eve, window_rect(c.thumb))).collect()
     }
     pub fn extra(&self) -> &Extra {
