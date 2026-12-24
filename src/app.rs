@@ -1556,7 +1556,9 @@ impl App {
     fn quick_group(&self) -> Vec<HWND> {
         let mut list: Vec<&Client> = self.clients.iter().filter(|c| c.quick.is_some()).collect();
         if self.cfg.extra.quick_by_name {
-            list.sort_by(|a, b| (&a.name, a.quick).cmp(&(&b.name, b.quick)));
+            // on the login screen it keeps its turn
+            let name = |c: &&Client| if c.name.is_empty() { c.was.clone() } else { c.name.clone() };
+            list.sort_by_key(|c| (name(c), c.quick));
         } else {
             list.sort_by_key(|c| c.quick);
         }

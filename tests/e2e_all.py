@@ -986,6 +986,7 @@ def t_quick_group_options(w):
     keys = dict(QuickGroupHotkey='F17', QuickGroupColor='00ffff', dynamicGroupsColor='ff00ff'); start = lambda **k: (w.start(looks(Hotkeys_Settings=dict(keys, **k))), w.focus(w.clients[NAMES[3]])); again = lambda n: (rename(w.clients[n], 'EVE'), until(lambda: '' in w.thumbs(), 'login screen'), time.sleep(0.2), rename(w.clients[n], 'EVE - ' + n), until(lambda: n in w.thumbs(), 'back'), time.sleep(0.3))
     start(QuickGroupSortOrder='Name', QuickGroupIgnoredInOtherGroups=0, PreserveQuickGroupOnLogout=1); [shift_click(w, NAMES[i], True) for i in (2, 0, 1)]
     for n in (0, 1, 2, 0): w.tap('f17'); w.active(NAMES[n]); time.sleep(0.1)
+    a = w.clients[NAMES[1]]; rename(a, 'EVE'); until(lambda: '' in w.thumbs(), 'login screen'); w.tap('f17'); until(lambda: fg() == a, 'its turn also on the login screen'); rename(a, 'EVE - ' + NAMES[1]); until(lambda: NAMES[1] in w.thumbs(), 'back'); time.sleep(0.2); w.focus(w.clients[NAMES[0]])
     w.tap('ctrl', 'f13'); w.active(NAMES[1]); again(NAMES[2]); assert edge(w, NAMES[2]) == '00FFFF', 'still in the Quick Group'; w.stop()
     start(PreserveQuickGroupOnLogout=0, PreserveDisabledOnLogout=0); shift_click(w, NAMES[2], True); shift_click(w, NAMES[1]); until(lambda: edge(w, NAMES[2]) == '00FFFF' and edge(w, NAMES[1]) == 'FF00FF', 'marked'); [again(NAMES[i]) for i in (1, 2)]; assert edge(w, NAMES[2]) != '00FFFF' and edge(w, NAMES[1]) != 'FF00FF', 'not after a logout'
 
