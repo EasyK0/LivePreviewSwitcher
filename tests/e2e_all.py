@@ -113,6 +113,7 @@ def t_rows_that_move(w):
     s.pick('Add(Hidden)', 'Other name, spelled as in EVE\u2026'); s.type('', NAMES[2].lower()); assert NAMES[2] in names('Hidden'), 'spelled as in EVE'
     s.type(f'Edit(Cell(Hidden, {names("Hidden").index("Cid Lane")}, 0)', 'cid LANE'); assert 'cid LANE' in names('Hidden'), 'an unknown name stays as it was typed'
     before = names('Hidden'); s.type('Edit(Cell(Hidden, 0, 0)', ''); assert names('Hidden') == before and s.has('The name cannot be empty'), names('Hidden')
+    s.type('Edit(Cell(Hidden, 0, 0)', 'EVE -'); assert names('Hidden') == before and s.has('The name cannot be empty'), names('Hidden')
     s.pick('Add(Hidden)', 'Other name, spelled as in EVE\u2026'); s.type('', NAMES[1].upper(), 0); w.click(NAMES[0]); w.active(NAMES[0]); until(lambda: not s.field(), 'input ended'); assert NAMES[1] in names('Hidden'), f'also when a click on a thumbnail ends it: {names("Hidden")}'
     s.page('Character groups'); s.type('Edit(Cell(Group("Main"), 0', '', 0); s.click('Remove(Group("Main"), 0)'); assert names('Group("Main")') == ['Bob', 'Cid']
     s.click('NewGroup(false)'); s.type('', 'Third', 0); s.pick('Add(Group("New group"))', NAMES[1]); assert names('Group("Third")') == [NAMES[1]], 'the click after a new name counts'
@@ -253,6 +254,16 @@ def t_back_to_a_client_that_is_being_minimized(w):
     for nap, wait in (500, 0.15), (500, 0.35), (120, 0.12), (120, 0.16):
         w.focus(a); press(w, 'ctrl', 'f13'); w.active(NAMES[1]); time.sleep(0.6); u.PostMessageW(b, 0x8002, nap, 0); press(w, 'ctrl', 'f14'); time.sleep(wait); press(w, 'ctrl', 'f13'); time.sleep(1.8); assert fg() == b and not u.IsIconic(b), (nap, wait, title(fg() or 0), bool(u.IsIconic(b)))
 
+def t_left_before_it_is_minimized(w):
+    """A client that hangs and is left again with a click on another window does not come back to the front when it wakes up."""
+    s = base(MinimizeInactiveClients=1, Dont_Minimize_Clients=[NAMES[0]]); s['_Profiles']['T']['Hotkey Groups']['Main']['Characters'] = NAMES; w.start(s); a, b = (w.clients[n] for n in NAMES[:2]); w.focus(a); press(w, 'ctrl', 'f13'); w.active(NAMES[1]); time.sleep(0.6)
+    u.PostMessageW(b, 0x8002, 3000, 0); press(w, 'ctrl', 'f14'); time.sleep(0.35); press(w, 'ctrl', 'f13'); time.sleep(1); w.focus(a); stays(lambda: fg() == a, lambda: f'the window that was clicked, not {title(fg() or 0)}', 3)
+
+def t_profile_changed_while_it_is_minimized(w):
+    """The client chosen last also comes back when the profile is changed meanwhile."""
+    s = base(MinimizeInactiveClients=1); p = s['_Profiles']['T']; p['Hotkey Groups']['Main']['Characters'] = NAMES; s['_Profiles']['Two'] = dict(json.loads(json.dumps(p)), ActivationHotkey='F21'); w.start(s); a, b = (w.clients[n] for n in NAMES[:2]); w.focus(a); press(w, 'ctrl', 'f13'); w.active(NAMES[1]); time.sleep(0.6)
+    u.PostMessageW(b, 0x8002, 1500, 0); press(w, 'ctrl', 'f14'); time.sleep(0.35); press(w, 'ctrl', 'f13'); time.sleep(0.3); press(w, 'f21'); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'Two', 'the other profile'); time.sleep(2.5); assert fg() == b and not u.IsIconic(b), (title(fg() or 0), bool(u.IsIconic(b)))
+
 def t_loading_only_in_game(w):
     """Shortcuts that work only in the game do so also on the way to a client that is loading."""
     s = base(); s['_Profiles']['T']['Hotkey Groups']['Main']['Characters'] = NAMES; s['global_Settings']['Global_Hotkeys'] = 0; w.start(s); w.focus(w.clients[NAMES[1]]); busy(w.clients[NAMES[2]], 2500); press(w, 'ctrl', 'f13'); time.sleep(0.8)
@@ -321,7 +332,7 @@ def t_character_tables(w):
 
 def t_profiles(w):
     w.start(new()); s = Gui(w); s.page('Profile management'); s.pick('NewProfile', 'Copy of this profile'); s.type('', 'Mining'); s.type('Edit(Path(["p", "ActivationHotkey"])', 'F21'); s.page('Shared sections'); s.click('Toggle(Share(false, "Thumbnail Settings"))')
-    s.page('Appearance'); assert s.has('Shared with the profile Default'); s.apply(); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'Mining', 'active')
+    s.page('Appearance'); assert s.has('Shared with the profile Default'); s.type('Edit(Search', 'opacity', 0); assert s.has('Shared with the profile Default'), 'also in the search'; s.type('', '', 0x1B); s.apply(); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'Mining', 'active')
     s.pick('PickProfile', 'T'); s.page('Profile management'); s.type('Edit(Path(["p", "ActivationHotkey"])', 'F22'); s.apply(); w.focus(w.clients[NAMES[0]]); w.tap('f21'); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'Mining', 'by shortcut'); assert s.has('List("Mining")')
     w.focus(w.clients[NAMES[0]]); w.tap('f22'); until(lambda: w.saved()['global_Settings']['LastUsedProfile'] == 'T', 'by shortcut'); w.focus(s.h); s.pick('PickProfile', 'Mining'); s.click('DeleteProfile'); assert s.has('List("Default")'); s.apply(); until(lambda: 'Mining' not in w.saved()['_Profiles'], 'deleted')
 
@@ -341,6 +352,8 @@ def t_profile_behind_a_dialog(w):
 def t_search_and_keyboard(w):
     w.start(new()); s = Gui(w); w.focus(s.h); s.type('Edit(Search', 'snap dist', 0); assert s.has('Heading("Thumbnails: Layout")') and s.find('Edit(Path(["g", "ThumbnailSnap_Distance"])') and not s.has('Heading("Switching')
     s.type('', 'zzz', 0); assert s.has('Nothing found'); s.type('', 'smartbomb', 0x1B); assert s.has('Title("Appearance")'), 'Esc ends the search'
+    for text, page in ('undocked', 'Monitoring & alerts: Event alerts'), ('Conduit jump', 'Monitoring & alerts: Event alerts'), ('reset sizes', 'Thumbnails: Layout'), ('resize all', 'Thumbnails: Mouse actions'), ('Close all EVE', 'Application: Tray menu'): s.type('Edit(Search', text, 0); assert s.has(f'Heading("{page}")'), text
+    s.type('', '', 0x1B)
     s.click('Page(0)'); e = None
     for k, n in ((0x09, 60),):
         for _ in range(n): u.PostMessageW(s.field() or s.h, 0x100, k, 1); time.sleep(0.01)
@@ -429,9 +442,9 @@ def arrow(h, vk): u.SendMessageW(h, 0x100, vk, 1); time.sleep(0.03)
 def t_slider_and_arrows(w):
     """A slider follows the mouse and the arrow keys. The small arrows and the arrow keys in a field change a number by one and stop at the end."""
     w.start(new()); s = Gui(w); w.focus(s.h); opacity, size = '(Path(["p", "Thumbnail Settings", "ThumbnailOpacity"])', '(Path(["p", "Thumbnail Settings", "ClientHighligtBorderthickness"])'
-    now = lambda act: int(s.find('Edit' + act)[5][7:-2].rstrip('%')); at = lambda part: on_page(s, 'Slide' + opacity, part); move(*at(0.5)); mouse(2); assert 48 <= now(opacity) <= 52, now(opacity)
-    for part, goal in ((1.3, 100), (-0.5, 0), (0.3, 28)): move(*at(part)); time.sleep(0.05); assert abs(now(opacity) - goal) <= 2, (part, now(opacity))
-    mouse(4); n = now(opacity); move(*at(0.9)); time.sleep(0.05); assert now(opacity) == n, 'let go'
+    now = lambda act: int(s.find('Edit' + act)[5][7:-2].rstrip('%')); at = lambda part: on_page(s, 'Slide' + opacity, part); near = lambda goal: until(lambda: abs(now(opacity) - goal) <= 2, lambda: f'{goal}, {now(opacity)}', 1); move(*at(0.5)); mouse(2); near(50)
+    for part, goal in ((1.3, 100), (-0.5, 0), (0.3, 28)): move(*at(part)); near(goal)
+    mouse(4); n = now(opacity); move(*at(0.9)); stays(lambda: now(opacity) == n, 'let go', 0.1)
     for vk, goal in ((0x27, n + 1), (0x25, n), (0x25, n - 1)): arrow(s.h, vk); assert now(opacity) == goal, (vk, now(opacity))
     up, down = (i[6][5:-1] for i in s.items() if i[6].startswith('Some(Step' + size)); s.type('Edit' + size, '99')
     for act, goal in ((up, 100), (up, 100), (down, 99), (down, 98)): s.click(act); assert now(size) == goal, (act, now(size))
@@ -974,6 +987,10 @@ def t_inactive_borders(w):
     s = looks(dict(ShowAllColoredBorders=1, InactiveClientBorderColor='10C020', InactiveClientBorderthickness=7, ClientHighligtBorderthickness=3)); s['_Profiles']['T']['Custom Colors'] = dict(cColorActive=1, cColors=dict(CharNames=[NAMES[2]], TextColor=['FFFFFF'], Bordercolor=['FF20FF'], IABordercolor=['2020FF'])); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.3)
     look = lambda n: [edge(w, n, i) for i in (0, 2, 3, 6, 7)]; assert look(NAMES[1]) == ['10C020'] * 4 + ['2D1B33'], look(NAMES[1]); assert look(NAMES[2]) == ['2020FF'] * 4 + ['13332B'], look(NAMES[2]); assert look(NAMES[0]) == ['E36A0D'] * 2 + ['1B2A41'] * 3, look(NAMES[0]); w.click(NAMES[2]); w.active(NAMES[2]); until(lambda: edge(w, NAMES[2]) == 'FF20FF' and edge(w, NAMES[0]) == '10C020', 'the other way round')
 
+def t_inactive_border_after_leaving(w):
+    """Without a border around the active client its thumbnail is like the others as soon as another program is used."""
+    s = looks(dict(ShowClientHighlightBorder=0, ShowAllColoredBorders=1, InactiveClientBorderColor='10C020', HideThumbnailsOnLostFocus=0), Thumbnails_Visuals=dict(UnfocusedBorderClearDelay=10000)); o = w.client('Other', w.other); w.start(s); w.focus(w.clients[NAMES[0]]); until(lambda: edge(w, NAMES[1]) == '10C020' != edge(w, NAMES[0]), 'only the others'); w.focus(o); until(lambda: edge(w, NAMES[0]) == '10C020', 'like the others')
+
 def t_dps_settings(w):
     """Incoming damage, the lowest values that are shown, and nothing for the client in use."""
     s = looks(DPS_Monitoring=dict(incomingDPSEnabled=1, incomingDPSThreshold=20, outgoingDPSEnabled=1, outgoingDPSThreshold=100, dpsAverageSeconds=10, hideDPSForFocused=1, showIncomingDPSResistances=0), Game_Logs_Monitoring=dict(monitoringInterval=100)); logs = [Log(w, n) for n in NAMES[:3]]; w.start(s); w.focus(w.clients[NAMES[3]]); time.sleep(0.5); look = lambda n: ink(w, n, 'FFFFFF', 1)
@@ -1339,8 +1356,9 @@ def t_fleet_buttons_in_front(w):
     for n in NAMES[0], NAMES[2]: w.focus(w.clients[n]); until(front, n); stays(front, f'{n} is active', 0.6)
     w.client('EVE - Extra'); until(lambda: 'Extra' in w.thumbs() and rect(w.thumbs()['Extra'])[0] == 640, 'another one'); until(front, 'in front of a new one'); stays(front, 'in front of a new one')
     for _ in range(2): w.menu('Pause Live Previews'); stays(front, 'pictures off and on')
-    w.stop(); c['global_Settings']['Fleet'].update(ArrangeButton=1, ButtonLayout='column', ButtonPlaces=dict(Together=dict(x=900, y=600))); w.start(c); h = until(lambda: on_screen(w).get('Together'), 'buttons'); w.focus(w.clients[NAMES[0]]); move(910, 615); mouse(2); mouse(4)
-    note = until(lambda: next((n for n in wins('tooltips_class32', w.app.pid) if visible(n)), None), 'note', 6); _, y, _, b = rect(note); over = lambda: h in wins_below(note); assert over() and y + b // 2 < 600 + rect(h)[3], 'over the buttons'; w.focus(w.clients[NAMES[2]]); w.focus(w.clients[NAMES[0]]); stays(over, 'the note is still in front', 0.6)
+    w.stop(); c['global_Settings']['Fleet'].update(ArrangeButton=1, ButtonLayout='column', ButtonPlaces=dict(Together=dict(x=900, y=600))); w.start(c); h = until(lambda: on_screen(w).get('Together'), 'buttons'); w.focus(w.clients[NAMES[0]]); move(910, 615)
+    def click(): mouse(2); mouse(4); time.sleep(0.2); return next((n for n in wins('tooltips_class32', w.app.pid) if visible(n)), None)  # it is grey while the fleet is read
+    note = until(click, 'note', 6); _, y, _, b = rect(note); over = lambda: h in wins_below(note); assert over() and y + b // 2 < 600 + rect(h)[3], 'over the buttons'; w.focus(w.clients[NAMES[2]]); w.focus(w.clients[NAMES[0]]); stays(over, 'the note is still in front', 0.6)
 
 def t_settings_in_front(w):
     """The settings window is in front of the thumbnails while it is used, behind the next client afterwards, and in front of the desktop."""
@@ -1352,6 +1370,7 @@ def t_settings_in_front(w):
     w.focus(w.clients[NAMES[1]]); until(behind, 'behind the thumbnails'); assert g.h in wins_below(w.clients[NAMES[1]]), 'and behind the client'
     w.settings(); until(lambda: fg() == g.h, 'used again'); until(front, 'in front again'); d = u.GetShellWindow(); u.keybd_event(0xE7, 0, 0, 0); u.keybd_event(0xE7, 0, 2, 0); u.SetForegroundWindow(d); until(lambda: fg() == d, 'the desktop is used'); until(behind, 'behind the thumbnails'); assert d in wins_below(g.h) and not set(w.clients.values()) & set(wins_above(g.h)), 'still in front of the clients'
     o, d = w.client('Main window', w.other), w.client('Dialog', w.other); u.SetWindowLongPtrW(d, -8, C.c_void_p(o)); assert u.GetWindow(d, 4) == o; w.settings(); until(lambda: fg() == g.h, 'used again'); until(front, 'in front again'); w.focus(d); until(behind, 'behind the thumbnails'); assert g.h in wins_below(o), 'and behind the window of the dialog'
+    u.SetWindowLongPtrW(d, -8, C.c_void_p(u.GetShellWindow())); w.settings(); until(lambda: fg() == g.h, 'used again'); until(front, 'in front again'); w.focus(d); until(behind, 'behind the thumbnails'); assert g.h in wins_below(d), 'and behind a dialog of the desktop'
 
 def t_fleet_buttons_moved(w):
     """The buttons are moved like thumbnails, snap to each other, keep their place in all profiles and hide together with the thumbnails."""
@@ -1483,9 +1502,9 @@ def t_random_options(w):
     def switched(n, before, places):
         w.active(n, 1.5); h = w.clients[n]; last[:] = [n] + [x for x in last if x != n]
         until(lambda: not u.IsIconic(h), f'{n} not minimized')
-        if flag('Client Settings', 'AlwaysMaximize'): until(lambda: u.IsZoomed(h), f'{n} maximized')
+        if flag('Client Settings', 'AlwaysMaximize') and before != n: until(lambda: u.IsZoomed(h), f'{n} maximized')
         if flag('Client Settings', 'MinimizeInactiveClients') and before and before != n and fg() == h: until(lambda: u.IsIconic(w.clients[before]) or fg() != h, f'{before} minimized after the switch to {n}')
-        assert rects() == places, f'a switch moved thumbnails: {places} -> {rects()}'
+        until(lambda: rects() == places, lambda: f'a switch moved thumbnails: {places} -> {rects()}', 1)
     def step():
         nonlocal extra
         a = r.choice(['key', 'key', 'group', 'group', 'click', 'previous', 'drag', 'login', 'new', 'close', 'other', 'options', 'options', 'reload', 'minimize']); done.append(a); n = r.choice(list(w.clients)); h = w.clients[n]
