@@ -4,6 +4,12 @@ All notable changes to LivePreviewSwitcher. Adding a new version at the top publ
 
 ## [Unreleased]
 
+Fixed:
+
+- 93 NPCs that came into the game lately, for example Lieutenant Marshal, Renouncer Retribution and Repelling Drekavac, were reported as "Under attack by a player". The list of NPC names now agrees with the game data of 2026-12-17.
+- The alert "Officer NPC" did not know the ten officers in frigates and cruisers, for example Ramaku Basta.
+- The page "Shared sections" did not say that some sections also hold options of other pages, for example "Hotkeys Settings" those of the page Switching behavior.
+
 ## [2.0.0] - 2026-12-24
 
 The whole program is rewritten in Rust, with many new functions. There is one version now instead of High, Systems and Ultimate, and it uses the same settings file.

@@ -549,23 +549,23 @@ pub static PAGES: &[Page] = &[
         parts: &["Other", "Thumbnails Behavior"],
     },
 ];
-/// Parts of the settings a profile can share with "Default".
-pub const PARTS: [(&str, &str); 15] = [
-    ("Thumbnail Settings", "Text, borders, opacity"),
-    ("Thumbnails Visuals", "Labels, alert border"),
-    ("Thumbnails Behavior", "Layout, placement, visibility"),
-    ("Thumbnails Interactions", "Mouse actions"),
-    ("Custom Colors", "Character colors"),
-    ("Thumbnail Visibility", "Hidden characters"),
-    ("Hotkeys Settings", "Keyboard shortcuts, Quick Group"),
-    ("Hotkeys", "Character shortcuts"),
-    ("Hotkey Groups", "Character groups"),
-    ("Client Settings", "EVE windows"),
-    ("Game Logs Monitoring", "Logs, solar systems, alerts"),
-    ("DPS Monitoring", "DPS"),
-    ("Non-EVE Applications", "Other applications"),
-    ("Tray Menu Settings", "Tray menu"),
-    ("Other", "Advanced"),
+/// Parts of the settings a profile can share with "Default": section, name, settings that another page shows.
+pub const PARTS: [(&str, &str, &str); 15] = [
+    ("Thumbnail Settings", "Text, borders, opacity", "With \"Hide them while another program is active\" and \"Keep thumbnails above other windows\"."),
+    ("Thumbnails Visuals", "Labels, alert border", "With \"Remove the active border after leaving EVE\"."),
+    ("Thumbnails Behavior", "Layout, placement, visibility", "With \"Click through thumbnails\" and \"Look for windows every\"."),
+    ("Thumbnails Interactions", "Mouse actions", ""),
+    ("Custom Colors", "Character colors", ""),
+    ("Thumbnail Visibility", "Hidden characters", ""),
+    ("Hotkeys Settings", "Keyboard shortcuts, Quick Group", "With the page Switching behavior and the close protection of the Quick Group and excluded characters."),
+    ("Hotkeys", "Character shortcuts", ""),
+    ("Hotkey Groups", "Character groups", ""),
+    ("Client Settings", "EVE windows", ""),
+    ("Game Logs Monitoring", "Logs, solar systems, alerts", ""),
+    ("DPS Monitoring", "DPS", ""),
+    ("Non-EVE Applications", "Other applications", ""),
+    ("Tray Menu Settings", "Tray menu", ""),
+    ("Other", "Advanced", ""),
 ];
 pub const EVENT_PATH: [&str; 3] = ["p", "Game Logs Monitoring", "monitoredEvents"];
 
