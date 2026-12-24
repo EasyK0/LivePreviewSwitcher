@@ -743,12 +743,13 @@ impl App {
         if let Some(r) = rect {
             self.settle(i, r);
         }
-        // the thumbnail of the same character stays where it was, unless another one stands there now
+        // the thumbnail of the same character stays where it was, unless another one stands there now;
+        // so does a login screen, unless its character is on another client
         let covered = self.cfg.extra.place_free && place::covered(before, &self.other_rects(i));
         let stays = placed && !name.is_empty() || again && !covered;
         // so does one at a free place: it was moved there by hand on the login screen
         let stays = stays || self.cfg.extra.place_free && !name.is_empty() && !hidden && before != self.cfg.start && !self.other_rects(i).iter().chain(&self.offline(i)).any(|o| place::overlap(&before, o));
-        if (rect.is_none() != name.is_empty() || rect.is_none() && (hidden || covered)) && !stays {
+        if (rect.is_none() != name.is_empty() || rect.is_none() && (hidden || covered && self.place_key(i).is_empty())) && !stays {
             self.auto_place(i);
         } else if rect.is_some_and(|r| r != before || hidden) {
             self.make_room(&[i]);
@@ -1421,7 +1422,7 @@ impl App {
             self.settle(i, (s.0, s.1, self.cfg.start.2, self.cfg.start.3));
         }
     }
-    /// The saved places of all other characters. A login screen does not care about them.
+    /// The saved places of all other characters. A login screen without a character does not care about them.
     fn offline(&self, i: usize) -> Vec<Rect4> {
         let own = self.place_key(i);
         let others = self.settings.keys(&["p", "Thumbnail Positions"]).into_iter().filter(|n| !own.is_empty() && *n != own);

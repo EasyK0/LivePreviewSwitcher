@@ -889,6 +889,8 @@ impl Desk {
                 Ok((fleet, members)) => return self.loaded(id, fleet, members),
                 Err(e) => {
                     offline |= e.temporary();
+                    // only the boss may read the list; ESI tells the new one late
+                    other |= self.boss == Some(id) && !e.temporary();
                     // the known fleet stays, also when another character has one
                     if e.stops() || e.temporary() && self.boss == Some(id) {
                         break;
@@ -2079,6 +2081,12 @@ mod tests {
         t.poll();
         t.poll();
         assert_eq!((t.d.log[0].text.as_str(), t.d.log.iter().filter(|e| e.text.contains("answer again")).count()), ("The EVE servers answer again", 1));
+        // another boss: ESI still tells the old one
+        t.game().broken = Some(("/members", 404));
+        t.poll();
+        assert_eq!((t.d.boss, t.d.log[0].text.as_str()), (None, "Pilot 0 is not the boss of the fleet any more"));
+        t.game().broken = None;
+        t.d.refresh();
         // the fleet ended while nobody answered
         t.game().broken = Some(("/members", 0));
         t.poll();
