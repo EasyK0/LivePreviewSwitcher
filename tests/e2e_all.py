@@ -132,7 +132,7 @@ def t_profile_with_the_name_of_a_deleted_one(w):
     """The profile in use is deleted, and another one gets its name: it is not the same profile, so its places count."""
     s = new(); s['_Profiles']['Other'] = json.loads(json.dumps(s['_Profiles']['T'])); places = s['_Profiles']['Other']['Thumbnail Positions'] = {n: dict(x=20 + 300 * i, y=500, width=200, height=120) for i, n in enumerate(NAMES)}; w.start(s); s = Gui(w)
     s.page('Profile management'); s.click('DeleteProfile'); s.pick('PickProfile', 'Other'); s.type('Edit(Profile', 'T'); s.page('Layout'); s.click('Do(SaveThumbs)'); assert s.has('Click Apply first')
-    s.apply(); until(lambda: {n: rect(h) for n, h in w.thumbs().items()} == {n: tuple(p.values()) for n, p in places.items()}, 'the places of the other profile'); assert sorted(w.saved()['_Profiles']) == ['Default', 'T'] and w.profile()['Thumbnail Positions'] == places
+    s.apply(); until(lambda: {n: rect(h) for n, h in w.thumbs().items()} == {n: tuple(p.values()) for n, p in places.items()}, 'the places of the other profile'); until(lambda: sorted(w.saved()['_Profiles']) == ['Default', 'T'] and w.profile()['Thumbnail Positions'] == places, 'saved')
 
 def t_number_colors(w):
     s = new(Custom_Colors=dict(cColorActive=1, cColors=dict(CharNames=[NAMES[0]], Bordercolor=[5722190], IABordercolor=[0], TextColor=[0]))); w.start(s); s = Gui(w); s.page('Character colors'); assert s.has('Input("57504E")') and s.has('Input("000000")')
@@ -1166,9 +1166,9 @@ def t_fleet_buttons(w):
 
 def t_fleet_buttons_in_front(w):
     """A button over a thumbnail stays in front of it, also when its client becomes the active one or another one starts, but not in front of a note."""
-    c = looks(); c['global_Settings']['Fleet'] = dict(InviteAllButton=1, ButtonPlaces=dict(Together=dict(x=660, y=60))); c['_Profiles']['T']['Tray Menu Settings'] = dict(TrayMenuShortcuts={'Pause Live Previews': 1}); s, game = fleet(w, saved={}, settings=c); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); front = lambda: at_point(700, 80) == on_screen(w).get('Together')
+    c = looks(); c['global_Settings']['Fleet'] = dict(InviteAllButton=1, ButtonPlaces=dict(Together=dict(x=660, y=60))); c['_Profiles']['T']['Thumbnail Positions']['Extra'] = dict(x=640, y=40, width=250, height=140); c['_Profiles']['T']['Tray Menu Settings'] = dict(TrayMenuShortcuts={'Pause Live Previews': 1}); s, game = fleet(w, saved={}, settings=c); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); front = lambda: at_point(700, 80) == on_screen(w).get('Together')
     for n in NAMES[0], NAMES[2]: w.focus(w.clients[n]); until(front, n); stays(front, f'{n} is active', 0.6)
-    w.client('EVE - Extra'); until(lambda: 'Extra' in w.thumbs(), 'another one'); stays(front, 'in front of a new one')
+    w.client('EVE - Extra'); until(lambda: 'Extra' in w.thumbs() and rect(w.thumbs()['Extra'])[0] == 640, 'another one'); until(front, 'in front of a new one'); stays(front, 'in front of a new one')
     for _ in range(2): w.menu('Pause Live Previews'); stays(front, 'pictures off and on')
     w.stop(); c['global_Settings']['Fleet'].update(ArrangeButton=1, ButtonLayout='column', ButtonPlaces=dict(Together=dict(x=900, y=600))); w.start(c); h = until(lambda: on_screen(w).get('Together'), 'buttons'); w.focus(w.clients[NAMES[0]]); move(910, 615); mouse(2); mouse(4)
     note = until(lambda: next((n for n in wins('tooltips_class32', w.app.pid) if visible(n)), None), 'note', 6); _, y, _, b = rect(note); over = lambda: h in wins_below(note); assert over() and y + b // 2 < 600 + rect(h)[3], 'over the buttons'; w.focus(w.clients[NAMES[2]]); w.focus(w.clients[NAMES[0]]); stays(over, 'the note is still in front', 0.6)
