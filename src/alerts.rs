@@ -278,11 +278,11 @@ impl Meter {
     }
 }
 
-/// Reads the game logs of all characters.
-pub struct Watch(Folder<Meter>);
+/// Reads the game logs of all characters. With it how late the program is with the reading.
+pub struct Watch(Folder<Meter>, pub Duration);
 impl Watch {
     pub fn new(dir: Option<PathBuf>) -> Self {
-        Watch(Folder::new(dir, "", false))
+        Watch(Folder::new(dir, "", false), Duration::ZERO)
     }
     pub fn scan(&mut self) {
         self.0.scan(now_utc());
@@ -298,7 +298,7 @@ impl Watch {
             return Default::default();
         }
         // logged out in between: the last shot and the last lines from before have nothing to do with now
-        if m.asked.replace(now).is_some_and(|t| now - t > Duration::from_millis(cfg.interval + 3000)) {
+        if m.asked.replace(now).is_some_and(|t| now - t > Duration::from_millis(cfg.interval + 3000) + self.1) {
             m.shot = None;
             let _ = tail.read_new(true, 1);
         }

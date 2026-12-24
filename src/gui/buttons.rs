@@ -1,7 +1,8 @@
 //! The shortcuts of the fleet as buttons on the screen. They stay in front of the game and never take the focus.
 use super::*;
+use crate::extra::RIGHT;
 use crate::fleet::{Command, SHORTCUTS, State};
-use crate::place::monitor_at;
+use crate::place::{monitor_at, overlap};
 use crate::settings::Rect4;
 
 /// How long "Kick" waits for the second click.
@@ -95,8 +96,9 @@ fn panels(s: &Settings, state: &State, busy: bool, asked: bool) -> Vec<Panel> {
     };
     vec![Panel { alone: None, faces: faces.into_iter().map(|f| f.1).collect(), columns, dark }]
 }
-fn on_screen((x, y, w, h): Rect4) -> Rect4 {
-    let (l, t, r, b) = monitor_at(x + w / 2, y + h / 2);
+/// Completely on the screen with this point.
+fn on_screen((x, y, w, h): Rect4, p: (i32, i32)) -> Rect4 {
+    let (l, t, r, b) = monitor_at(p.0, p.1);
     (x.min(r - w).max(l), y.min(b - h).max(t), w, h)
 }
 impl Panel {
@@ -129,7 +131,8 @@ impl Panel {
             let left = self.alone.map_or(-w / 2, |i| (i as i32 - 2) * (w + d(GAP)));
             ((l + r) / 2 + left, t + (b - t) * 3 / 4)
         });
-        on_screen((x, y, w, h))
+        // the corner counts: with another layout the middle can be on the next screen
+        on_screen((x, y, w, h), (x, y))
     }
     fn draw(&self, c: &mut Canvas, pressed: Option<usize>) {
         let p = if self.dark { &DARK } else { &LIGHT };
@@ -181,10 +184,22 @@ pub fn update(s: &Settings, shown: bool, no_capture: bool) {
     }
     PANELS.set(now);
 }
-/// In front of the thumbnails again.
-pub fn raise() {
-    // SAFETY: our own windows
-    PANELS.with_borrow(|p| p.iter().for_each(|p| _ = unsafe { SetWindowPos(p.0, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) }));
+/// In front of a thumbnail that has come over them, but not of notes and menus.
+pub fn uncover(thumbs: &[HWND]) {
+    let next = |h: &HWND, way| Some(unsafe { GetWindow(*h, way) }).filter(|h| !h.is_null());
+    PANELS.with_borrow(|panels| {
+        for (h, _) in panels {
+            let r = window_rect(*h);
+            // the text and the border belong to the thumbnail
+            let mine = |w: &HWND| thumbs.contains(w) || next(w, GW_OWNER).is_some_and(|o| thumbs.contains(&o));
+            // SAFETY: state queries, then our own window is moved
+            let above = std::iter::successors(next(h, GW_HWNDPREV), |w| next(w, GW_HWNDPREV)).take(1000);
+            if let Some(w) = above.filter(|w| mine(w) && unsafe { IsWindowVisible(*w) } != 0 && overlap(&window_rect(*w), &r)).last() {
+                let after = next(&w, GW_HWNDPREV).unwrap_or(HWND_TOPMOST);
+                unsafe { SetWindowPos(*h, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER) };
+            }
+        }
+    });
 }
 fn create(name: &str, r: Rect4, no_capture: bool) -> HWND {
     // SAFETY: a window of this thread; older Windows versions only refuse the round corners
@@ -224,7 +239,8 @@ fn moved(h: HWND, from: Rect4) {
     let Some(p) = panel(h).filter(|_| window_rect(h) != from) else { return };
     let others: Vec<Rect4> = PANELS.with_borrow(|p| p.iter().filter(|p| p.0 != h).map(|p| window_rect(p.0)).collect());
     let r = window_rect(h);
-    let r = on_screen(app::snap(r, &others, d(15)).unwrap_or(r));
+    let r = app::snap(r, &others, d(15)).unwrap_or(r);
+    let r = on_screen(r, (r.0 + r.2 / 2, r.1 + r.3 / 2));
     app::with(|a| {
         a.settings.set(&["g", "Fleet", "ButtonPlaces", p.name()], json!({"x": r.0, "y": r.1}));
         a.changed();
@@ -274,9 +290,12 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize
             }
         }
         (WM_MOUSEMOVE | WM_RBUTTONUP, Some(Mouse::Move(_, from, r))) => {
-            let to = mouse_of(h, l);
-            place(h, (r.0 + to.0 - from.0, r.1 + to.1 - from.1, r.2, r.3));
-            if m == WM_RBUTTONUP {
+            let (to, held) = (mouse_of(h, l), w as u32 & RIGHT != 0);
+            if held || m == WM_RBUTTONUP {
+                place(h, (r.0 + to.0 - from.0, r.1 + to.1 - from.1, r.2, r.3));
+            }
+            // Windows can keep the release for itself, for example with Ctrl+Alt+Del
+            if !held {
                 // SAFETY: releases our own capture
                 unsafe { ReleaseCapture() };
                 moved(h, r);

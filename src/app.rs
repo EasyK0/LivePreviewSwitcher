@@ -527,7 +527,6 @@ impl App {
             false
         });
         if changed || gone {
-            buttons::raise();
             QUICK.store(self.clients.iter().any(|c| c.quick.is_some()), Relaxed);
             self.share_clients();
             self.history.retain(|h| self.clients.iter().any(|c| c.eve == *h));
@@ -558,6 +557,7 @@ impl App {
         let hidden = self.cfg.hide_on_lost_focus && (self.away || self.active.is_null()) && (fg.is_null() || fg as isize != own);
         let shown = self.fleet && !hidden && self.clients.iter().any(|c| !c.is_program());
         buttons::update(&self.settings, shown, self.cfg.extra.no_capture);
+        buttons::uncover(&self.clients.iter().map(|c| c.thumb).collect::<Vec<_>>());
     }
     fn follow_foreground(&mut self) {
         let fg = front();
@@ -586,7 +586,6 @@ impl App {
                 if let Some(c) = self.clients.iter().find(|c| c.eve == fg).filter(|_| self.cfg.topmost) {
                     // SAFETY: our own window
                     unsafe { SetWindowPos(c.thumb, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
-                    buttons::raise();
                 }
                 self.update_borders();
             }
@@ -1612,12 +1611,14 @@ impl App {
         self.drag.take_if(|d| unsafe { GetCapture() } != d.thumb);
     }
     /// The mouse moved or a button was released.
-    fn gesture_to(&mut self, keys: u32, at: (i32, i32)) {
+    fn gesture_to(&mut self, released: bool, keys: u32, at: (i32, i32)) {
         self.lost_drag();
         let Some(d) = &self.drag else { return };
         let (thumb, all, moving) = (d.thumb, d.all, keys & (LEFT | RIGHT) == d.buttons);
-        // also when released: a busy program can get that without the last movement
-        self.move_drag(all, at);
+        // a busy program can get the release without the last movement
+        if moving || released {
+            self.move_drag(all, at);
+        }
         if moving {
             return;
         }
@@ -2016,7 +2017,7 @@ unsafe extern "system" fn thumb_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
         WM_CLOSE => return 0,
         WM_LBUTTONDOWN | WM_RBUTTONDOWN => _ = with(|a| a.gesture(h, keys, mouse_of(h, l))),
-        WM_MOUSEMOVE | WM_LBUTTONUP | WM_RBUTTONUP => _ = with(|a| a.gesture_to(keys, mouse_of(h, l))),
+        WM_MOUSEMOVE | WM_LBUTTONUP | WM_RBUTTONUP => _ = with(|a| a.gesture_to(m != WM_MOUSEMOVE, keys, mouse_of(h, l))),
         WM_CAPTURECHANGED => _ = with(|a| a.drag = None),
         WM_DESTROY => {}
         _ => return unsafe { DefWindowProcW(h, m, w, l) },
