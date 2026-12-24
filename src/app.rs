@@ -746,7 +746,7 @@ impl App {
         // the thumbnail of the same character stays where it was, unless another one stands there now
         let stays = placed && !name.is_empty() || again && !(self.cfg.extra.place_free && place::covered(before, &self.other_rects(i)));
         // so does one at a free place: it was moved there by hand on the login screen
-        let stays = stays || self.cfg.extra.place_free && !name.is_empty() && !hidden && !self.other_rects(i).iter().chain(&self.offline(i)).any(|o| place::overlap(&before, o));
+        let stays = stays || self.cfg.extra.place_free && !name.is_empty() && !hidden && before != self.cfg.start && !self.other_rects(i).iter().chain(&self.offline(i)).any(|o| place::overlap(&before, o));
         if (rect.is_none() != name.is_empty() || rect.is_none() && hidden) && !stays {
             self.auto_place(i);
         } else if rect.is_some_and(|r| r != before || hidden) {
@@ -1717,7 +1717,7 @@ impl App {
         }
         let other = |path: &[&str]| old.get(path) != self.settings.get(path);
         let (same, start) = (!replaced && old.profile() == self.settings.profile(), other(&["g", "ThumbnailStartLocation"]));
-        if other(&["p", "Thumbnails Visuals", "AnonymousNames"]) {
+        if replaced || other(&["p", "Thumbnails Visuals", "AnonymousNames"]) {
             self.aliases.clear();
         }
         // turned off, as in the tray menu: also the ones that were hidden with the mouse

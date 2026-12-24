@@ -226,10 +226,11 @@ impl View {
             self.texts.push((e, text.into()));
         }
     }
-    /// The fleet has changed. A mark goes when its pilot leaves the list.
+    /// The fleet has changed. A mark goes when its pilot leaves the list. The boss has none, also not one from "All"
+    /// that would show when another pilot becomes the boss.
     pub fn update(&mut self, new: Arc<State>) {
         let old = std::mem::replace(&mut self.state, new);
-        self.marked.retain(|id| self.state.listed(*id) && self.state.inside(*id) == old.inside(*id));
+        self.marked.retain(|id| self.state.listed(*id) && self.state.inside(*id) == old.inside(*id) && ![old.boss, self.state.boss].contains(&Some(*id)));
     }
     /// The marked pilots who are in the fleet, or who are not.
     fn marked(&self, inside: bool) -> Vec<u64> {
@@ -1207,6 +1208,14 @@ fn take_over() {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_boss_is_never_marked() {
+        let state = |boss| Arc::new(State { boss: Some(boss), outside: vec![(1, false), (2, false), (3, false)], ..State::default() });
+        let mut v = View { state: state(1), marked: [1, 2, 3].into(), ..View::default() };
+        assert_eq!(v.marked(false), [2, 3]);
+        v.update(state(2));
+        assert_eq!(v.marked(false), [3]);
+    }
     #[test]
     fn draws_a_layout() {
         let seat = |id, role, wing, squad| Seat { id, role, wing, squad };

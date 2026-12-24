@@ -161,6 +161,7 @@ class World:
             items = []
             for i in range(u.GetMenuItemCount(hm)):
                 b = C.create_unicode_buffer(200); u.GetMenuStringW(hm, i, b, 200, 0x400); items.append(b.value)
+            assert text in items, f'no {text} in the menu: {items}, front {title(fg() or 0)!r}'
             i = items.index(text); state = u.GetMenuState(hm, i, 0x400)
             r = W.RECT(); time.sleep(0.05); u.GetMenuItemRect(None, hm, i, r)
             aim = ((r.left + r.right) // 2, (r.top + r.bottom) // 2); move(*aim); at = cursor(); mouse(2); mouse(4)
@@ -480,7 +481,9 @@ def t_random_actions(w):
         elif a == 'drag': c = w.center(n); drag(w, c, (c[0] + r.randint(-60, 60), c[1] + r.randint(-15, 90)), ctrl=r.random() < .3, both=r.random() < .3)
         elif a == 'login':
             for x in ('EVE', 'EVE - ' + n): b = C.create_unicode_buffer(x); u.SendMessageW(h, 0xC, 0, C.addressof(b)); time.sleep(r.random() / 5)
-        elif a == 'new' and len(w.clients) < 8: extra += 1; w.client(f'EVE - Extra {extra}')
+        elif a == 'new' and len(w.clients) < 8:
+            extra += 1; h = w.client(f'EVE - Extra {extra}')
+            with contextlib.suppress(AssertionError): until(lambda: fg() == h, 'in front')  # later it would close a menu
         elif a == 'close' and n not in NAMES: u.PostMessageW(h, 0x10, 0, 0); del w.clients[n]
         elif a == 'other': w.focus(o); time.sleep(r.random())
         elif a == 'settings': g_ = w.settings(); u.PostMessageW(g_, 0x10, 0, 0); until(lambda: not u.IsWindow(g_), 'closed')
