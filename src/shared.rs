@@ -17,6 +17,7 @@ pub const APP_TICK: u32 = WM_APP + 5;
 pub const APP_ALERT: u32 = WM_APP + 6;
 pub const APP_FLEET: u32 = WM_APP + 7;
 pub const APP_MINIMIZE: u32 = WM_APP + 8;
+pub const APP_SAVED: u32 = WM_APP + 9;
 
 /// Handles are kept as numbers here because raw pointers cannot be shared between threads.
 pub static MAIN: AtomicIsize = AtomicIsize::new(0);

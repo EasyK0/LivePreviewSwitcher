@@ -11,9 +11,10 @@ use crate::win::*;
 use crate::gui::buttons;
 use crate::{diag, fleet, place, sound, tray};
 use std::cell::RefCell;
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::ptr::{null, null_mut};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
@@ -31,6 +32,10 @@ pub const TIMER_ALERT: usize = 6;
 
 const OWN_KEY: u8 = 0xE8;
 const NOT_SAVED: &str = "The settings could not be saved";
+/// What is to be saved, locked while it is written.
+static TO_SAVE: Mutex<Option<Settings>> = Mutex::new(None);
+/// How it ended.
+static SAVED: Mutex<Option<std::io::Result<()>>> = Mutex::new(None);
 /// Lists of clients in `App::positions`.
 const LOGIN: &str = "\0login";
 const LOGGED_IN: &str = "\0logged in";
@@ -304,17 +309,32 @@ impl App {
         self.reload_cfg();
         self.timer(TIMER_SAVE, 200);
     }
+    /// Saves on a thread of its own: a slow disk can take a second. `saved` comes after it.
     pub fn save(&mut self) {
         // SAFETY: timer on our own window
         if unsafe { KillTimer(self.main, TIMER_SAVE) } == 0 {
             return;
         }
-        match self.settings.save() {
-            Ok(()) => {
+        let Ok(mut next) = TO_SAVE.try_lock() else {
+            return self.timer(TIMER_SAVE, 200); // the last one is still being written
+        };
+        *next = Some(self.settings.clone());
+        std::thread::spawn(|| {
+            let mut next = lock(&TO_SAVE);
+            if let Some(s) = next.take() {
+                *lock(&SAVED) = Some(s.save());
+                post(APP_SAVED, 0, 0);
+            }
+        });
+    }
+    pub fn saved(&mut self) {
+        match lock(&SAVED).take() {
+            None => {}
+            Some(Ok(())) => {
                 self.save_errors = 0;
                 self.warnings.retain(|w| !w.starts_with(NOT_SAVED));
             }
-            Err(e) => {
+            Some(Err(e)) => {
                 // often another program only has the file open for a moment
                 self.save_errors += 1;
                 self.timer(TIMER_SAVE, 1000);
@@ -329,7 +349,14 @@ impl App {
     /// Saves what is still waiting, before the settings in memory go away.
     pub fn save_now(&mut self) {
         for _ in 0..5 {
-            self.save();
+            // SAFETY: timer on our own window
+            let changed = unsafe { KillTimer(self.main, TIMER_SAVE) } != 0;
+            let mut next = lock(&TO_SAVE); // waits for what is being written
+            if next.take().is_some() || changed {
+                *lock(&SAVED) = Some(self.settings.save());
+            }
+            drop(next);
+            self.saved();
             if self.save_errors == 0 {
                 break;
             }
@@ -1277,14 +1304,16 @@ impl App {
         }
         self.programs.1 = Some(Instant::now());
         let mut wanted: Vec<&Program> = x.programs.iter().map(|p| &p.0).chain(x.program_groups.iter().flat_map(|g| &g.programs)).collect();
-        wanted.sort_by_key(|p| (p.1.is_empty(), *p));
-        wanted.dedup();
         let mut open: Vec<(Program, isize)> = vec![];
         if !wanted.is_empty() {
             let old = lock(&PROGRAMS).clone();
             let windows = program_windows();
+            let fit = |p: &Program, w: &(HWND, String, String)| w.1 == p.0.to_lowercase() && w.2.to_lowercase().contains(&p.1.to_lowercase()) && !self.clients.iter().any(|c| c.eve == w.0 && !c.is_program());
+            // the one with the least choice first, then the longest title
+            wanted.sort_by_cached_key(|p| (windows.iter().filter(|w| fit(p, w)).count(), Reverse(p.1.len()), *p));
+            wanted.dedup();
             for p in wanted {
-                let fits = |w: &&(HWND, String, String)| w.1 == p.0.to_lowercase() && w.2.to_lowercase().contains(&p.1.to_lowercase()) && !self.clients.iter().any(|c| c.eve == w.0 && !c.is_program());
+                let fits = |w: &&(HWND, String, String)| fit(p, w);
                 // the same window as before, the one with exactly this title, or the top one
                 let same = old.iter().find(|o| o.0 == *p).and_then(|o| windows.iter().filter(fits).find(|w| w.0 as isize == o.1));
                 let free = |w: &&(HWND, String, String)| !open.iter().any(|o| o.1 == w.0 as isize);

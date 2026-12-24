@@ -401,7 +401,7 @@ def t_slow_scrolling(w):
 def on_page(s, act, part=0.5):
     """Point of an item on the screen, at a part of its width."""
     x, y, a, b = (int(v) for v in s.scroll_to(act)[:4]); p = W.POINT(x + int(a * part), y + b // 2); u.ClientToScreen(W.HWND(s.h), C.byref(p)); return p.x, p.y
-def press(h, vk): u.SendMessageW(h, 0x100, vk, 1); time.sleep(0.03)
+def arrow(h, vk): u.SendMessageW(h, 0x100, vk, 1); time.sleep(0.03)
 
 def t_slider_and_arrows(w):
     """A slider follows the mouse and the arrow keys. The small arrows and the arrow keys in a field change a number by one and stop at the end."""
@@ -409,7 +409,7 @@ def t_slider_and_arrows(w):
     now = lambda act: int(s.find('Edit' + act)[5][7:-2].rstrip('%')); at = lambda part: on_page(s, 'Slide' + opacity, part); move(*at(0.5)); mouse(2); assert 48 <= now(opacity) <= 52, now(opacity)
     for part, goal in ((1.3, 100), (-0.5, 0), (0.3, 28)): move(*at(part)); time.sleep(0.05); assert abs(now(opacity) - goal) <= 2, (part, now(opacity))
     mouse(4); n = now(opacity); move(*at(0.9)); time.sleep(0.05); assert now(opacity) == n, 'let go'
-    for vk, goal in ((0x27, n + 1), (0x25, n), (0x25, n - 1)): press(s.h, vk); assert now(opacity) == goal, (vk, now(opacity))
+    for vk, goal in ((0x27, n + 1), (0x25, n), (0x25, n - 1)): arrow(s.h, vk); assert now(opacity) == goal, (vk, now(opacity))
     up, down = (i[6][5:-1] for i in s.items() if i[6].startswith('Some(Step' + size)); s.type('Edit' + size, '99')
     for act, goal in ((up, 100), (up, 100), (down, 99), (down, 98)): s.click(act); assert now(size) == goal, (act, now(size))
     s.click('Edit' + size); [(u.PostMessageW(until(s.field, 'input field'), 0x100, 0x26, 1), time.sleep(0.1)) for _ in range(3)]; assert ctext(s.field()) == '100', ctext(s.field()); u.PostMessageW(s.field(), 0x100, 0x1B, 1); until(lambda: not s.field(), 'input ended')
@@ -419,7 +419,7 @@ def t_scroll_bar_and_keys(w):
     """The bar at the side goes with the mouse to the end and back, the keys scroll too. Ctrl+F searches, Tab and Shift+Tab go to the next and the last field."""
     w.start(new()); s = Gui(w); u.SetWindowPos(s.h, None, 0, 0, 1000, 600, 0x14); s.page('Appearance'); w.focus(s.h); y = lambda: min(int(i[1]) for i in s.items() if i[4] == 'Page' and 'Scroll(' not in i[6]); start = y(); a, b = on_page(s, 'Scroll(Page)')
     bar = lambda: [int(v) for v in s.find('Scroll(Page)')[:4]]; top, height = bar()[1], bar()[3]; move(a, b); mouse(2); move(a, b + 40); time.sleep(0.05); assert abs(bar()[1] - top - 40) <= 2, 'the bar stays under the mouse'; move(a, b + 1000); time.sleep(0.05); end = y(); assert end < start - 200 and bar()[1] + bar()[3] > 500, (start, end, bar()); move(a, b); time.sleep(0.05); assert y() == start; mouse(4); move(a, b + 60); assert y() == start, 'let go'
-    for vk, goal in ((0x23, lambda v: v == end), (0x24, lambda v: v == start), (0x28, lambda v: start - 100 < v < start - 20), (0x26, lambda v: v == start), (0x22, lambda v: end <= v < start - 200), (0x21, lambda v: v == start), (0x21, lambda v: v == start)): press(s.h, vk); assert goal(y()), (vk, start, y(), end)
+    for vk, goal in ((0x23, lambda v: v == end), (0x24, lambda v: v == start), (0x28, lambda v: start - 100 < v < start - 20), (0x26, lambda v: v == start), (0x22, lambda v: end <= v < start - 200), (0x21, lambda v: v == start), (0x21, lambda v: v == start)): arrow(s.h, vk); assert goal(y()), (vk, start, y(), end)
     key('lctrl', True); key('f', True); key('f', False); key('lctrl', False); until(s.field, 'search field'); s.type('', 'smartbomb', 0); assert s.has('Title("Search")'); s.type('', 'x', 0x1B); assert s.has('Title("Appearance")')
     def tab(back):
         old = s.field()
@@ -478,6 +478,16 @@ def t_exit_question_in_front(w):
     s = new(Hotkeys_Settings=dict(Exit_Program_Hotkey='F23')); w.start(s); s = Gui(w); s.type('Edit(Path(["p", "Thumbnail Settings", "ClientHighligtBorderthickness"])', '9'); a = w.clients[NAMES[0]]; u.ShowWindow(a, 3); w.focus(a)
     w.tap('f23'); b = until(lambda: box(w), 'question'); time.sleep(0.3); assert at_point(*middle(b)) == b, title(at_point(*middle(b))); w.focus(a); w.tap('f23'); time.sleep(0.4); assert len([h for h in wins('#32770', w.app.pid) if visible(h)]) == 1; w.answer(2); time.sleep(0.2); assert w.app.poll() is None and not box(w)
     u.ShowWindow(s.h, 6); w.focus(a); w.menu('Exit'); b = until(lambda: box(w), 'question'); time.sleep(0.3); assert at_point(*middle(b)) == b, 'also while the settings window is minimized'; w.answer(7); assert w.app.wait(3) == 0
+
+def t_slow_disk(w):
+    """The program goes on while Windows still writes the settings, saves what is changed meanwhile, and waits for it at the end."""
+    k = C.WinDLL('kernel32', use_last_error=True); k.CreateFileW.restype = k.CreateEventW.restype = W.HANDLE; k.DeviceIoControl.argtypes = [W.HANDLE, W.DWORD, C.c_void_p, W.DWORD, C.c_void_p, W.DWORD, C.c_void_p, C.c_void_p]; k.CloseHandle.argtypes = [W.HANDLE]; over = []
+    def busy():
+        """Whoever opens the file waits until this handle is closed: it has an oplock."""
+        f = os.path.join(w.dir, 'EVE-X-Preview.json.tmp'); open(f, 'w').close(); h = k.CreateFileW(f, 0x80000000, 7, None, 3, 0x40000000, None); over.append((C.c_size_t * 4)(0, 0, 0, k.CreateEventW(None, 1, 0, None))); assert not k.DeviceIoControl(h, 0x90008, None, 0, None, 0, None, over[-1]) and C.get_last_error() == 997, f'oplock, {C.get_last_error()}'; return h
+    keys = 'AutoSaveThumbnailPositions', 'LockThumbnailPositions'; menu = 'Auto Save Thumbnail Positions', 'Lock Thumbnail Positions'; w.start(new(Thumbnails_Behavior=dict.fromkeys(keys, 0), Tray_Menu_Settings=dict(TrayMenuShortcuts=dict.fromkeys(menu, 1)))); saved = lambda: [int(w.profile()['Thumbnails Behavior'][n]) for n in keys]
+    h = busy(); w.menu(menu[0]); time.sleep(0.5); w.focus(w.clients[NAMES[0]]); t = time.perf_counter(); w.click(NAMES[1]); w.active(NAMES[1], 1); w.menu(menu[1]); assert time.perf_counter() - t < 2.5, 'the program waits for the disk'; time.sleep(0.6); assert saved() == [0, 0], 'nothing is written yet'; k.CloseHandle(h); until(lambda: saved() == [1, 1], lambda: f'both saved, {saved()}'); time.sleep(0.5)
+    h = busy(); w.menu(menu[1]); time.sleep(0.4); u.PostMessageW(w.main(), 0x10, 0, 0); time.sleep(0.6); assert w.app.poll() is None, 'it waits'; k.CloseHandle(h); assert w.app.wait(3) == 0 and saved() == [1, 0], saved()
 
 def t_reload_while_not_saved(w):
     """Reload does not go back to the old file when the last changes could not be saved yet."""
@@ -1112,6 +1122,14 @@ def t_titles_of_programs(w):
     """The title of another program in any spelling, and the hint to shorten the one of a second window."""
     o, p = w.client('My Notes', w.other), w.client('Second - 12:30', w.other); s = new(); s['_Profiles']['T']['Non-EVE Applications'] = dict(NonEVEHotkeys=dict(exe=['OTHER.exe'], title=['my NOTES'], hotkey=['F17'])); w.start(s, wait=False); until(lambda: w.app and w.main() and 'My Notes' in w.thumbs(), 'thumbnail', 5); w.focus(w.clients[NAMES[0]]); w.tap('f17'); until(lambda: fg() == o, 'by shortcut')
     w.stop(); s['_Profiles']['T']['Non-EVE Applications']['NonEVEHotkeys']['title'] = ['']; w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5); g_ = Gui(w); g_.page('Application shortcuts'); g_.pick('Add(Programs)', 'other.exe: Second - 12:30'); assert g_.has('Shorten the window title'); g_.type('Edit(Cell(Programs, 1, 1)', 'second'); g_.apply(); until(lambda: 'Second - 12:30' in w.thumbs(), 'its thumbnail'); rename(p, 'Second - 12:31'); time.sleep(1.3); assert 'Second - 12:31' in w.thumbs(), w.thumbs()
+
+def t_titles_that_overlap(w):
+    """Two lines of the list fit the same window: it belongs to the line that fits fewer windows, whatever comes first or was open first."""
+    def lines(*titles): s = new(); s['_Profiles']['T']['Non-EVE Applications'] = dict(NonEVEHotkeys=dict(exe=['other.exe'] * 2, title=list(titles), hotkey=['F17', 'F18'])); return s
+    def goes(key, h): w.focus(w.clients[NAMES[0]]); w.tap(key); until(lambda: fg() == h, lambda: f'{key}, but it is "{title(fg() or 0)}"')
+    a, b = w.client('Dotlan - Browser', w.other), w.client('zKill - Browser', w.other); w.start(lines('Browser', 'zKill'), wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 6, 'thumbnails', 5); goes('f17', a); goes('f18', b)
+    w.stop(); rename(a, 'Notes'); rename(b, 'Notes old'); w.start(lines('Notes', 'Notes old'), wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 6, 'thumbnails', 5); goes('f17', a); goes('f18', b)
+    u.PostMessageW(a, 0x10, 0, 0); until(lambda: len(w.thumbs()) == 5, 'closed'); time.sleep(1.2); goes('f18', b); goes('f17', b); c = w.client('Notes', w.other); until(lambda: len(w.thumbs()) == 6, 'open again', 3); goes('f17', c); goes('f18', b)
 
 def t_who_is_next(w):
     """Next logged-in character leaves out the excluded one and the Quick Group. One key for several: Quick Group, character, group."""
