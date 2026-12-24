@@ -491,6 +491,15 @@ impl Settings {
             p["SharedSections"] = Value::Array(vec![]);
         }
     }
+    /// Has the profile in use been deleted, and another one got its name?
+    pub fn replaced(&self, renamed: &[(String, String)]) -> bool {
+        let mut own = &self.profile();
+        renamed.iter().any(|(from, to)| {
+            let other = from != own && to == own;
+            own = if from == own { to } else { own };
+            other
+        })
+    }
     pub fn rename_profile(&mut self, from: &str, to: &str) {
         if let Some(p) = self.root["_Profiles"].as_object_mut().and_then(|m| m.remove(from)) {
             self.root["_Profiles"][to] = p;
@@ -702,6 +711,15 @@ mod tests {
         Settings::load(d).unwrap_or_else(|_| panic!("settings did not load"))
     }
 
+    #[test]
+    fn profile_replaced_by_another_one() {
+        let mut s = Settings::new(Path::new(""));
+        s.set(&["g", "LastUsedProfile"], "A".into());
+        for (renamed, replaced) in [(vec!["BA"], true), (vec!["AC", "BA"], false), (vec!["AB", "BA"], false), (vec!["AC", "BC"], true), (vec!["BD"], false), (vec![], false)] {
+            let renamed: Vec<_> = renamed.iter().map(|r| (r[..1].to_string(), r[1..].to_string())).collect();
+            assert_eq!(s.replaced(&renamed), replaced, "{renamed:?}");
+        }
+    }
     #[test]
     fn titles() {
         for (t, want) in [("EVE - Aria Voss", "Aria Voss"), ("EVE", ""), ("eve - Bob", "Bob"), ("EVE - ", ""), ("Eve-Lynn Foo", "Eve-Lynn Foo"), ("EVE - Eve-Lynn Foo", "Eve-Lynn Foo"), ("Everest", "Everest"), ("Eve Smith", "Eve Smith"), ("EVE - Eve Smith", "Eve Smith"), ("EVE ", ""), ("", ""), ("EV", "EV"), ("Zażółć", "Zażółć"), ("ąęó", "ąęó")] {
