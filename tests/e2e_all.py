@@ -230,6 +230,18 @@ def t_loading_and_minimized(w):
     busy(b, 2500); press(w, 'f14'); time.sleep(0.6); press(w, 'f15'); time.sleep(3.2); assert fg() == c, title(fg() or 0)
     until(lambda: u.IsIconic(b), 'minimized again'); press(w, 'f14'); w.active(NAMES[1]); until(lambda: not u.IsIconic(b), 'opens again at once')
 
+def t_slow_clients_and_fast_presses(w):
+    """Minimized clients that open late come to the front by themselves. They neither keep the front nor count as the place in the group."""
+    import random
+    r = random.Random(3); s = base(MinimizeInactiveClients=1); s['_Profiles']['T']['Hotkey Groups']['Main']['Characters'] = NAMES; w.start(s); w.focus(w.clients[NAMES[0]]); at = 0; time.sleep(1)
+    for _ in range(45):
+        slow = {n: r.randint(30, 300) for n in NAMES if n != NAMES[at] and r.random() < 0.6}; steps = [r.choice([1, -1]) for _ in range(r.randint(2, 6))]; want = (at + sum(steps)) % 4
+        for n, ms in slow.items(): u.PostMessageW(w.clients[n], 0x8001, ms, 0)
+        time.sleep(0.03)
+        for x in steps: press(w, 'ctrl', 'f13' if x > 0 else 'f14'); time.sleep(r.random() * 0.06)
+        time.sleep(0.9); assert fg() == w.clients[NAMES[want]], f'{NAMES[want]} after {steps} from {NAMES[at]} with {slow}, but {title(fg() or 0)}'; at = want
+    until(lambda: all(u.IsIconic(h) for n, h in w.clients.items() if n != NAMES[at]), 'the others are minimized', 3)
+
 def t_loading_only_in_game(w):
     """Shortcuts that work only in the game do so also on the way to a client that is loading."""
     s = base(); s['_Profiles']['T']['Hotkey Groups']['Main']['Characters'] = NAMES; s['global_Settings']['Global_Hotkeys'] = 0; w.start(s); w.focus(w.clients[NAMES[1]]); busy(w.clients[NAMES[2]], 2500); press(w, 'ctrl', 'f13'); time.sleep(0.8)
