@@ -279,7 +279,9 @@ fn convert(root: &Value, default: &Value) -> Value {
             let mut all = true;
             for key in extra["_Profiles"]["Default"][section].as_object().into_iter().flat_map(Map::keys) {
                 let (group, part) = place(section, key);
-                put(&["_Profiles", name, section, key], &source(name, group, part)[section][key]);
+                let from = source(name, group, part);
+                // the random names were among the behavior settings at first
+                put(&["_Profiles", name, section, key], from[section].get(key).unwrap_or(&from[BEHAVIOR][key]));
                 all &= inherited(name, group, part);
             }
             if all && (section != CLIENT || inherited(name, CLIENT, "window-behavior")) {
@@ -878,6 +880,7 @@ mod tests {
         let file = r#"{"settings_version": "3", "LastUsedProfile": "Pack", "_Profiles": {
             "Default": {"Other": {"Global_Groups": {"Thumbnails Visuals": 1, "Client Settings": 1}},
                 "Client Settings": {"AlwaysMaximize": 1, "Dont_Minimize_Clients": ["EVE - Bob"]},
+                "Thumbnails Behavior": {"AnonymizeThumbnails": 1},
                 "Thumbnails Visuals": {"ThumbnailTextSize": "9", "ThumbnailBackgroundColor": "112233"}},
             "Pack": {"Other": {"Global_Groups": {"Thumbnails Visuals": 0, "Client Settings": 1}},
                 "Client Settings": {"AlwaysMaximize": 0, "Minimize_Delay": 200},
@@ -898,6 +901,7 @@ mod tests {
         assert!(c.warnings.is_empty() && s.profile() == "Pack" && s.profiles().len() == 4);
         assert_eq!((c.start, c.snap, c.minimize_delay, c.global_hotkeys), ((5, 6, 70, 80), None, 200, false));
         assert_eq!((c.text_size, c.background, c.hide_on_lost_focus, c.always_maximize), (9, 0x332211, true, false));
+        assert!(on(s.get(&["p", "Thumbnails Visuals", "AnonymizeThumbnails"])));
         assert_eq!((s.thumb_pos("Bob"), s.client_pos("Bob")), (Some((1, 2, 3, 4)), Some(((0, 0, 800, 600), false))));
         assert_eq!(s.hotkeys(), [("Eve Two".to_string(), "F1".to_string())]);
         assert_eq!(s.list(&["p", "Hotkey Groups", "main", "Characters"]), ["Bob", "Eve Two"]);

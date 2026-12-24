@@ -187,9 +187,10 @@ impl Hotkey {
     fn mods_fit(&self, e: &Event, mods: u8) -> bool {
         self.mods_match(mods) || e.vk == 0xA5 && self.mods_match(mods & !1)
     }
-    /// Alt or Win is held, or can be: without another key press Windows would open a menu on release.
+    /// Alt, Shift or Win is held, or can be: without another key press Windows would open a menu on release, or
+    /// change the keyboard layout (Ctrl+Shift, Alt+Shift).
     pub fn needs_menu_mask(&self) -> bool {
-        self.wild || self.any & 0b1010 != 0 || (self.side | self.prefix.map_or(0, |p| p.mod_bits())) & 0b1100_1100 != 0
+        self.wild || self.any & 0b1110 != 0 || (self.side | self.prefix.map_or(0, |p| p.mod_bits())) & 0b1111_1100 != 0
     }
 }
 
@@ -625,7 +626,7 @@ mod tests {
         assert_eq!(e.on_event(&l, ev(0x31, true, 0), LALT, |_| true).fire, Some(0));
         e.on_event(&l, ev(5, true, 0), 0, |_| true);
         assert_eq!(e.on_event(&l, ev(0x32, true, 0), 0, |_| true).fire, Some(2));
-        for (s, mask) in [("LWin & 1", true), ("Alt & 1", true), ("!1", true), ("*1", true), ("Ctrl & 1", true), ("^+1", false)] {
+        for (s, mask) in [("LWin & 1", true), ("Alt & 1", true), ("!1", true), ("*1", true), ("Ctrl & 1", true), ("^+1", true), ("^1", false)] {
             assert_eq!(hk(s).needs_menu_mask(), mask, "{s}");
         }
     }
