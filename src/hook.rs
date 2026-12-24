@@ -144,6 +144,7 @@ pub fn start() {
             ENGINE.with_borrow_mut(Engine::list_changed);
             let keys = || list.iter().flat_map(|h| std::iter::once(h.key).chain(h.prefix));
             let set = |hook: &mut HHOOK, want: bool, kind, f| {
+                let want = want || ENGINE.with_borrow(|e| e.waits_for(kind == WH_MOUSE_LL));
                 if want && hook.is_null() {
                     *hook = SetWindowsHookExW(kind, Some(f), GetModuleHandleW(std::ptr::null()), 0);
                 } else if !want && !hook.is_null() {

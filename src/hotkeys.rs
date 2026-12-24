@@ -410,6 +410,10 @@ impl Engine {
             p.2 = None;
         }
     }
+    /// A key or mouse button is held whose release still counts.
+    pub fn waits_for(&self, mouse: bool) -> bool {
+        self.swallowed.keys().copied().chain(self.prefixes.iter().map(|p| p.0.id())).any(|(vk, _)| Key { vk, ..Key::default() }.is_mouse() == mouse)
+    }
     /// `mods`: held modifiers, two bits (left, right) each for Ctrl, Alt, Shift, Win.
     pub fn on_event(&mut self, list: &[Hotkey], e: Event, mods: u8, live: impl Fn(&Hotkey) -> bool) -> Outcome {
         if !e.down {

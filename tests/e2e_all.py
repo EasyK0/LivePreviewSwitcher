@@ -1197,6 +1197,24 @@ def t_switch_while_moving(w):
     w.start(new(Thumbnails_Behavior=dict(AutoSaveThumbnailPositions=1))); w.focus(w.clients[NAMES[0]]); r = rect(w.thumbs()[NAMES[3]]); x, y = w.center(NAMES[3]); move(x, y); mouse(8); move(x - 20, y + 100); w.tap('f15'); w.active(NAMES[2]); time.sleep(0.3); move(x - 40, y + 260); mouse(0x10); time.sleep(0.1)
     assert rect(w.thumbs()[NAMES[3]])[:2] == (r[0] - 40, r[1] + 260), rect(w.thumbs()[NAMES[3]]); until(lambda: w.profile()['Thumbnail Positions'][NAMES[3]]['y'] == r[1] + 260, 'saved'); move(x, y + 400); assert rect(w.thumbs()[NAMES[3]])[1] == r[1] + 260, 'released'
 
+def t_drag_that_is_cut_off(w):
+    """Windows takes the mouse away in the middle of a move, as with Ctrl+Alt+Del, or the thumbnail is hidden: its new place is saved."""
+    w.start(new(Thumbnails_Behavior=dict(AutoSaveThumbnailPositions=1), Hotkeys_Settings=dict(HideThumbnailsHotkey='F18'))); w.focus(w.clients[NAMES[0]]); h = w.thumbs()[NAMES[1]]; r = rect(h); x, y = w.center(NAMES[1])
+    is_saved = lambda dx, dy: until(lambda: (p := w.profile()['Thumbnail Positions'][NAMES[1]]) and (p['x'], p['y']) == (r[0] + dx, r[1] + dy) == rect(h)[:2], lambda: f'saved, {r} -> {rect(h)}')
+    move(x, y); mouse(8); move(x + 5, y + 60); move(x + 30, y + 160); u.SendMessageW(h, 0x1F, 0, 0); is_saved(30, 160); move(x, y + 200); mouse(0x10); time.sleep(0.2); is_saved(30, 160)
+    move(x, y + 200); mouse(8); move(x + 5, y + 260); move(x + 10, y + 300); w.tap('f18'); until(lambda: not visible(h), 'hidden'); mouse(0x10); is_saved(40, 260)
+
+def t_button_held_while_the_profile_changes(w):
+    """The first key of a combination is let go when no shortcut needs the mouse any more: it does not count as held later."""
+    s = new(); T = s['_Profiles']['T']; s['_Profiles']['Other'] = json.loads(json.dumps(T)); s['_Profiles']['Other']['ActivationHotkey'] = 'F21'; T['ActivationHotkey'] = 'F22'; T['Hotkeys'] = [{NAMES[1]: 'XButton1 & 1'}]; w.start(s); w.focus(w.clients[NAMES[0]]); x, y, _, _ = rect(w.clients[NAMES[0]]); move(x + 400, y + 200)
+    now = lambda: w.saved()['global_Settings']['LastUsedProfile']; mouse(0x80, 1); w.tap('f21'); until(lambda: now() == 'Other', 'the other profile'); time.sleep(0.2); mouse(0x100, 1); w.tap('f22'); until(lambda: now() == 'T', 'and back'); time.sleep(0.2); w.tap('1'); stays(lambda: fg() == w.clients[NAMES[0]], '1 alone is a normal key'); assert 'down 31' in w.keys(w.clients[NAMES[0]]), w.keys(w.clients[NAMES[0]])
+    mouse(0x80, 1); w.tap('1'); mouse(0x100, 1); w.active(NAMES[1])
+
+def t_out_of_the_quick_group(w):
+    """A group goes on from the client in front, also when that one has just left the Quick Group."""
+    s = new(Hotkeys_Settings=dict(QuickGroupHotkey='F17', QuickGroupResetsPosition=0)); s['_Profiles']['T']['Hotkey Groups']['Main']['Characters'] = NAMES; w.start(s); w.focus(w.clients[NAMES[0]]); shift_click(w, NAMES[2], True); w.tap('f17'); w.active(NAMES[2]); time.sleep(0.2); w.tap('ctrl', 'f13'); w.active(NAMES[1]); time.sleep(0.2)
+    w.focus(w.clients[NAMES[0]]); w.tap('f17'); w.active(NAMES[2]); time.sleep(0.2); shift_click(w, NAMES[2], True); w.tap('ctrl', 'f13'); w.active(NAMES[3])
+
 def t_saved_when_windows_ends(w):
     """A change right before Windows is shut down is in the file."""
     w.start(new(Tray_Menu_Settings=dict(TrayMenuShortcuts={'Lock Thumbnail Positions': 1}))); w.menu('Lock Thumbnail Positions'); assert u.SendMessageW(w.main(), 0x11, 0, 0) == 1; u.SendMessageW(w.main(), 0x16, 1, 0); assert w.profile()['Thumbnails Behavior'].get('LockThumbnailPositions') == 1
