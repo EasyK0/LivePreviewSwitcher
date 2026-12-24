@@ -12,7 +12,7 @@ from ctypes import wintypes as W
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 u = C.WinDLL('user32', use_last_error=True); g = C.WinDLL('gdi32')
 u.SetProcessDPIAware()
-for f in ('FindWindowExW', 'GetWindow', 'GetForegroundWindow', 'GetDlgItem', 'GetWindowDC', 'GetDC', 'WindowFromPoint'): getattr(u, f).restype = W.HWND
+for f in ('FindWindowExW', 'GetWindow', 'GetShellWindow', 'GetForegroundWindow', 'GetDlgItem', 'GetWindowDC', 'GetDC', 'WindowFromPoint'): getattr(u, f).restype = W.HWND
 u.FindWindowExW.argtypes = [W.HWND, W.HWND, W.LPCWSTR, W.LPCWSTR]
 u.SendMessageW.argtypes = u.PostMessageW.argtypes = [W.HWND, W.UINT, C.c_size_t, C.c_ssize_t]; u.SendMessageW.restype = C.c_ssize_t
 u.GetDlgItem.argtypes = [W.HWND, C.c_int]; u.GetWindow.argtypes = [W.HWND, W.UINT]
@@ -177,6 +177,11 @@ class World:
         d = until(find, 'message box')
         said = ' '.join(ctext(c) for i in (99, 0xFFFF) if (c := u.GetDlgItem(d, i)))
         u.PostMessageW(u.GetDlgItem(d, button), 0xF5, 0, 0); until(lambda: not u.IsWindow(d), 'box closed'); time.sleep(0.08); return said
+
+    def choose(self, file):
+        """Chooses a file in the dialog of Windows."""
+        d = until(lambda: next((h for h in wins('#32770', self.app.pid) if visible(h) and u.GetDlgItem(h, 0x47C)), None), 'file dialog', 8); time.sleep(0.5)
+        b = C.create_unicode_buffer(file); u.SendMessageW(u.GetDlgItem(d, 0x47C), 0xC, 0, C.addressof(b)); time.sleep(0.2); u.PostMessageW(u.GetDlgItem(d, 1), 0xF5, 0, 0); until(lambda: not u.IsWindow(d), 'dialog closed')
 
 h_log = {}
 def base(**client_settings):
@@ -412,12 +417,17 @@ def t_import_old_settings(w):
     with open(f, 'w', encoding='utf-8') as o: json.dump(s, o)
     groups = os.path.join(old, 'EVE-X-Preview-Fleet.json'); json.dump(dict(groups={'Logi': [7]}), open(groups, 'w'))
     before = open(f, 'rb').read(); w.start(None, wait=False); assert 'older version' in w.answer(6)
-    def pick(f):
-        d = until(lambda: next((h for h in wins('#32770', w.app.pid) if visible(h) and u.GetDlgItem(h, 0x47C)), None), 'file dialog', 8); time.sleep(0.5)
-        b = C.create_unicode_buffer(f); u.SendMessageW(u.GetDlgItem(d, 0x47C), 0xC, 0, C.addressof(b)); time.sleep(0.2); u.PostMessageW(u.GetDlgItem(d, 1), 0xF5, 0, 0); until(lambda: not u.IsWindow(d), 'dialog closed')
-    wrong = os.path.join(old, 'other.json'); open(wrong, 'w').write('{"a": 1}'); pick(wrong); assert 'not an EVE-X-Preview settings file' in w.answer(2); assert not os.path.exists(w.json); w.answer(6); pick(f)
+    wrong = os.path.join(old, 'other.json'); open(wrong, 'w').write('{"a": 1}'); w.choose(wrong); assert 'not an EVE-X-Preview settings file' in w.answer(2); assert not os.path.exists(w.json); w.answer(6); w.choose(f)
     until(lambda: w.main() and len(w.thumbs()) == 4, 'started', 5); until(lambda: any(map(visible, wins('LpsSettings', w.app.pid))), 'the settings open by themselves'); time.sleep(0.3); assert has(w.saved(), s) and open(f, 'rb').read() == before; w.focus(w.clients[NAMES[0]]); w.tap('f14'); w.active(NAMES[1])
     assert json.load(open(os.path.join(w.dir, 'EVE-X-Preview-Fleet.json')))['groups'] == {'Logi': [7]}, 'the fleet comes along'
+
+def t_import_with_other_computers(w):
+    """Folders and sounds on other computers in the settings of somebody else are only used after a question."""
+    s = base(); there, own = r'\\127.0.0.1\lps-none\a.wav', r'C:\own.wav'; s['global_Settings']['SoundLibrary'] = [there, own]; s['_Profiles']['T']['Client Settings']['chatLogsDirectory'] = '//127.0.0.1/lps-none/logs'; f = os.path.join(w.dir, 'other.json'); before = json.dumps(s)
+    with open(f, 'w', encoding='utf-8') as o: o.write(before)
+    for answer, sounds, folder in (7, [own], ''), (6, [there, own], '//127.0.0.1/lps-none/logs'):
+        w.start(None, wait=False); w.answer(6); w.choose(f); said = w.answer(answer); assert there in said and '//127.0.0.1/lps-none/logs' in said and own not in said, said
+        until(lambda: w.main() and len(w.thumbs()) == 4, 'started', 8); assert (w.saved()['global_Settings']['SoundLibrary'], w.profile()['Client Settings']['chatLogsDirectory']) == (sounds, folder); assert open(f, encoding='utf-8').read() == before, 'the old file stays'; w.stop()
 
 def t_broken_file(w):
     open(w.json, 'w').write('{"_Profiles": {'); w.start(keep=True, wait=False); w.answer(2); assert w.app.wait(2) == 0 and open(w.json).read() == '{"_Profiles": {', 'Cancel must keep the file'

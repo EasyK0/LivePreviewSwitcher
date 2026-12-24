@@ -1301,6 +1301,8 @@ def t_fleet_shortcuts(w):
 
 def wins_below(h):
     while h := u.GetWindow(h, 2): yield h
+def wins_above(h):
+    while h := u.GetWindow(h, 3): yield h
 def on_screen(w): return {title(h): h for h in wins('LpsButtons', w.app.pid)}
 def push(h, n, of, out=False):
     """Clicks button n of a window with `of` columns and rows; `out` = the mouse leaves it before the release."""
@@ -1311,7 +1313,7 @@ def t_fleet_buttons(w):
     """The shortcuts as buttons on the screen: off at first, kicking takes two clicks, four ways to arrange them."""
     s, game = fleet(w, saved=dict(groups={'Out': [1004, 1005]}, settings=dict(hotkey_group='Out', layout=''))); s.page('Characters and shortcuts'); time.sleep(0.2); assert not on_screen(w)
     for b in SWITCHES: s.click(b)
-    time.sleep(0.2); assert not on_screen(w), 'only after Apply'; s.apply(); h = until(lambda: on_screen(w).get('Together'), 'buttons'); x, y, a, b = rect(h); assert visible(h) and a > 7 * b, 'a row'; assert u.GetWindowLongW(h, -20) & 0x8000088 == 0x8000088, 'on top, without the focus'; row = (4, 1)
+    time.sleep(0.2); assert not on_screen(w), 'only after Apply'; s.apply(); h = until(lambda: on_screen(w).get('Together'), 'buttons'); x, y, a, b = rect(h); assert visible(h) and a > 7 * b, 'a row'; assert u.GetWindowLongW(h, -20) & 0x8000088 == 0x8000088, 'on top, without the focus'; row = (4, 1); stays(lambda: s.h in wins_below(h), 'in front of the settings window')
     push(h, 0, row); push(h, 0, row); stays(lambda: len(game.inside()) == 9, 'a double-click does not kick', 0.6); push(h, 0, row); until(lambda: len(game.inside()) == 7 and 1004 not in game.rows and 1005 not in game.rows, 'kicked by the second click', 5)
     push(h, 1, row, True); stays(lambda: not game.invites, 'the mouse has left the button', 0.5); until(lambda: push(h, 1, row) or game.invites, 'invited back', 5); assert set(game.invites) == {1004, 1005}; time.sleep(0.5); until(lambda: push(h, 2, row) or pid(NAMES[3]) in game.invites, 'invited all', 5)
     time.sleep(0.5); push(h, 0, row); time.sleep(3.3); n = len(game.inside()); push(h, 0, row); stays(lambda: len(game.inside()) == n, 'asks again after a while', 0.6)
@@ -1328,6 +1330,16 @@ def t_fleet_buttons_in_front(w):
     for _ in range(2): w.menu('Pause Live Previews'); stays(front, 'pictures off and on')
     w.stop(); c['global_Settings']['Fleet'].update(ArrangeButton=1, ButtonLayout='column', ButtonPlaces=dict(Together=dict(x=900, y=600))); w.start(c); h = until(lambda: on_screen(w).get('Together'), 'buttons'); w.focus(w.clients[NAMES[0]]); move(910, 615); mouse(2); mouse(4)
     note = until(lambda: next((n for n in wins('tooltips_class32', w.app.pid) if visible(n)), None), 'note', 6); _, y, _, b = rect(note); over = lambda: h in wins_below(note); assert over() and y + b // 2 < 600 + rect(h)[3], 'over the buttons'; w.focus(w.clients[NAMES[2]]); w.focus(w.clients[NAMES[0]]); stays(over, 'the note is still in front', 0.6)
+
+def t_settings_in_front(w):
+    """The settings window is in front of the thumbnails while it is used, behind the next client afterwards, and in front of the desktop."""
+    s = new(); s['_Profiles']['T']['Thumbnail Positions']['Extra'] = dict(x=700, y=300, width=260, height=150); ts(s)['HideThumbnailsOnLostFocus'] = 0; w.start(s); g = Gui(w); u.SetWindowPos(g.h, None, 200, 50, 1000, 650, 0x14); topmost = lambda: bool(u.GetWindowLongW(g.h, -20) & 8)
+    parts = lambda: {h for c in ('LpsThumb', 'LpsText', 'LpsBorder') for h in wins(c, w.app.pid) if visible(h) and title(h) != 'Test thumbnail' and title(u.GetWindow(h, 4)) != 'Test thumbnail'}; front = lambda: len(p := parts()) >= 12 and p <= set(wins_below(g.h)); behind = lambda: not parts() & set(wins_below(g.h)) and not topmost()
+    until(front, 'in front'); w.client('EVE - Extra'); until(lambda: 'Extra' in w.thumbs(), 'another one'); until(front, 'in front of a new one'); stays(front, 'in front of a new one')
+    g.click('Test'); time.sleep(0.2); test = w.thumbs()['Test thumbnail']; stays(lambda: front() and g.h in wins_below(test), 'the test thumbnail is in front of both'); g.click('Test')
+    g.click('Toggle(Path(["p", "Thumbnail Settings", "ShowClientHighlightBorder"]))'); u.PostMessageW(g.h, 0x10, 0, 0); q = until(lambda: next((h for h in wins('#32770', w.app.pid) if visible(h)), None), 'question'); stays(lambda: front() and g.h in wins_below(q), 'the question is in front of both'); w.answer(2); g.apply(); until(front, 'in front after Apply')
+    w.focus(w.clients[NAMES[1]]); until(behind, 'behind the thumbnails'); assert g.h in wins_below(w.clients[NAMES[1]]), 'and behind the client'
+    w.settings(); until(lambda: fg() == g.h, 'used again'); until(front, 'in front again'); d = u.GetShellWindow(); u.keybd_event(0xE7, 0, 0, 0); u.keybd_event(0xE7, 0, 2, 0); u.SetForegroundWindow(d); until(lambda: fg() == d, 'the desktop is used'); until(behind, 'behind the thumbnails'); assert d in wins_below(g.h) and not set(w.clients.values()) & set(wins_above(g.h)), 'still in front of the clients'
 
 def t_fleet_buttons_moved(w):
     """The buttons are moved like thumbnails, snap to each other, keep their place in all profiles and hide together with the thumbnails."""

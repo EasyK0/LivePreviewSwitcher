@@ -186,9 +186,10 @@ fn import_settings(dir: &std::path::Path) {
         No = start with default settings.";
     while !to.exists() && win::message(null_mut(), text, MB_YESNO | MB_ICONQUESTION) == IDYES {
         let Some(from) = win::pick_file(null_mut(), "EVE-X-Preview settings (*.json)\0*.json;*.json.original\0", "Choose EVE-X-Preview.json from the folder of the old version") else { continue };
-        let error = match std::fs::read(&from) {
-            Ok(b) if settings::parse(&b).is_none() => "This is not an EVE-X-Preview settings file, or it is damaged.".into(),
-            Ok(b) => match settings::replace_file(&to, &b, false) {
+        let read = std::fs::read(&from).map(|b| (settings::parse(&b), b));
+        let error = match read {
+            Ok((None, _)) => "This is not an EVE-X-Preview settings file, or it is damaged.".into(),
+            Ok((Some(v), b)) => match settings::replace_file(&to, &ask_about_network(v).unwrap_or(b), false) {
                 Ok(()) => {
                     // the groups, layouts and logins of the fleet are in a file of their own next to it
                     let to = dir.join(fleet::FILE);
@@ -206,6 +207,24 @@ fn import_settings(dir: &std::path::Path) {
         };
         win::message(null_mut(), &error, MB_ICONERROR);
     }
+}
+/// Folders and sounds on other computers can come from somebody else's settings. Returns the file without them when they are not wanted.
+fn ask_about_network(mut settings: serde_json::Value) -> Option<Vec<u8>> {
+    let mut found = settings::take_network_paths(&mut settings, false);
+    found.sort();
+    found.dedup();
+    if found.is_empty() {
+        return None;
+    }
+    let lines: Vec<String> = found.iter().take(5).map(|p| p.chars().filter(|c| !c.is_control()).take(80).collect()).collect();
+    let more = if found.len() > 5 { format!("\nand {} more", found.len() - 5) } else { String::new() };
+    let text = format!(
+        "These settings use folders or sounds on another computer:\n\n{}{more}\n\nWindows connects to that computer and signs in there with your Windows account. \
+        Do you want to use them? Choose \"Yes\" only if you know this computer.\n\nNo = the settings are used without them.",
+        lines.join("\n")
+    );
+    let use_them = win::message(null_mut(), &text, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+    if use_them { None } else { serde_json::to_vec_pretty(&settings).ok() }
 }
 fn load_settings(dir: &std::path::Path) -> Option<Settings> {
     import_settings(dir);

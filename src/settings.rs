@@ -381,6 +381,29 @@ pub fn patient<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     }
     f()
 }
+/// Takes the folders and sounds on other computers out of the settings and returns them.
+pub fn take_network_paths(v: &mut Value, path: bool) -> Vec<String> {
+    // `\??\` stands for the names inside Windows, which can be those of other computers too
+    let outside = |s: &str| [r"\\", r"\??\"].iter().any(|p| s.trim_start().replace('/', r"\").starts_with(p));
+    match v {
+        Value::String(s) if path && outside(s) => vec![std::mem::take(s)],
+        Value::Array(a) => {
+            let mut found = vec![];
+            a.retain_mut(|v| {
+                let new = take_network_paths(v, path);
+                let keep = new.is_empty() || !v.is_string();
+                found.extend(new);
+                keep
+            });
+            found
+        }
+        Value::Object(o) => o.iter_mut().flat_map(|(k, v)| {
+            let k = k.to_lowercase();
+            take_network_paths(v, path || k.contains("sound") || k.contains("directory"))
+        }).collect(),
+        _ => vec![],
+    }
+}
 impl Settings {
     pub fn new(dir: &Path) -> Self {
         Settings { root: defaults(), default: defaults(), path: dir.join(FILE) }
@@ -789,6 +812,21 @@ mod tests {
         let (all, less) = (c.extra.tray, Cfg::new(&t).extra.tray);
         assert!(all.contains("Hide Thumbnails") && !less.contains("Hide Thumbnails") && less.len() + 1 == all.len());
         assert_eq!(load(&d).root, s.root);
+    }
+    #[test]
+    fn folders_and_sounds_on_other_computers() {
+        let own = r"C:\Users\Ann\chat";
+        let mut v = serde_json::json!({
+            "global_Settings": {"SoundLibrary": [r"\\pc\a.wav", "", r"C:\b.wav", "//pc/c.wav"], "Name": r"\\no path\x"},
+            "_Profiles": {"\\\\P": {"Client Settings": {"chatLogsDirectory": r" \\1.2.3.4\logs", "gameLogsDirectory": own},
+                "Game Logs Monitoring": {"monitoredEvents": {"attack": {"sound": r"\/?\UNC/pc\d.wav", "soundVolume": 50}, "jump": {"SOUND": r"\??\UNC\pc\e.wav"}, "warp": {"sound": ""}}}}}
+        });
+        assert_eq!(take_network_paths(&mut v, false).len(), 5);
+        let p = &v["_Profiles"][r"\\P"];
+        assert_eq!((&v["global_Settings"]["SoundLibrary"], &v["global_Settings"]["Name"]), (&serde_json::json!(["", r"C:\b.wav"]), &serde_json::json!(r"\\no path\x")));
+        assert_eq!(p["Client Settings"], serde_json::json!({"chatLogsDirectory": "", "gameLogsDirectory": own}));
+        assert_eq!(p["Game Logs Monitoring"]["monitoredEvents"], serde_json::json!({"attack": {"sound": "", "soundVolume": 50}, "jump": {"SOUND": ""}, "warp": {"sound": ""}}));
+        assert!(take_network_paths(&mut v, false).is_empty());
     }
     #[test]
     fn unknown_profile_falls_back() {

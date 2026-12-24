@@ -8,7 +8,7 @@ use crate::overlay::{self, Text};
 use crate::settings::{Cfg, Rect4, Settings, clean_title};
 use crate::shared::*;
 use crate::win::*;
-use crate::gui::buttons;
+use crate::gui::{self, buttons};
 use crate::{diag, fleet, place, sound, tray};
 use std::cell::RefCell;
 use std::cmp::Reverse;
@@ -587,7 +587,10 @@ impl App {
         let hidden = self.cfg.hide_on_lost_focus && (self.away || self.active.is_null()) && (fg.is_null() || fg as isize != own);
         let shown = self.fleet && !hidden && self.clients.iter().any(|c| !c.is_program());
         buttons::update(&self.settings, shown, self.cfg.extra.no_capture);
-        buttons::uncover(&self.clients.iter().map(|c| c.thumb).collect::<Vec<_>>());
+        let mut windows: Vec<HWND> = self.clients.iter().flat_map(Client::windows).collect();
+        gui::stay_in_front(&windows, fg);
+        windows.push(own as HWND);
+        buttons::uncover(&windows);
     }
     fn follow_foreground(&mut self) {
         let fg = front();
