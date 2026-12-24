@@ -182,7 +182,7 @@ fn read_logs() {
 fn import_settings(dir: &std::path::Path) {
     let to = dir.join(settings::FILE);
     let text = "There are no settings in this folder yet.\n\nDo you want to use the settings of an older version? \
-        Then choose the file EVE-X-Preview.json in the folder of the old program. It is copied, the old file stays as it is.\n\n\
+        Then choose the file EVE-X-Preview.json in the folder of the old program. It is copied together with the groups and logins of the fleet; the old files stay as they are.\n\n\
         No = start with default settings.";
     while !to.exists() && win::message(null_mut(), text, MB_YESNO | MB_ICONQUESTION) == IDYES {
         let Some(from) = win::pick_file(null_mut(), "EVE-X-Preview settings (*.json)\0*.json;*.json.original\0", "Choose EVE-X-Preview.json from the folder of the old version") else { continue };
@@ -193,7 +193,7 @@ fn import_settings(dir: &std::path::Path) {
                     // the groups, layouts and logins of the fleet are in a file of their own next to it
                     let to = dir.join(fleet::FILE);
                     if !to.exists()
-                        && let Err(e) = std::fs::copy(from.with_file_name(fleet::FILE), to)
+                        && let Err(e) = std::fs::read(from.with_file_name(fleet::FILE)).and_then(|b| settings::replace_file(&to, &b, false))
                         && e.kind() != std::io::ErrorKind::NotFound
                     {
                         win::message(null_mut(), &format!("The settings are copied, but not {}: {e}", fleet::FILE), MB_ICONWARNING);
@@ -228,7 +228,7 @@ fn load_settings(dir: &std::path::Path) -> Option<Settings> {
         }
         Err(LoadError::Io(e)) => e,
     };
-    let text = format!("The settings file {} cannot be used: {error}\n\nMove the program to a folder you can write to.", settings::FILE);
+    let text = format!("The settings file {} cannot be used: {error}\n\nClose the program that has the file open, take the mark \"Read-only\" off the file, or move this program to a folder you can write to.", settings::FILE);
     win::message(null_mut(), &text, MB_ICONERROR);
     None
 }

@@ -20,6 +20,7 @@ Fixed:
 - With "Other groups start over afterwards" off: when the active client left the Quick Group, the next group shortcut went on from the client before it.
 - The first key of a combination like "XButton1 & 1" could count as held after it was let go, when the profile was changed meanwhile.
 - "Pause Live Previews" no longer hides the reason when Windows still cannot show the pictures.
+- The page Log sources says when there are no logs of the game in the chosen folder. "Recover Off-Screen Thumbnails" no longer says that all thumbnails are on the screen while some are hidden.
 - Scrolling very slowly with a touchpad moved the settings window too little or not at all.
 - The README says that the solar system on the thumbnails is only tested with the English game client.
 

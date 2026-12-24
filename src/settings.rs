@@ -719,6 +719,15 @@ mod tests {
     }
 
     #[test]
+    fn one_program_in_two_spellings() {
+        let mut s = Settings::new(Path::new(""));
+        s.set(&["p", "Non-EVE Applications", "NonEVEHotkeys"], serde_json::json!({"exe": ["Firefox.exe"], "title": ["Mail"], "hotkey": ["F1"]}));
+        s.set(&["p", "Non-EVE Applications", "NonEVEGroups"], serde_json::json!({"G": {"exe": ["firefox.exe", "firefox.exe"], "title": ["mail", ""], "fkey": "", "bkey": ""}}));
+        let x = Cfg::new(&s).extra;
+        assert_eq!(x.program_groups[0].programs, [("Firefox.exe".into(), "Mail".into()), ("firefox.exe".to_string(), String::new())]);
+        assert_eq!(x.programs[0].0, x.program_groups[0].programs[0]);
+    }
+    #[test]
     fn profile_replaced_by_another_one() {
         let mut s = Settings::new(Path::new(""));
         s.set(&["g", "LastUsedProfile"], "A".into());

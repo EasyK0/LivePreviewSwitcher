@@ -431,7 +431,7 @@ def t_scroll_bar_and_keys(w):
 def t_positions_at_once(w):
     """The buttons that save where thumbnails and clients are, and the one that brings thumbnails back."""
     s = new(); s['_Profiles']['T']['Thumbnail Positions'][NAMES[1]]['x'] = 9000; w.start(s); s = Gui(w); s.page('Layout'); t = w.thumbs(); u.SetWindowPos(t[NAMES[2]], None, 444, 333, 0, 0, 0x15); s.click('Do(SaveThumbs)'); assert s.has('The thumbnail positions are saved.'); until(lambda: (p := w.profile()['Thumbnail Positions'][NAMES[2]]) and (p['x'], p['y']) == (444, 333), 'saved')
-    s.click('Do(Recover)'); assert s.has('Thumbnails brought back: 1.') and rect(t[NAMES[1]])[0] < 9000; s.click('Do(Recover)'); assert s.has('All thumbnails are on the screen.'); assert not s.find('Apply')
+    s.click('Do(Recover)'); assert s.has('Thumbnails brought back: 1.') and rect(t[NAMES[1]])[0] < 9000; s.click('Do(Recover)'); assert s.has('No thumbnail is outside the screens.'); assert not s.find('Apply')
     s.page('Activation and placement'); u.SetWindowPos(w.clients[NAMES[0]], None, 321, 234, 640, 400, 0x14); time.sleep(0.2); s.click('Do(SaveClients)'); assert s.has('The client positions are saved.'); until(lambda: (p := w.profile()['Client Possitions'].get(NAMES[0])) and (p['x'], p['y'], p['width'], p['height']) == (321, 234, 640, 400), 'saved')
     s.pick('PickProfile', 'Default'); s.click('Do(SaveClients)'); assert s.has('Click Apply first'); s.click('Discard')
 
@@ -795,10 +795,10 @@ def t_switched_on_alert(w):
     w.start(new()); s = Gui(w); s.page('Event alerts'); assert s.find('EventSound(0)'); s.click('Toggle(Path(["p", "Game Logs Monitoring", "monitoredEvents", "warpDisrupted", "enabled"])'); assert s.find('EventSound(') and not s.find('EventSound(0)'); s.click('Discard')
 
 def t_log_folder(w):
-    """The folder above the logs works too, and one that is not there is told on the page."""
+    """The folder above the logs works too, and one that is not there or has no logs is told on the page."""
     other = os.path.join(w.dir, 'other', 'logs'); shutil.copytree(w.logs, other); w.logs = other; path = 'Edit(Path(["p", "Game Logs Monitoring", "gameLogsDirectory"])'
     log = Log(w, NAMES[1]); w.start(new(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), monitoringInterval=100))); s = Gui(w); s.page('Log sources'); s.type(path, other + 'x'); assert s.has('This folder is not there')
-    s.type(path, other); assert not s.has('This folder is not there'); s.apply(); w.focus(w.clients[NAMES[0]]); time.sleep(0.8); log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[1]) == '2196F3', 'alert border')
+    s.type(path, os.path.dirname(other)); assert s.has('There are no logs of the game in this folder'); s.type(path, other); assert not s.has('There are no logs') and not s.has('This folder is not there'); s.apply(); w.focus(w.clients[NAMES[0]]); time.sleep(0.8); log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[1]) == '2196F3', 'alert border')
 
 def t_log_folder_on_a_computer_that_is_off(w):
     """Windows gives up after 20 seconds; the settings window and the shortcuts do not wait for it."""
