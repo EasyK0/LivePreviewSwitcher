@@ -245,7 +245,7 @@ pub static PAGES: &[Page] = &[
         help: "",
         words: "position size lock snap off-screen outside lost monitor bring back reset save sizes",
         fields: &[
-            f("p/Thumbnails Behavior/AutoSaveThumbnailPositions", "Save positions and sizes automatically", Switch, "Each time you move or resize one with the mouse. Off = only with Save positions below or in the tray menu."),
+            f("p/Thumbnails Behavior/AutoSaveThumbnailPositions", "Save positions and sizes automatically", Switch, "When you turn it on and each time you move or resize one with the mouse, also those without a saved place. Off = only with Save positions and Bring back, below or in the tray menu."),
             f("p/Thumbnails Behavior/LockThumbnailPositions", "Lock positions and sizes", Switch, "Thumbnails cannot be moved or resized with the mouse."),
             f("p/Thumbnails Behavior/PreserveThumbPosOnLogout", "Keep the place after logout", Switch, "Off = back to the start position on the login screen."),
             f("g/ThumbnailStartLocation/x", "Start position, from the left", Int(-FAR, FAR, "px"), "Can be negative for a monitor on the left."),
@@ -283,7 +283,7 @@ pub static PAGES: &[Page] = &[
         words: "hide topmost always on top screenshot stream obs capture hidden characters",
         fields: &[
             f("p/Thumbnails Behavior/HideThumbnails", "Hide all thumbnails", Switch, ""),
-            f("p/Thumbnail Settings/HideThumbnailsOnLostFocus", "Hide them while another program is active", Switch, "The ones of clients on the login screen stay."),
+            f("p/Thumbnail Settings/HideThumbnailsOnLostFocus", "Hide them while another program is active", Switch, "The ones of clients on the login screen stay. Programs with a thumbnail of their own do not count."),
             f("p/Thumbnails Behavior/HideThumbForActiveWin", "Hide the thumbnail of the active client", Switch, ""),
             f("p/Thumbnail Settings/ShowThumbnailsAlwaysOnTop", "Keep thumbnails above other windows", Switch, ""),
             f("p/Thumbnails Behavior/ExcludeThumbnailsFromCapture", "Leave thumbnails out of screenshots and streams", Switch, "Depends on the recording program."),
@@ -320,8 +320,8 @@ pub static PAGES: &[Page] = &[
             f("p/Hotkeys Settings/Close_All_EVE_Win_Hotkey", "Close all clients", Key, "Without the ones on the page Close protection."),
             f("p/Hotkeys Settings/Reload_Program_Hotkey", "Reload", Key, ""),
             f("p/Hotkeys Settings/Exit_Program_Hotkey", "Exit", Key, ""),
-            f("g/Global_Hotkeys", "Switching shortcuts work", Choice(SCOPES), "Shortcuts for other programs always work."),
-            f("p/Hotkeys Settings/AutoWildcardWindowHotkeys", "Also with other keys held", Switch, "Switching shortcuts also work while Shift, Ctrl or Alt is held, like * in front of them."),
+            f("g/Global_Hotkeys", "Switching shortcuts work", Choice(SCOPES), "Also the ones that close clients. Shortcuts for other programs always work."),
+            f("p/Hotkeys Settings/AutoWildcardWindowHotkeys", "Also with other keys held", Switch, "Switching shortcuts, also those for other programs, work while Shift, Ctrl or Alt is held, like * in front of them."),
         ],
         more: More::Nothing,
         parts: &["Hotkeys Settings"],
