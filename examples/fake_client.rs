@@ -5,6 +5,7 @@
 use std::io::Write;
 use std::ptr::{null, null_mut};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -12,6 +13,8 @@ use windows_sys::Win32::System::Threading::Sleep;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const HANG: u32 = WM_APP + 1;
+const NAP: u32 = WM_APP + 2;
+static TIRED: AtomicU32 = AtomicU32::new(0);
 static LOG: Mutex<Option<std::fs::File>> = Mutex::new(None);
 
 fn wide(s: &str) -> Vec<u16> {
@@ -56,6 +59,16 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             // hangs for a while
             HANG => {
                 Sleep(w as u32);
+                0
+            }
+            // hangs right after its next answer
+            NAP => {
+                TIRED.store(w as u32, Relaxed);
+                0
+            }
+            WM_NULL if TIRED.load(Relaxed) > 0 => {
+                ReplyMessage(0);
+                Sleep(TIRED.swap(0, Relaxed));
                 0
             }
             WM_DESTROY => {

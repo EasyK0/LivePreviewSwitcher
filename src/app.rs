@@ -58,6 +58,8 @@ struct Client {
     place: Option<(Rect4, bool)>,
     /// It was told to come back from minimized and has not done it yet: a client that is loading takes seconds.
     restoring: Option<Instant>,
+    /// The command to minimize it was sent. A busy client carries it out later.
+    minimizing: Option<Instant>,
     /// The border and the window size they were last shaped for.
     frame: Option<(Border, i32, i32)>,
     missing: Option<Instant>,
@@ -90,6 +92,9 @@ impl Client {
     }
     fn windows(&self) -> [HWND; 3] {
         [self.thumb, self.overlay, self.border]
+    }
+    fn is_minimizing(&self) -> bool {
+        self.minimizing.is_some_and(|t| t.elapsed() < Duration::from_secs(10))
     }
 }
 struct Drag {
@@ -281,7 +286,7 @@ impl App {
                 (c.excluded, c.quick) = (o.excluded, o.quick);
                 c.alert = o.alert.filter(|_| stay && c.name == o.name);
                 c.place = c.place.or(o.place);
-                c.restoring = o.restoring;
+                (c.restoring, c.minimizing) = (o.restoring, o.minimizing);
                 c.hidden = keep && o.hidden;
                 if c.hidden {
                     self.show(i);
@@ -543,6 +548,8 @@ impl App {
                     if unsafe { IsIconic(eve) } == 0 {
                         let c = &mut self.clients[i];
                         (c.place, c.restoring) = (Some(client_place(eve)), None);
+                    } else if self.switch.as_ref().is_none_or(|s| s.to != eve) {
+                        self.clients[i].minimizing = None;
                     }
                 }
             }
@@ -708,6 +715,7 @@ impl App {
             source: (0, 0),
             place: None,
             restoring: None,
+            minimizing: None,
             frame: None,
             missing: None,
             program: program.to_string(),
@@ -985,8 +993,14 @@ impl App {
                 let elsewhere = !fg.is_null() && fg != s.to && stolen.is_none() && (s.arrived || fg != s.from && !clients.iter().any(|c| c.eve == fg));
                 // no window is in front until a client that is loading takes the switch, which can last seconds
                 let loading = fg.is_null() && !s.arrived;
+                let minimizing = clients.iter().any(|c| c.eve == s.to && c.is_minimizing());
                 let opening = clients.iter().any(|c| c.restoring.is_some() && s.late.contains(&c.eve) && IsIconic(c.eve) != 0);
-                if (s.tries <= 6 || loading || opening || stolen.is_some()) && IsWindow(s.to) != 0 && !elsewhere {
+                if minimizing && IsIconic(s.to) != 0 {
+                    // the command was still on its way when the player came back to the client
+                    restore(clients, s.to, maximize);
+                    (s.from, s.arrived, s.tries, s.waiting, press, done) = (fg, false, 1, true, true, false);
+                    diag::log("switch after minimizing");
+                } else if (s.tries <= 6 || loading || opening || minimizing || stolen.is_some()) && IsWindow(s.to) != 0 && !elsewhere {
                     done = false;
                     if IsIconic(s.to) != 0 {
                         restore(clients, s.to, maximize);
@@ -1030,7 +1044,7 @@ impl App {
     }
     pub fn minimize(&mut self, eve: HWND) {
         if let Some(i) = self.clients.iter().position(|c| c.eve == eve && self.unused(c)) {
-            self.clients[i].restoring = None;
+            (self.clients[i].restoring, self.clients[i].minimizing) = (None, Some(Instant::now()));
             // SAFETY: asynchronous call on the client
             unsafe { ShowWindowAsync(eve, SW_FORCEMINIMIZE) };
         }
@@ -1554,9 +1568,10 @@ impl App {
     // groups
 
     /// The client the next switch starts from. A switch still on its way counts as done, so fast presses move on.
+    /// No window is in front for a moment while a late client opens, and some other one while the client is minimized once more.
     fn current(&self) -> HWND {
         let fg = front();
-        self.switch.as_ref().filter(|s| s.late.contains(&fg) || !s.arrived && (s.from == fg || fg.is_null())).map_or(fg, |s| s.to)
+        self.switch.as_ref().filter(|s| s.late.contains(&fg) || fg.is_null() || !s.arrived && s.from == fg || self.clients.iter().any(|c| c.eve == s.to && c.is_minimizing())).map_or(fg, |s| s.to)
     }
     fn in_groups(&self, h: HWND) -> bool {
         self.clients.iter().find(|c| c.eve == h).is_none_or(|c| !c.excluded && !(c.quick.is_some() && self.cfg.extra.quick_skipped))
@@ -2044,7 +2059,7 @@ fn alive(h: HWND) -> bool {
 /// the second SW_RESTORE would take it off the screen edge it is snapped to.
 fn restore(clients: &mut [Client], eve: HWND, maximize: bool) {
     let Some(c) = clients.iter_mut().find(|c| c.eve == eve && c.restoring.is_none_or(|t| t.elapsed() >= Duration::from_secs(10))) else { return };
-    c.restoring = Some(Instant::now());
+    (c.restoring, c.minimizing) = (Some(Instant::now()), None);
     // SAFETY: p is initialized; the restore is asynchronous
     unsafe {
         let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..std::mem::zeroed() };
