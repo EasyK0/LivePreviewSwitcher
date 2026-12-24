@@ -1,5 +1,6 @@
 # NPC names for the alerts, one per line. From the EVE-X-Preview by khivus (MIT), which made the general list from
 # the EVE Ref reference data of 2026-09-10 (https://docs.everef.net/datasets/reference-data). Game data belongs to CCP hf.
+# Compared with the static data of CCP of 2026-12-17: new names are at the end of the general list. To be repeated before a release.
 [faction]
 Domination Cherubim
 Domination Commander
@@ -86,6 +87,16 @@ Brynn Jerdola
 Cormack Vaaja
 Setele Schellan
 Tuvan Orth
+Ramaku Basta
+Sila Aajai
+Makra Ozman
+Ryhad Sethrim
+Panola Paatama
+Hanaruwa Oittenen
+Usaras Koirola
+Nija Zufa
+Asine Hitama
+Gara Minsk
 [capital]
 Domination Titan
 Dark Blood Titan
@@ -633,7 +644,6 @@ Arrester Pacifier Disparu Troop
 Arresting Ferox
 Arresting Merlin
 Arresting Moa
-Asine Hitama
 Asmodeus Apis
 Asmodeus Drone
 Assault Enforcer Disparu Troop
@@ -2818,7 +2828,6 @@ Gallentean Laboratory w/scientists
 Gallentean Luxury Yacht
 Gamat Hakoot
 Gang booster test NPC
-Gara Minsk
 Gardan's Fantasy Complex
 Garp Soolim
 Gas/Storage Silo
@@ -3230,7 +3239,6 @@ Hakuzosu's Steelscale Alligator
 Hakuzosu's Steelscale Gila
 Hakuzosu's Steelscale Mamba
 Hakuzosu's Steelscale Rattlesnake
-Hanaruwa Oittenen
 Hari Kaimo
 Harkan's Behemoth
 Harrowing Damavik
@@ -3991,7 +3999,6 @@ Magnetic Retainment Field
 Mail Shuttle
 Main Supply Storage
 Makele Kordonii
-Makra Ozman
 Malad Dorsin
 Malfunctioned Pleasure Cruiser
 Malfunctioning Sleeper Databank
@@ -4334,7 +4341,6 @@ Nemiznik Kikimora
 Nereus Mule
 New Breed Queen
 Niarja Myelen
-Nija Zufa
 Nikmar Eitan
 Nimpor Fatimar's Omen
 Non-Secured Asteroid Colony
@@ -4462,7 +4468,6 @@ Overseer's Stash
 PLACEDHOLDER Triglavian Defense Platform XL
 Pagera Manton
 Pakkul's Thugs
-Panola Paatama
 Pansya's Bodyguard
 Paon Tay
 Paralyzing Pilum
@@ -4672,7 +4677,6 @@ Raider Drone
 Rakka's Rattlesnake
 Rakogh Citadel
 Ralek Schult
-Ramaku Basta
 Rampant Fabricator
 Ransacker Cormorant
 Ransacker Merlin
@@ -5021,7 +5025,6 @@ Rurik’s Moa
 Rurik’s Raven
 Ruud’s Vigilant
 Ruud’s Vindicator
-Ryhad Sethrim
 Ryoke Laika
 SARO Captain
 SARO Commander
@@ -5711,7 +5714,6 @@ Siege Railgun Sentry
 Signals Cormorant
 Signals Lachesis
 Signals Scorpion
-Sila Aajai
 Silverfish Alvi
 Silverfish Drone
 Siphoning Guardian
@@ -6535,7 +6537,6 @@ Upwell Safeguard Thunderchild
 Upwell Security Thunderchild
 Urigamu_Warehouse_MISSION
 Uroborus
-Usaras Koirola
 Utopian Sagaris
 Utori Kumesh
 Vagrant Anarchist
@@ -7079,3 +7080,96 @@ Cephisso Tyrannos
 Metis Tyrannos
 Orpheus Tyrannos
 Tyrannos Polemos
+Activist Griffin
+Activist Harpy
+Activist Raptor
+Atgeir Claw
+Atgeir Wolf
+Besieger Karura
+Besieger Moros
+Besieger Naglfar
+Besieger Revelation
+CH Old Content Special Can - Tetrimon
+CONCORD Frigate Vessel
+Captain Marshal
+Comms Alpha Signaling
+Comms Beta Signaling
+Comms Initiator
+Comms Omega Signaling
+Compromised Sleeper Device
+Counter-Curse
+Crippling Ares
+Crippling Incursus
+Criterion Cache
+Damning Malediction
+Damning Punisher
+Defiant Cormorant
+Detainer Confessor
+Detainer Harpy
+Detainer Phobos
+Detector Skybreaker
+Engineering Alpha Logging
+Engineering Beta Logging
+Engineering Initiator
+Engineering Omega Logging
+Errant Enyo
+Errant Taranis
+Federation Administrator Wreck
+Federation Wreck
+Filmir’s Ymir
+Flashbang Nemesis
+Foriana Revelli's Escape Shuttle
+GRYLA
+Guristas Info Shard S
+Heika Torigo's Escape Shuttle
+Hellir Rifter
+Hellir Stiletto
+Imperial Priest Wreck
+Imperial Wreck
+Infestation Rendezvous Cluster
+Infested Research Archive
+Inspector Enyo
+Kanth Filmir's Escape Shuttle
+Keeper Wolf
+LPLUDI
+Lieutenant Marshal
+Logistics Alpha Reporter
+Logistics Beta Reporter
+Logistics Initiator
+Logistics Omega Reporter
+Obstructor Crow
+Obstructor Merlin
+Poki SW-600
+Power-Drainer
+Proven Overmind
+Regressive Maulus
+Renouncer Retribution
+Repelling Drekavac
+Republic Chief Wreck
+Republic Wreck
+Revelli’s Gaia
+Righteous Coercer
+Rogue Hoard
+Rogue Stockpile
+Rogue Trove
+SARO Surveillance Vault Lowsec
+Sirdan xer Qosh's Escape Shuttle
+Slothful Crucifier
+State Executive Wreck
+State Wreck
+Subduing Pacifier
+Superior Drekavac
+Superior Leshak
+Supreme Catalyst
+Tactical Talos
+Tool-Swiper
+Torigo’s Simurgh
+Unresolved Bioadaptive Cache
+Vandal Thrasher
+Vanguard Amarr Hauler
+Vanguard Amarr Hauler ( copy )
+Weaver Vigil
+Wrathful Crusader
+Wrathful Retribution
+Zorya's Babaroga
+xer Qosh’s Salvation

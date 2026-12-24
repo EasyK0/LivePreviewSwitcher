@@ -418,6 +418,8 @@ mod tests {
         assert_eq!(name(&PLAYER_HIT.replace("Test Pilot[CORP](Proteus)", "angel Warlord"), &c), "underAttackByNPC");
         assert_eq!(name(&PLAYER_HIT.replace("Test Pilot[CORP](Proteus)", "Domination Warlord"), &c), "engagedWithFactionBSNPC");
         assert_eq!(name(&PLAYER_HIT.replace(">from<", ">to<").replace("Test Pilot[CORP](Proteus)", "Estamel Tharchon"), &c), "engagedWithOfficerNPC");
+        assert_eq!(name(&PLAYER_HIT.replace("Test Pilot[CORP](Proteus)", "Ramaku Basta"), &c), "engagedWithOfficerNPC");
+        assert_eq!(name(&PLAYER_HIT.replace("Test Pilot[CORP](Proteus)", "Lieutenant Marshal"), &c), "underAttackByNPC");
         // names with the separator in them
         let drone = PLAYER_HIT.replace("Test Pilot[CORP](Proteus)", "Metadrones - LM-A-1 - B");
         assert_eq!(name(&drone, &c), "underAttackByNPC");

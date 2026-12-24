@@ -690,8 +690,8 @@ impl Page_<'_> {
                         continue;
                     }
                     self.heading(&if new { "New profiles with default settings share".to_string() } else { format!("{} uses from Default", self.ui.draft.profile()) });
-                    for (part, name) in PARTS {
-                        self.field(&Slot::Share(new, part), name, "", Kind::Switch, false);
+                    for (part, name, help) in PARTS {
+                        self.field(&Slot::Share(new, part), name, help, Kind::Switch, false);
                     }
                 }
             }
