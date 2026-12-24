@@ -180,7 +180,7 @@ class World:
 
     def choose(self, file):
         """Chooses a file in the dialog of Windows."""
-        d = until(lambda: next((h for h in wins('#32770', self.app.pid) if visible(h) and u.GetDlgItem(h, 0x47C)), None), 'file dialog', 8); time.sleep(0.5)
+        d = until(lambda: next((h for h in wins('#32770', self.app.pid) if visible(h) and u.GetDlgItem(h, 0x47C)), None), 'file dialog', 40); time.sleep(0.5)  # Windows loads it from the disk the first time
         b = C.create_unicode_buffer(file); u.SendMessageW(u.GetDlgItem(d, 0x47C), 0xC, 0, C.addressof(b)); time.sleep(0.2); u.PostMessageW(u.GetDlgItem(d, 1), 0xF5, 0, 0); until(lambda: not u.IsWindow(d), 'dialog closed')
 
 h_log = {}
