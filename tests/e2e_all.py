@@ -46,9 +46,9 @@ class Gui:
     def scroll_to(self, act):
         for _ in range(60):
             i = self.find(act); assert i, f'{act} is not on the page'
-            _, _, _, height = rect(self.h); y = int(i[1])
-            if i[4] != 'Page' or 56 <= y and y + int(i[3]) < height - 90: return i
-            u.SendMessageW(self.h, 0x20A, ((120 if y < 56 else -120) & 0xFFFF) << 16, self.at(400, 300, True))
+            _, _, _, height = rect(self.h); y = int(i[1]); top, x = {'Page': (56, 400), 'Menu': (104, 100)}.get(i[4], (0, 0))
+            if not x or top <= y and y + int(i[3]) < height - 90: return i
+            u.SendMessageW(self.h, 0x20A, ((120 if y < top else -120) & 0xFFFF) << 16, self.at(x, 300, True))
         raise AssertionError(f'{act} cannot be reached')
     def at(self, x, y, screen=False):
         if screen: a = rect(self.h); x += a[0]; y += a[1]
