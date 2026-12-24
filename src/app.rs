@@ -141,8 +141,8 @@ pub struct App {
     aliases: HashMap<String, String>,
     /// Last place in every group, and the window that was there.
     positions: HashMap<String, (usize, HWND)>,
-    /// The Quick Group was used: true = other groups go on where they were, false = they start over.
-    after_quick: Option<bool>,
+    /// The Quick Group was used: other groups go on from this window, the one in front before it; null = they start over.
+    after_quick: Option<HWND>,
     last_cycle: Option<Instant>,
     /// The hotkey is the repeat of a held key.
     held: bool,
@@ -1019,7 +1019,7 @@ impl App {
         };
         // skips characters that are not in the groups right now
         let member = |name: &str| online(name).filter(|h| self.in_groups(*h));
-        let now = self.current();
+        let now = self.after_quick.filter(|_| !matches!(h.action, Action::Quick | Action::Previous)).unwrap_or_else(|| self.current());
         let at = |list: &[HWND]| list.iter().position(|h| *h == now);
         let to = match &h.action {
             // a held key does these only once
@@ -1050,8 +1050,9 @@ impl App {
                 let at = at(&list);
                 let to = if self.too_fast() { None } else { next_in_group(list.len(), at, 1, |i| alive(list[i])).and_then(|i| targets[i]) };
                 if to.is_some() {
-                    self.after_quick = Some(!self.cfg.extra.quick_restarts);
+                    self.after_quick = self.after_quick.or(Some(now));
                     if self.cfg.extra.quick_restarts {
+                        self.after_quick = Some(null_mut());
                         self.positions.clear();
                     }
                 }
@@ -1379,7 +1380,7 @@ impl App {
     fn activated(&mut self, fg: HWND) {
         self.used(fg);
         // a group goes on from here, not from its place before the Quick Group
-        self.after_quick.take_if(|keep| *keep && self.clients.iter().any(|c| c.eve == fg && c.quick.is_none()));
+        self.after_quick.take_if(|h| !h.is_null() && self.clients.iter().any(|c| c.eve == fg && c.quick.is_none()));
         let x = &self.cfg.extra;
         let (hide_active, texts) = (x.hide_active, x.hide_focused_dps || x.hide_focused_alert || x.clear_on_switch);
         if x.clear_on_switch
@@ -1540,8 +1541,8 @@ impl App {
         }
         let at = match self.after_quick.take() {
             _ if self.cfg.extra.keep_positions => last,
-            Some(true) => last,
-            Some(false) => None,
+            Some(h) if h.is_null() => None,
+            Some(_) => at.or(last),
             None => at,
         };
         // the client that is in front already would be a press for nothing

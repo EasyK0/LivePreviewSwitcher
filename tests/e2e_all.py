@@ -251,7 +251,7 @@ def t_snapped_client(w):
         until(lambda: to_edge(h), 'at the edge', 4); time.sleep(0.4); key('esc', True); key('esc', False); time.sleep(0.6)
     place = rect(b); assert rect(a) == place; w.click(NAMES[0]); w.active(NAMES[0]); until(lambda: u.IsIconic(b), 'minimized', 3)
     u.PostMessageW(b, 0x8001, 400, 0); time.sleep(0.05); w.click(NAMES[1]); time.sleep(0.15); w.click(NAMES[1]); until(lambda: not u.IsIconic(b), 'back', 3); w.active(NAMES[1]); time.sleep(0.5); assert rect(b) == place, (rect(b), place)
-    until(lambda: u.IsIconic(a), 'minimized', 3); w.menu('Reload'); time.sleep(1); w.menu('Save Client Positions'); time.sleep(0.3); at = w.profile()['Client Possitions']; assert at[NAMES[0]] == at[NAMES[1]], at
+    until(lambda: u.IsIconic(a), 'minimized', 3); w.menu('Reload'); time.sleep(1); w.menu('Save Client Positions'); until(lambda: NAMES[0] in w.profile()['Client Possitions'], 'saved'); at = w.profile()['Client Possitions']; assert at[NAMES[0]] == at[NAMES[1]], at
 
 def t_invisible_thumbnails(w):
     s = base(); ts(s)['ThumbnailOpacity'] = 0; w.start(s); w.focus(w.clients[NAMES[0]]); w.click(NAMES[1]); w.active(NAMES[1])
@@ -346,10 +346,11 @@ def t_quick_group(w):
     w.tap('f15'); w.active(NAMES[2]); time.sleep(0.5); h = w.clients.pop(NAMES[2]); w.focus(w.clients[NAMES[0]]); rename(h, 'EVE'); rename(h, 'EVE - ' + NAMES[2]); w.clients[NAMES[2]] = h; until(lambda: edge(w, NAMES[2]) == 'FF00FF', 'still excluded after a logout'); rename(h, 'EVE - Finn Tarrow'); w.clients['Finn Tarrow'] = w.clients.pop(NAMES[2]); until(lambda: 'Finn Tarrow' in w.thumbs() and edge(w, 'Finn Tarrow') != 'FF00FF', 'another character is not')
 
 def t_quick_group_keeps_places(w):
-    """After the Quick Group a group goes on where it was, but not after a click on another client."""
+    """After the Quick Group a group goes on from the client before it, also from a clicked one, but not after a click on another client."""
     w.start(new(Hotkeys_Settings=dict(QuickGroupHotkey='F17', QuickGroupResetsPosition=0))); w.focus(w.clients[NAMES[0]]); shift_click(w, NAMES[3], True)
     w.tap('ctrl', 'f13'); w.active(NAMES[1]); w.tap('f17'); w.active(NAMES[3]); w.tap('ctrl', 'f13'); w.active(NAMES[2]); w.tap('ctrl', 'f14'); w.active(NAMES[1])
     w.tap('f17'); w.active(NAMES[3]); w.click(NAMES[2]); w.active(NAMES[2]); w.tap('ctrl', 'f13'); w.active(NAMES[0])
+    w.click(NAMES[2]); w.active(NAMES[2]); w.tap('f17'); w.active(NAMES[3]); w.tap('ctrl', 'f13'); w.active(NAMES[0])
 
 def t_more_switching(w):
     s = new(Hotkeys_Settings=dict(SwitchToPreviousWindow_Hotkey='F17', CycleEveryLoggedIn_Hotkey='F18', Login_Screen_Cycle_Hotkey='F19', Close_Active_EVE_Win_Hotkey='F21')); s['_Profiles']['T']['Hotkey Groups']['Main']['FirstCharHotkey'] = 'F22'
@@ -515,7 +516,7 @@ def t_login_while_moving_all(w):
     """A character that logs in while all thumbnails are being moved gets its saved place and keeps it."""
     s = new(Thumbnails_Behavior=dict(AutoSaveThumbnailPositions=1)); s['_Profiles']['T']['Thumbnail Positions']['Elin Marsh'] = dict(x=900, y=600, width=260, height=150); h = w.client('EVE'); w.clients.pop('EVE'); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5)
     w.focus(w.clients[NAMES[0]]); r = rect(w.thumbs()[NAMES[1]]); x, y = w.center(NAMES[1]); move(x, y); key('lctrl', True); mouse(8); move(x + 20, y + 100); w.clients['Elin Marsh'] = h; rename(h, 'EVE - Elin Marsh'); until(lambda: 'Elin Marsh' in w.thumbs(), 'logged in'); move(x + 30, y + 250); mouse(0x10); key('lctrl', False)
-    until(lambda: rect(w.thumbs()[NAMES[1]])[:2] == (r[0] + 30, r[1] + 250), 'moved'); assert rect(w.thumbs()['Elin Marsh']) == (900, 600, 260, 150), rect(w.thumbs()['Elin Marsh']); time.sleep(0.4); at = w.profile()['Thumbnail Positions']['Elin Marsh']; assert (at['x'], at['y']) == (900, 600), at
+    until(lambda: rect(w.thumbs()[NAMES[1]])[:2] == (r[0] + 30, r[1] + 250), 'moved'); assert rect(w.thumbs()['Elin Marsh']) == (900, 600, 260, 150), rect(w.thumbs()['Elin Marsh']); until(lambda: (at := w.profile()['Thumbnail Positions'].get('Elin Marsh')) and (at['x'], at['y']) == (900, 600), 'saved')
 
 def t_closed_while_moving_all(w):
     """When the client of the held thumbnail closes, the others stay where they are, also when the mouse comes back later."""
@@ -642,7 +643,7 @@ def t_login_screens_after_reload(w):
     A, Z = NAMES[0], 'Zed Quill'; s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1)); s['_Profiles']['T']['Thumbnail Positions'] = {n: dict(x=20 + 270 * i, y=60, width=250, height=140) for i, n in enumerate(NAMES)}; b = w.client('EVE'); w.clients.pop('EVE'); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5)
     a = w.clients[A]; rename(a, 'EVE'); until(lambda: A not in w.thumbs(), 'logged out'); w.menu('Reload'); time.sleep(0.5); rename(a, 'EVE - ' + Z); until(lambda: Z in w.thumbs(), 'somebody else'); w.menu('Reload'); time.sleep(0.5); rename(b, 'EVE - Yara Finch'); until(lambda: 'Yara Finch' in w.thumbs(), 'on the other one')
     for h in (a, b): rename(h, 'EVE')
-    until(lambda: Z not in w.thumbs(), 'logged out'); w.menu('Reload'); time.sleep(0.5); w.menu('Save Thumbnail Positions'); time.sleep(0.4); p = w.profile()['Thumbnail Positions']; assert Z in p and not any(place_of(p[Z], p[n]) for n in NAMES), p
+    until(lambda: Z not in w.thumbs(), 'logged out'); w.menu('Reload'); time.sleep(0.5); w.menu('Save Thumbnail Positions'); until(lambda: Z in w.profile()['Thumbnail Positions'], 'saved'); p = w.profile()['Thumbnail Positions']; assert not any(place_of(p[Z], p[n]) for n in NAMES), p
 def place_of(a, b): return abs(a['x'] - b['x']) < 125 and abs(a['y'] - b['y']) < 70
 
 def t_login_screen_goes_back(w):
