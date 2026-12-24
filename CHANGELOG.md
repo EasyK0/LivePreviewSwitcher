@@ -4,7 +4,7 @@ All notable changes to LivePreviewSwitcher. Adding a new version at the top publ
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-22
+## [2.0.0] - 2026-12-24
 
 The whole program is rewritten in Rust, with many new functions. There is one version now instead of High, Systems and Ultimate, and it uses the same settings file.
 

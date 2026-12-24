@@ -38,9 +38,9 @@ Screenshots use made-up demo windows, not real game clients.
 | --- | --- | --- |
 | ![Thumbnails over the desktop](docs/thumbnails.png) | ![Active-client border moved to another client](docs/switching.png) | ![Settings window](docs/settings.png) |
 
-| Fleet | Layout designer |
-| --- | --- |
-| ![Members of the fleet and running clients](docs/fleet.png) | ![Wings and squads with pilots](docs/layout.png) |
+| Fleet | Layout designer | Buttons on the screen |
+| --- | --- | --- |
+| ![Members of the fleet and running clients](docs/fleet.png) | ![Wings and squads with pilots](docs/layout.png) | ![The four fleet buttons two by two](docs/buttons.png) |
 
 ## What it does
 
@@ -67,7 +67,7 @@ For players who lead a fleet of their own characters. It does what [PochvenFleet
 - **Layouts**: who sits in which wing and squad. Drag the pilots into their seats, or save a fleet as it is. Pilots are invited straight into their seat, and the ones who are there already are moved.
 - **History** of everybody the program has seen in your fleets.
 - **Shortcuts**, as soon as a character is logged in: Ctrl+Alt+F8 kick the group, F9 invite back, F10 invite all, F11 arrange the fleet. You can change them.
-- **Buttons on the screen** for the same four things, if you turn them on (page "Characters and shortcuts", switch "On screen"). They stay in front of the game, never take the focus from it and are the same in all profiles. Put them in a row, in a column, two by two or each at its own place, and move them with the right mouse button. "Kick" asks for a second click.
+- **Buttons on the screen** for the same four things, if you turn them on (page "Characters and shortcuts", switch "On screen"). They stay in front of the game, never take the focus from it and are the same in all profiles. Put them in a row, in a column, two by two or each at its own place, and move them with the right mouse button ("Lock positions and sizes" holds them too). "Kick" asks for a second click.
 
 To start, open the settings, choose "Members" and log in the character that leads the fleet. The login opens the EVE website in your browser; it shows the application name PochvenFleetMaker, because both programs use the same registration. The other characters need no login. If you use PochvenFleetMaker on this PC, one button takes over its logins, groups and layouts. Use only one of the two programs at a time.
 
@@ -116,10 +116,10 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 ## Tests
 
-GitHub Actions runs the unit tests and the linter and builds the exe for each push to main and each pull request (`.github/workflows/tests.yml`).
+GitHub Actions runs the unit tests and the linter and builds the exe for each push to main and each pull request (`.github/workflows/tests.yml`). The end-to-end test runs there when it is started by hand (Actions > Tests > Run workflow).
 
 - **Unit tests:** `cargo test`. Settings files, hotkey syntax and behaviour, log reading, DPS, alerts and the fleet.
-- **End-to-end test:** `cargo build`, `cargo build --example fake_client`, `python tests\e2e_all.py`. Starts the program with made-up game windows and clicks, drags, types and opens every settings page. Takes over the screen for a few minutes.
+- **End-to-end test:** `cargo build`, `cargo build --example fake_client`, `python tests\e2e_all.py`. Starts the program with made-up game windows and clicks, drags, types and opens every settings page. Takes over the screen for about 25 minutes; `-k <name>` runs only the tests with this name, `-part 0/4` a quarter of them.
 - **Load test** (in PowerShell): `.\tools\loadgen.ps1 -Chars 14 -Names <client names>` writes combat logs for a running preview and removes them afterwards. Meanwhile, `.\tools\monitor.ps1 -ProcId <pid>` logs CPU, memory, handles and hung or error windows.
 - **Switching test** (in PowerShell, needs AutoHotkey v2): with the EVE clients of a profile running, `.\tools\rapid.ps1 -Exes <exe>,<exe> -Labels <name>,<name> -Config <path to EVE-X-Preview.json> -PreviewProfile <profile>` clicks 60 random thumbnails at 166 ms and 100 ms intervals and measures how long until the client is in front and its border is visible.
 
