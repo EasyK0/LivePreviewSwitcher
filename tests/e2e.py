@@ -1,7 +1,7 @@
 """End-to-end tests of thumbnails, switching and the settings file, and what e2e_all.py needs to run all tests:
 the program is started with made-up game windows and used like a player would.
 
-  cargo build && cargo build --example fake_client && python tests/e2e_all.py [exe] [-k part_of_a_test_name] [-not part_of_a_test_name] [-from test_name]
+  cargo build && cargo build --example fake_client && python tests/e2e_all.py [exe] [-k part_of_a_test_name] [-not part_of_a_test_name] [-from test_name] [-part 0/4]
 
 Takes over the screen, mouse and keyboard for a few minutes. Close the game first.
 Keys are only sent while a made-up window is active, so nothing is typed into other programs.
@@ -46,6 +46,18 @@ def rect(h):
     r = W.RECT(); u.GetWindowRect(h, r); return (r.left, r.top, r.right - r.left, r.bottom - r.top)
 def visible(h): return bool(u.IsWindowVisible(h))
 def fg(): return u.GetForegroundWindow()
+def load(path):
+    """A settings file, also when the program is just writing it."""
+    for _ in range(50):
+        with contextlib.suppress(OSError, ValueError): return json.load(open(path, encoding='utf-8-sig'))
+        time.sleep(0.02)
+@contextlib.contextmanager
+def frozen(pid):
+    """A process that does not answer for a while."""
+    k, nt = C.WinDLL('kernel32'), C.WinDLL('ntdll'); k.OpenProcess.restype = W.HANDLE; k.CloseHandle.argtypes = nt.NtSuspendProcess.argtypes = nt.NtResumeProcess.argtypes = [W.HANDLE]
+    p = k.OpenProcess(0x800, False, pid); assert p and nt.NtSuspendProcess(p) == 0, 'not frozen'
+    try: yield
+    finally: nt.NtResumeProcess(p); k.CloseHandle(p)
 def until(cond, what, sec=3.0):
     end = time.perf_counter() + sec
     while time.perf_counter() < end:
@@ -107,10 +119,7 @@ class World:
         t = self.thumbs()[name]; return next(h for h in wins(cls, self.app.pid) if u.GetWindow(h, 4) == t)
     def border(self, name):
         r = W.RECT(); return u.GetWindowRgnBox(self.owned('LpsBorder', name), r) > 1
-    def saved(self):
-        for _ in range(50):
-            with contextlib.suppress(OSError, ValueError): return json.load(open(self.json, encoding='utf-8-sig'))
-            time.sleep(0.02)
+    def saved(self): return load(self.json)
     def profile(self): s = self.saved(); return s['_Profiles'][s['global_Settings']['LastUsedProfile']]
     def close(self):
         with contextlib.suppress(AssertionError): self.stop()
@@ -296,6 +305,11 @@ def drag(w, frm, to, ctrl=False, both=False):
     mouse(0x10)
     if ctrl: key('lctrl', False)
     time.sleep(0.08)
+
+def busy_drag(w, frm, to):
+    """The program is busy when the button is released, and the mouse has moved on before it looks."""
+    move(*frm); mouse(8); move(frm[0] + 10, frm[1] + 10); time.sleep(0.2)
+    with frozen(w.app.pid): move(*to); mouse(0x10); move(to[0] + 70, to[1] + 60)
 
 def t_drag(w):
     s = base(); s['global_Settings']['ThumbnailSnap'] = 0; w.start(s); w.focus(w.clients[NAMES[0]]); R = lambda n: rect(w.thumbs()[NAMES[n]])
@@ -483,19 +497,26 @@ def t_random_actions(w):
         except Exception as e: raise AssertionError(f'{e!r} after {done[-6:]} (seed {seed})') from e
     assert len(done) > 20 and set(w.saved()['_Profiles']) == {'Default', 'T', 'Two'}
 
+def shot(name):
+    """Saves a picture of the screen into the folder E2E_SHOTS, if there is one."""
+    if d := os.environ.get('E2E_SHOTS'):
+        os.makedirs(d, exist_ok=True); w, h = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+        subprocess.run(['powershell', '-NoProfile', '-Command', f"Add-Type -A System.Drawing; $b = New-Object Drawing.Bitmap {w}, {h}; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save('{os.path.join(d, name)}.png')"])
+
 def main(tests):
-    args = sys.argv[1:]; opt = lambda o: args.pop(args.index(o) + 1) if o in args else ''; pick, skip, first = opt('-k'), opt('-not'), opt('-from'); args = [a for a in args if a not in ('-k', '-not', '-from')]
+    args = sys.argv[1:]; opt = lambda o: args.pop(args.index(o) + 1) if o in args else ''; pick, skip, first, part = opt('-k'), opt('-not'), opt('-from'), opt('-part'); args = [a for a in args if a not in ('-k', '-not', '-from', '-part')]
     exe = args[0] if args else os.path.join(ROOT, 'target', 'debug', 'EVE-X-Preview.exe'); fake = os.path.join(ROOT, 'target', 'debug', 'examples', 'fake_client.exe')
     busy = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True).stdout.lower()
     if '"exefile.exe"' in busy or '"eve-x' in busy: sys.exit('Close the game and EVE-X-Preview first.')
     tests = [(n, f) for n, f in tests.items() if n.startswith('t_') and pick in n and not (skip and skip in n)]; failed = []; tests = tests[[n for n, _ in tests].index(first) if first else 0:]
+    if part: i, n = map(int, part.split('/')); tests = tests[i::n]
     for n, f in tests:
         w = World(exe, fake); t0 = time.perf_counter()
         try:
             for c in NAMES: w.client('EVE - ' + c)
             f(w); w.stop(); print(f'ok    {n}  {time.perf_counter() - t0:.1f} s', flush=True)
         except Exception as e:
-            failed.append(n); print(f'FAIL  {n}: {e}\n      ' + traceback.format_exc().strip().split('\n')[-3].strip(), flush=True)
+            shot(n); failed.append(n); print(f'FAIL  {n}: {e}\n      ' + traceback.format_exc().strip().split('\n')[-3].strip(), flush=True)
             with contextlib.suppress(OSError): print('      log: ' + ' | '.join(open(os.path.join(w.dir, 'EVE-X-diag.log')).read().split('\n')[-6:]), flush=True)
         finally:
             for k in ('ctrl', 'lctrl', 'alt', 'ralt', 'shift'): key(k, False)

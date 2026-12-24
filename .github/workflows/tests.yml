@@ -36,3 +36,46 @@ jobs:
           name: exe
           path: dist/*.exe
           retention-days: 7
+
+  # Uses the program like a player, with made-up game windows. Started by hand: Actions > Tests > Run workflow.
+  screen:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    env:
+      E2E_SHOTS: ${{ github.workspace }}\shots
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Build
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo build --locked && cargo build --locked --example fake_client
+
+      - name: Screen of 1920 x 1080
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Start-Sleep 3
+          Add-Type -AssemblyName System.Windows.Forms
+          [Windows.Forms.Screen]::AllScreens | Format-List DeviceName, Bounds, WorkingArea
+          python -c "import sys; sys.path.insert(0, 'tests'); import e2e; e2e.shot('start')"
+
+      - name: Screen tests
+        run: python tests/e2e_all.py -part ${{ matrix.part }}/4
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ matrix.part }}
+          path: shots
+          retention-days: 7
