@@ -137,14 +137,14 @@ fn read_logs() {
         }
         cfg = new;
         if scanned.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
-            // EVE makes the folders when it writes the first log
+            // EVE makes the folders when it writes the first log. One that is gone for a moment stays in use until the settings change.
             let dir = if cfg.systems { folder(&cfg.chat_dir, &cfg.game_dir, "Chatlogs") } else { None };
-            if dir != chats && (dir.is_some() || !cfg.systems) {
+            if dir != chats && (dir.is_some() || scanned.is_none()) {
                 systems = logs::Systems::new(dir.clone());
                 chats = dir;
             }
             let dir = if cfg.games { folder(&cfg.game_dir, &cfg.chat_dir, "Gamelogs") } else { None };
-            if dir != fights && (dir.is_some() || !cfg.games) {
+            if dir != fights && (dir.is_some() || scanned.is_none()) {
                 games = alerts::Watch::new(dir.clone());
                 fights = dir;
             }

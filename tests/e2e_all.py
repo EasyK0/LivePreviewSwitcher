@@ -838,10 +838,11 @@ def t_switched_on_alert(w):
     w.start(new()); s = Gui(w); s.page('Event alerts'); assert s.find('EventSound(0)'); s.click('Toggle(Path(["p", "Game Logs Monitoring", "monitoredEvents", "warpDisrupted", "enabled"])'); assert s.find('EventSound(') and not s.find('EventSound(0)'); s.click('Discard')
 
 def t_log_folder(w):
-    """The folder above the logs works too, and one that is not there or has no logs is told on the page."""
-    other = os.path.join(w.dir, 'other', 'logs'); shutil.copytree(w.logs, other); w.logs = other; path = 'Edit(Path(["p", "Game Logs Monitoring", "gameLogsDirectory"])'
-    log = Log(w, NAMES[1]); w.start(new(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), monitoringInterval=100))); s = Gui(w); s.page('Log sources'); s.type(path, other + 'x'); assert s.has('This folder is not there')
+    """The folder above the logs works too, and one that is not there or has no logs is told on the page. Taken out again, nothing is read from it."""
+    auto = w.logs; other = os.path.join(w.dir, 'other', 'logs'); shutil.copytree(w.logs, other); w.logs = other; path = 'Edit(Path(["p", "Game Logs Monitoring", "gameLogsDirectory"])'
+    log = Log(w, NAMES[1]); w.logs = auto; w.start(new(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3')), monitoringInterval=100))); s = Gui(w); s.page('Log sources'); s.type(path, other + 'x'); assert s.has('This folder is not there')
     s.type(path, os.path.dirname(other)); assert s.has('There are no logs of the game in this folder'); s.type(path, other); assert not s.has('There are no logs') and not s.has('This folder is not there'); s.apply(); w.focus(w.clients[NAMES[0]]); time.sleep(0.8); log.write('(None) Jumping from Kino to Archee'); until(lambda: edge(w, NAMES[1]) == '2196F3', 'alert border')
+    until(lambda: edge(w, NAMES[1]) != '2196F3', 'end of the alert', 15); shutil.rmtree(auto); s.type(path, ''); s.apply(); w.focus(w.clients[NAMES[0]]); time.sleep(0.8); log.write('(None) Jumping from Kino to Archee'); stays(lambda: edge(w, NAMES[1]) != '2196F3', 'alert from the old folder', 2)
 
 def t_log_folder_on_a_computer_that_is_off(w):
     """Windows gives up after 20 seconds; the settings window and the shortcuts do not wait for it."""
