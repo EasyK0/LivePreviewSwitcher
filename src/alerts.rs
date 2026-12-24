@@ -278,11 +278,11 @@ impl Meter {
     }
 }
 
-/// Reads the game logs of all characters. With it how late the program is with the reading.
-pub struct Watch(Folder<Meter>, pub Duration);
+/// Reads the game logs of all characters. With it when this reading began and how late it is.
+pub struct Watch(Folder<Meter>, pub Instant, pub Duration);
 impl Watch {
     pub fn new(dir: Option<PathBuf>) -> Self {
-        Watch(Folder::new(dir, "", false), Duration::ZERO)
+        Watch(Folder::new(dir, "", false), Instant::now(), Duration::ZERO)
     }
     pub fn scan(&mut self) {
         self.0.scan(now_utc());
@@ -290,7 +290,7 @@ impl Watch {
     /// DPS, damage types and the alerts since the last call.
     pub fn get(&mut self, name: &str, cfg: &LogCfg) -> (String, String, Vec<usize>) {
         let mut events = vec![];
-        let now = Instant::now();
+        let now = self.1;
         let Some((tail, m)) = self.0.chars.get_mut(name) else { return Default::default() };
         if cfg.only.as_ref().is_some_and(|o| !o.contains(&name.to_lowercase())) {
             // forget the old lines, or they would all count when the character is chosen again
@@ -298,7 +298,7 @@ impl Watch {
             return Default::default();
         }
         // logged out in between: the last shot and the last lines from before have nothing to do with now
-        if m.asked.replace(now).is_some_and(|t| now - t > Duration::from_millis(cfg.interval + 3000) + self.1) {
+        if m.asked.replace(now).is_some_and(|t| now - t > Duration::from_millis(cfg.interval + 3000) + self.2) {
             m.shot = None;
             let _ = tail.read_new(true, 1);
         }
@@ -475,6 +475,11 @@ mod tests {
         assert_eq!(alerts(), 0);
         put(jump);
         assert_eq!(alerts(), 1);
+        // a reading that began a minute ago and hung at another character: nothing is lost
+        w.1 = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
+        w.0.chars.get_mut("Aria Voss").unwrap().1.asked = Some(w.1);
+        put(jump);
+        assert_eq!(w.get("Aria Voss", &cfg()).2.len(), 1);
     }
     #[test]
     fn dps_window() {

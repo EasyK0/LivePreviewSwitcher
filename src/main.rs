@@ -152,9 +152,10 @@ fn read_logs() {
         }
         if read.is_none_or(|t| t.elapsed() >= Duration::from_millis(cfg.interval)) {
             // a busy PC can stop the program for a while; after a longer time it was asleep, and the lines are old
-            let late = read.map_or(Duration::ZERO, |t| t.elapsed().saturating_sub(Duration::from_millis(cfg.interval)));
-            games.1 = late.min(Duration::from_secs(30));
-            read = Some(Instant::now());
+            let now = Instant::now();
+            let late = read.map_or(Duration::ZERO, |t| (now - t).saturating_sub(Duration::from_millis(cfg.interval)));
+            (games.1, games.2) = (now, late.min(Duration::from_secs(30)));
+            read = Some(now);
             let names: Vec<String> = lock(&CLIENTS).iter().map(|c| c.1.clone()).filter(|n| !n.is_empty()).collect();
             let (mut texts, mut found) = (std::collections::HashMap::new(), vec![]);
             for name in names {

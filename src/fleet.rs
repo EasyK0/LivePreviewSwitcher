@@ -363,6 +363,14 @@ impl Data {
             if shut {
                 self.shut.insert(new.into());
             }
+        } else {
+            ids.into_iter().for_each(|id| self.remember(id));
+        }
+    }
+    /// A pilot who leaves a folder stays in the list of pilots, also when the history has been cleared.
+    fn remember(&mut self, id: u64) {
+        if let Some(name) = self.names.get(&id) {
+            self.ids.entry(name.clone()).or_insert(id);
         }
     }
     pub fn toggle_folder(&mut self, name: &str) {
@@ -375,6 +383,7 @@ impl Data {
         if !to.is_empty() && !self.folders.contains_key(to) {
             return;
         }
+        self.remember(id);
         for (name, ids) in &mut self.folders {
             if name != to {
                 ids.retain(|i| *i != id);
@@ -2168,6 +2177,11 @@ mod tests {
         assert!(t.d.data.folders["Logistics"].is_empty());
         t.d.data.set_folder("Logistics", "");
         assert!(t.d.data.folders.is_empty());
+        for by_hand in [true, false] {
+            t.d.data = Data { names: [(1001, "Pilot".into())].into(), folders: [("Logi".into(), vec![1001])].into(), ..Data::default() };
+            if by_hand { t.d.data.move_to_folder(1001, "") } else { t.d.data.set_folder("Logi", "") }
+            assert_eq!(State { data: t.d.data.clone(), ..State::default() }.known(), [1001].into(), "still in the list");
+        }
     }
     #[test]
     fn reads_rarely_when_nobody_looks() {
