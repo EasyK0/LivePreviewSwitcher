@@ -26,7 +26,7 @@ Files of the [EVE-X-Preview by khivus](https://github.com/khivus/EVE-X-Preview) 
 
 All settings are taken over except the ones for things this program does not have: colour themes, update check, switch counter, debug tooltips and the number of attempts to activate a window.
 
-To move to another PC, copy `EVE-X-Preview.json` next to the exe there. `EVE-X-Preview-Fleet.json` (groups, layouts and history of the fleet) can be copied too, but the characters have to log in again on the new PC.
+To move to another PC, copy `EVE-X-Preview.json` next to the exe there, while the program is closed. `EVE-X-Preview-Fleet.json` (groups, layouts and history of the fleet) can be copied too, but the characters have to log in again on the new PC.
 
 ## Screenshots
 

@@ -390,7 +390,8 @@ impl Page_<'_> {
                 let log = |f: std::io::Result<std::fs::DirEntry>| f.is_ok_and(|f| f.path().extension().is_some_and(|e| e == "txt"));
                 match std::fs::read_dir(crate::win::entered_dir(&value, sub)) {
                     Err(_) => "This folder is not there.".into(),
-                    Ok(mut files) => if files.any(log) { "" } else { "There are no logs of the game in this folder." }.into(),
+                    // not more than 1000 files are looked at
+                    Ok(mut files) => if files.by_ref().take(1000).any(log) || files.next().is_some() { "" } else { "There are no logs of the game in this folder." }.into(),
                 }
             }
             _ => String::new(),
