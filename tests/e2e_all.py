@@ -395,8 +395,45 @@ def t_smooth_wheel(w):
 
 def t_slow_scrolling(w):
     """A touchpad sends a notch in very small parts: together they scroll as far as the notch."""
-    w.start(new()); s = Gui(w); s.page('Appearance'); act = next(i[6] for i in s.items() if i[4] == 'Page' and i[6] != 'None' and 300 < int(i[1]) < 450); y = lambda: int(next(i[1] for i in s.items() if i[6] == act)); roll = lambda by: u.SendMessageW(s.h, 0x20A, (by & 0xFFFF) << 16, s.at(400, 300, True)); start = y(); roll(-120); far = start - y(); assert far > 60, far; roll(120); assert y() == start
+    w.start(new()); s = Gui(w); u.SetWindowPos(s.h, None, 0, 0, 1000, 600, 0x14); s.page('Appearance'); act = next(i[6] for i in s.items() if i[4] == 'Page' and i[6] != 'None' and 300 < int(i[1]) < 450); y = lambda: int(next(i[1] for i in s.items() if i[6] == act)); roll = lambda by: u.SendMessageW(s.h, 0x20A, (by & 0xFFFF) << 16, s.at(400, 300, True)); start = y(); roll(-120); far = start - y(); assert far > 60, far; roll(120); assert y() == start
     for by, n, goal in ((-1, 120, far), (1, 120, 0), (-40, 3, far)): [roll(by) for _ in range(n)]; assert start - y() == goal, f'{n} times {by}: {start - y()}, not {goal}'
+
+def on_page(s, act, part=0.5):
+    """Point of an item on the screen, at a part of its width."""
+    x, y, a, b = (int(v) for v in s.scroll_to(act)[:4]); p = W.POINT(x + int(a * part), y + b // 2); u.ClientToScreen(W.HWND(s.h), C.byref(p)); return p.x, p.y
+def press(h, vk): u.SendMessageW(h, 0x100, vk, 1); time.sleep(0.03)
+
+def t_slider_and_arrows(w):
+    """A slider follows the mouse and the arrow keys. The small arrows and the arrow keys in a field change a number by one and stop at the end."""
+    w.start(new()); s = Gui(w); w.focus(s.h); opacity, size = '(Path(["p", "Thumbnail Settings", "ThumbnailOpacity"])', '(Path(["p", "Thumbnail Settings", "ClientHighligtBorderthickness"])'
+    now = lambda act: int(s.find('Edit' + act)[5][7:-2].rstrip('%')); at = lambda part: on_page(s, 'Slide' + opacity, part); move(*at(0.5)); mouse(2); assert 48 <= now(opacity) <= 52, now(opacity)
+    for part, goal in ((1.3, 100), (-0.5, 0), (0.3, 28)): move(*at(part)); time.sleep(0.05); assert abs(now(opacity) - goal) <= 2, (part, now(opacity))
+    mouse(4); n = now(opacity); move(*at(0.9)); time.sleep(0.05); assert now(opacity) == n, 'let go'
+    for vk, goal in ((0x27, n + 1), (0x25, n), (0x25, n - 1)): press(s.h, vk); assert now(opacity) == goal, (vk, now(opacity))
+    up, down = (i[6][5:-1] for i in s.items() if i[6].startswith('Some(Step' + size)); s.type('Edit' + size, '99')
+    for act, goal in ((up, 100), (up, 100), (down, 99), (down, 98)): s.click(act); assert now(size) == goal, (act, now(size))
+    s.click('Edit' + size); [(u.PostMessageW(until(s.field, 'input field'), 0x100, 0x26, 1), time.sleep(0.1)) for _ in range(3)]; assert ctext(s.field()) == '100', ctext(s.field()); u.PostMessageW(s.field(), 0x100, 0x1B, 1); until(lambda: not s.field(), 'input ended')
+    s.apply(); until(lambda: (t := ts(w.saved())) and (t['ThumbnailOpacity'], t['ClientHighligtBorderthickness']) == (n - 1, 100), lambda: str(ts(w.saved())))
+
+def t_scroll_bar_and_keys(w):
+    """The bar at the side goes with the mouse to the end and back, the keys scroll too. Ctrl+F searches, Tab and Shift+Tab go to the next and the last field."""
+    w.start(new()); s = Gui(w); u.SetWindowPos(s.h, None, 0, 0, 1000, 600, 0x14); s.page('Appearance'); w.focus(s.h); y = lambda: min(int(i[1]) for i in s.items() if i[4] == 'Page' and 'Scroll(' not in i[6]); start = y(); a, b = on_page(s, 'Scroll(Page)')
+    bar = lambda: [int(v) for v in s.find('Scroll(Page)')[:4]]; top, height = bar()[1], bar()[3]; move(a, b); mouse(2); move(a, b + 40); time.sleep(0.05); assert abs(bar()[1] - top - 40) <= 2, 'the bar stays under the mouse'; move(a, b + 1000); time.sleep(0.05); end = y(); assert end < start - 200 and bar()[1] + bar()[3] > 500, (start, end, bar()); move(a, b); time.sleep(0.05); assert y() == start; mouse(4); move(a, b + 60); assert y() == start, 'let go'
+    for vk, goal in ((0x23, lambda v: v == end), (0x24, lambda v: v == start), (0x28, lambda v: start - 100 < v < start - 20), (0x26, lambda v: v == start), (0x22, lambda v: end <= v < start - 200), (0x21, lambda v: v == start), (0x21, lambda v: v == start)): press(s.h, vk); assert goal(y()), (vk, start, y(), end)
+    key('lctrl', True); key('f', True); key('f', False); key('lctrl', False); until(s.field, 'search field'); s.type('', 'smartbomb', 0); assert s.has('Title("Search")'); s.type('', 'x', 0x1B); assert s.has('Title("Appearance")')
+    def tab(back):
+        old = s.field()
+        if back: key('shift', True)
+        u.keybd_event(9, 0, 0, 0); u.keybd_event(9, 0, 2, 0); until(lambda: s.field() != old, 'field left'); time.sleep(0.1)
+        if back: key('shift', False)
+    text = lambda: s.field() and ctext(s.field()); size = 'Edit(Path(["p", "Thumbnail Settings", "ClientHighligtBorderthickness"])'; s.type(size, '31', 0); tab(True); assert text() and text().upper().strip('#') == 'E36A0D', text(); tab(False); assert text() == '31', text(); s.click('Discard')
+
+def t_positions_at_once(w):
+    """The buttons that save where thumbnails and clients are, and the one that brings thumbnails back."""
+    s = new(); s['_Profiles']['T']['Thumbnail Positions'][NAMES[1]]['x'] = 9000; w.start(s); s = Gui(w); s.page('Layout'); t = w.thumbs(); u.SetWindowPos(t[NAMES[2]], None, 444, 333, 0, 0, 0x15); s.click('Do(SaveThumbs)'); assert s.has('The thumbnail positions are saved.'); until(lambda: (p := w.profile()['Thumbnail Positions'][NAMES[2]]) and (p['x'], p['y']) == (444, 333), 'saved')
+    s.click('Do(Recover)'); assert s.has('Thumbnails brought back: 1.') and rect(t[NAMES[1]])[0] < 9000; s.click('Do(Recover)'); assert s.has('All thumbnails are on the screen.'); assert not s.find('Apply')
+    s.page('Activation and placement'); u.SetWindowPos(w.clients[NAMES[0]], None, 321, 234, 640, 400, 0x14); time.sleep(0.2); s.click('Do(SaveClients)'); assert s.has('The client positions are saved.'); until(lambda: (p := w.profile()['Client Possitions'].get(NAMES[0])) and (p['x'], p['y'], p['width'], p['height']) == (321, 234, 640, 400), 'saved')
+    s.pick('PickProfile', 'Default'); s.click('Do(SaveClients)'); assert s.has('Click Apply first'); s.click('Discard')
 
 def t_click_through_thumbnail_and_border(w):
     """With click-through every part of a thumbnail lets the click through to the game behind it."""
@@ -924,6 +961,18 @@ def t_sound_settings(w):
     logs = dict(monitoredEvents=events(gateJumped=dict(sound='no1.wav')), monitoringInterval=100, suppressFocusedEventSounds=1, supressForFocused=0, flashBorderInterval=60000, eventDisplayDuration=3000); s = looks(Game_Logs_Monitoring=logs); s['global_Settings']['SoundRepeatTimeout'] = 1500; a, b = Log(w, NAMES[0]), Log(w, NAMES[1]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5)
     b.write(JUMP); until(lambda: said(w) == 1, 'sound'); time.sleep(0.3); b.write(JUMP); time.sleep(0.5); assert said(w) == 1, 'not again so soon'; time.sleep(1); b.write(JUMP); until(lambda: said(w) == 2, 'again'); time.sleep(1.6); a.write(JUMP); until(lambda: edge(w, NAMES[0], 5) != '1B2A41', 'the client in use shows it'); time.sleep(0.3); assert said(w) == 2, 'without a sound'
 
+def t_alert_details(w):
+    """A double-click on an event opens its details. Color, sound and volume can be changed there and in the list."""
+    c = looks(Game_Logs_Monitoring=dict(gameLogsMonitoringEnabled=1, monitoredEvents=events(gateJumped=dict(sound='no1.wav', color='2196F3', soundVolume=100)))); c['global_Settings']['SoundLibrary'] = ['no1.wav', 'no2.wav']; w.start(c); s = Gui(w); w.focus(s.h); s.page('Event alerts')
+    n = [i[6] for i in s.items() if i[5].startswith('Switch(')].index(s.find('Toggle(Path(["p", "Game Logs Monitoring", "monitoredEvents", "gateJumped"')[6]); row = f'Event({n})'; at = lambda: move(*on_page(s, row, 0.3)); at(); mouse(2); mouse(4); assert not s.find('Back'); time.sleep(0.8); mouse(2); mouse(4); assert not s.find('Back'), 'two slow clicks'; time.sleep(0.8)
+    for _ in range(2): mouse(2); mouse(4)
+    assert s.find('Back') and s.has('Heading("Gate jump")'); volume = '(Path(["p", "Game Logs Monitoring", "monitoredEvents", "gateJumped", "soundVolume"])'; s.type('Edit' + volume, '120'); s.pick(f'EventSound({n})', 'no2.wav'); s.click('PlayEvent('); assert s.has('The file no2.wav is not there.'); s.click('Back'); assert not s.find('Back') and s.has('Text("no2.wav")') and s.has('Text("120%")')
+    s.click(row); s.click('EventColor', False); d = until(lambda: box(w), 'colors'); time.sleep(0.4)
+    for i, v in ((706, '16'), (707, '32'), (708, '48')): b = C.create_unicode_buffer(v); u.SendMessageW(u.GetDlgItem(d, i), 0xC, 0, C.addressof(b))
+    u.PostMessageW(d, 0x111, 1, 0); until(lambda: not box(w), 'closed'); time.sleep(0.2); s.apply(); e = lambda: w.profile()['Game Logs Monitoring']['monitoredEvents']['gateJumped']; until(lambda: (e()['color'], e()['sound'], int(e()['soundVolume'])) == ('102030', 'no2.wav', 120), lambda: str(e()))
+    s.click('EditEvent'); assert s.find('Back') and s.find('Slide' + volume); s.pick(f'EventSound({n})', 'No sound'); assert not s.find('PlayEvent(') and not s.find('Slide' + volume); s.page('Event alerts'); assert not s.find('Back'), 'the list again'
+    s.page('Sounds'); s.click('Play(1)'); assert s.has('The file no2.wav is not there.'); s.click('Remove(Library, 0)'); s.click('Play(0)'); assert s.has('The file no2.wav is not there.'); s.apply(); until(lambda: w.saved()['global_Settings']['SoundLibrary'] == ['no2.wav'] and e()['sound'] == '', lambda: str(e()))
+
 def t_first_alert_with_many_sounds(w):
     """Keep the first alert, no pause between sounds: many equal lines in one reading are one sound."""
     s = looks(Game_Logs_Monitoring=dict(monitoredEvents=events(gateJumped=dict(color='2196F3'), warpDisrupted=dict(sound='no.wav')), monitoringInterval=300, lastEventPriority=0, eventDisplayDuration=5000)); s['global_Settings']['SoundRepeatTimeout'] = 0; log = Log(w, NAMES[1]); w.start(s); w.focus(w.clients[NAMES[0]]); time.sleep(0.5)
@@ -1265,6 +1314,19 @@ def t_fleet_marks_and_messages(w):
     s.click('Fleet(InviteMarked)'); until(lambda: 1003 in game.invites, 'invited', 5); assert not s.has('"Invite 1"')
     s.page('Characters and shortcuts'); s.pick('Choose(Path(["g", "Fleet", "BossPosition"])', 'Stays where it is'); assert s.find('Apply'); s.page('Groups'); game.broken = 503; s.click('Fleet(KickGroup("Out"))'); until(lambda: any('Warn("' in i[5] and 'Finn Tarrow' in i[5] for i in s.items()), 'the problem is told', 5); game.broken = 0; s.click('Discard')
 
+def t_fleet_lists(w):
+    """Groups, folders, layouts and the history: select, invite, replace, delete, and names that exist already."""
+    seat = lambda n, squad: dict(id=pid(n), role='squad_member', wing=0, squad=squad); s, game = fleet(w, saved=dict(groups={'Out': [1004, 1005], 'Two': [1006]}, folders={'Pack': [1006, 1007]}, layouts={'Site': dict(squads=[1], pilots=[seat('Elin Marsh', 0)])}))
+    s.click('Fleet(MarkGroup("Out"))'); assert s.has('2 selected'); s.click('Fleet(Unmark)'); assert not s.has(' selected'); s.click('Fleet(MarkAll)'); assert s.has('8 selected'); s.click(f'Fleet(Invite({pid(NAMES[3])}))'); until(lambda: pid(NAMES[3]) in game.invites and s.has('Waiting for Accept'), 'invited', 5)
+    s.click('Fleet(NewGroup)'); s.type('', 'Out', 0); s.click('Fleet(SaveGroup)', False); assert 'Out exists already' in w.answer(2); assert load(w.fleet)['groups']['Out'] == [1004, 1005]; s.click('Fleet(SaveGroup)', False); w.answer(1); until(lambda: len(load(w.fleet)['groups']['Out']) == 8, 'replaced')
+    s.type('Edit(Fleet(GroupName("Two"))', 'Out'); assert s.has('There is a group with the name Out already.') and set(load(w.fleet)['groups']) == {'Out', 'Two'}
+    game.boss = 1001; s.page('Members'); s.click('Fleet(Refresh)'); until(lambda: s.has('is not the boss'), 'another boss', 6); game.boss = FIRST; me = game.rows.pop(FIRST); s.click('Fleet(Refresh)'); until(lambda: s.has('None of your logged-in characters is in a fleet'), 'no fleet', 6); game.rows[FIRST] = me; s.click('Fleet(Refresh)'); until(lambda: members_shown(s), 'back', 6)
+    s.page('Layouts'); s.click('Fleet(UseLayout("Site"))'); assert s.has('Used for invites'); s.click('Fleet(Design("Site"))'); s.click('Fleet(AddFolder("Pack"))'); assert s.has('Pack: 2 pilots added') and s.has('3 of 256 pilots'); s.click(f'Fleet(Take({pid("Gwen Holt")}))'); assert s.has('2 of 256 pilots')
+    s.type('Edit(Fleet(Folder)', 'Pack'); assert s.has('There is a folder with the name Pack already.'); s.type('Edit(Fleet(Folder)', 'Next'); until(lambda: s.has('Heading("Next")'), 'folder'); s.pick('Fleet(EditFolder("Next"))', 'Rename'); s.type('', 'Pack'); assert s.has('There is a folder with the name Pack already.') and s.has('Heading("Next")')
+    s.pick('Fleet(EditFolder("Pack"))', 'Delete the folder'); assert 'Its pilots stay' in w.answer(1); until(lambda: list(load(w.fleet)['folders']) == ['Next'], 'folder deleted'); assert s.has('No folder') and s.find(f'Fleet(Carry(Pilot({pid("Gwen Holt")}, true)'); s.click('Fleet(Save)'); until(lambda: len(load(w.fleet)['layouts']['Site']['pilots']) == 2, 'layout saved')
+    s.click('Fleet(DeleteLayout("Site"))', False); w.answer(1); until(lambda: s.has('No layouts yet'), 'deleted'); s.page('Members'); s.click('Fleet(Kick(1004))'); until(lambda: 1004 not in game.rows, 'kicked', 5); s.page('History'); until(lambda: s.find('Fleet(Invite(1004))'), 'left', 5); s.click('Fleet(Invite(1004))'); until(lambda: 1004 in game.invites and s.has('Waiting for Accept'), 'invited from the history', 5)
+    s.click('Fleet(ClearHistory)', False); w.answer(1); until(lambda: 'Elin Marsh' not in names_of(s) and 'Bram Kestrel' in names_of(s), 'only who is in the fleet'); assert load(w.fleet)['layouts'] == {} and load(w.fleet)['settings']['layout'] == ''
+
 def t_fleet_exit_while_waiting(w):
     """What was saved last is on the disk, also when the servers let the program wait."""
     s, game = fleet(w, saved={}); s.page('Layouts'); s.click('Fleet(Design(""))'); s.type('Edit(Fleet(Design)', 'Late'); drag_to(s, f'Fleet(Carry(Pilot({pid(PILOTS[4])}, true)', 'Fleet(Spot(Squad(0, 0)))'); n = len(game.calls); game.broken = 'slow'; until(lambda: len(game.calls) > n, 'request that hangs', 9)
@@ -1301,6 +1363,97 @@ def t_fleet_layout_by_shortcut(w):
     s, game = fleet(w, saved=dict(layouts={'Site': lay}, settings=dict(layout='Site'))); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); w.focus(w.clients[NAMES[0]]); note = lambda: next((h for h in wins('tooltips_class32', w.app.pid) if visible(h)), None)
     w.tap('ctrl', 'alt', 'f10'); until(lambda: pid(NAMES[3]) in game.invites, 'invited', 6); i = game.invites[pid(NAMES[3])]; assert i['role'] == 'squad_commander' and list(game.wings).index(i['wing_id']) == 1 and game.wings[i['wing_id']].index(i['squad_id']) == 1, i; until(note, 'note')
     w.tap('ctrl', 'alt', 'f11'); until(lambda: [game.seat(n) for n in (*NAMES[:3], 'Elin Marsh')] == [('fleet_commander', -1, -1), ('wing_commander', 1, -1), ('squad_member', 0, 0), ('squad_member', 1, 0)], lambda: f'seats {[game.seat(n) for n in (*NAMES[:3], "Elin Marsh")]}', 8); assert set(game.inside()) >= set(PILOTS[4:10]), 'the ones without a seat stay in the fleet'
+
+def t_random_options(w):
+    """Random switches of the settings and random use of the clients: thumbnails, borders, order and places must be what the settings say."""
+    import random
+    seed = int(os.environ.get('SEED') or time.time()); r = random.Random(seed); print(f'      seed {seed}', flush=True); done = []; end = time.time() + e2e.RANDOM; extra = 0; last = []; spot = [None]
+    on = lambda v: str(v) not in ('', '0', 'False', 'false', 'None')
+    s = base(); d = json.load(open(os.path.join(ROOT, 'src', 'new.json'), encoding='utf-8'))['_Profiles']['Default']; t = s['_Profiles']['T']
+    for k, v in d.items(): t[k] = {**t.get(k, {}), **v} if isinstance(v, dict) else v
+    t['Hotkeys Settings']['SwitchToPreviousWindow_Hotkey'] = '^F15'
+    leave = ('HideThumbnails', 'SuspendHotkeys', 'cColorActive')
+    for part in ('Thumbnail Settings', 'Client Settings', 'Thumbnails Behavior', 'Thumbnails Visuals', 'Hotkeys Settings', 'Other', 'DPS Monitoring', 'Game Logs Monitoring'):
+        for k, v in t[part].items():
+            if v in (0, 1) and k not in leave and r.random() < 0.3: t[part][k] = int(not v)
+    t['Thumbnail Settings']['ShowThumbnailsAlwaysOnTop'] = 1; t['Thumbnails Behavior']['ThumbnailPollingInterval'] = r.choice([50, 200]); t['Thumbnails Behavior']['ShiftThumbsDirection'] = r.randint(1, 8)
+    if r.random() < 0.3: t['Thumbnail Visibility'] = {r.choice(NAMES): 1}
+    s['_Profiles']['Default'] = json.loads(json.dumps(t)); w.start(s, wait=False); until(lambda: w.main() and len(w.thumbs()) == 4, 'thumbnails', 5); w.focus(w.clients[NAMES[0]]); o = w.client('Other program', w.other)
+    def opt(part, key):
+        p = w.saved()['_Profiles']; own = p['T']; return p['Default' if part in own.get('SharedSections', []) else 'T'].get(part, {}).get(key)
+    flag = lambda part, key: on(opt(part, key)); B, T, K = 'Thumbnails Behavior', 'Thumbnail Settings', 'Hotkeys Settings'
+    def hidden(): p = w.saved()['_Profiles']; return set(p['Default' if 'Thumbnail Visibility' in p['T'].get('SharedSections', []) else 'T'].get('Thumbnail Visibility', {}))
+    def wrong():
+        """What does not agree with the settings while a client is active; '' = all is well."""
+        if set(w.thumbs()) != set(w.clients): return f'thumbnails {sorted(w.thumbs())}, clients {sorted(w.clients)}'
+        act = fg()
+        if act not in w.clients.values(): return ''
+        gone, names, all_, one = hidden(), w.thumbs(), flag(T, 'ShowAllColoredBorders'), flag(T, 'ShowClientHighlightBorder')
+        for n, h in w.clients.items():
+            show = n not in gone and not flag(B, 'HideThumbnails') and not (flag(B, 'HideThumbForActiveWin') and h == act); border, text = w.owned('LpsBorder', n), w.owned('LpsText', n)
+            if visible(names[n]) != show: return f'{n} visible {not show}'
+            if visible(border) != show or visible(text) != (show and flag(T, 'ShowThumbnailTextOverlay')): return f'{n}: border {visible(border)}, text {visible(text)}'
+            if w.border(n) != (one if h == act else all_): return f'{n}: has a border {w.border(n)}'
+            if not rect(names[n]) == rect(border) == rect(text): return f'{n}: windows apart'
+        return ''
+    def rects(): return {n: rect(h) for n, h in w.thumbs().items()}
+    def switched(n, before, places):
+        w.active(n, 1.5); h = w.clients[n]; last[:] = [n] + [x for x in last if x != n]
+        until(lambda: not u.IsIconic(h), f'{n} not minimized')
+        if flag('Client Settings', 'AlwaysMaximize'): until(lambda: u.IsZoomed(h), f'{n} maximized')
+        if flag('Client Settings', 'MinimizeInactiveClients') and before and before != n and fg() == h: until(lambda: u.IsIconic(w.clients[before]) or fg() != h, f'{before} minimized after the switch to {n}')
+        assert rects() == places, f'a switch moved thumbnails: {places} -> {rects()}'
+    def step():
+        nonlocal extra
+        a = r.choice(['key', 'key', 'group', 'group', 'click', 'previous', 'drag', 'login', 'new', 'close', 'other', 'options', 'options', 'reload', 'minimize']); done.append(a); n = r.choice(list(w.clients)); h = w.clients[n]
+        if fg() not in w.clients.values(): w.focus(w.clients[NAMES[0]])
+        until(lambda: not wrong(), wrong, 2); now = next((x for x, y in w.clients.items() if y == fg()), None); places = rects()
+        if now: last[:] = [now] + [x for x in last if x != now]
+        if a == 'key': i = r.randrange(4); done[-1] += f' {i}'; w.tap(f'f{13 + i}'); switched(NAMES[i], now, places)
+        elif a == 'group' and now in NAMES[:3]:
+            steps = [r.choice([1, -1]) for _ in range(r.randint(1, 6))]; done[-1] += f' {steps}'
+            for x in steps: w.tap('ctrl', 'f13' if x > 0 else 'f14'); time.sleep(r.random() / 10)
+            goal = (NAMES.index(now) + sum(steps)) % 3
+            if flag(K, 'KeepGroupsPositions'):  # the group goes on from its own place; the client in front would be a press for nothing
+                goal = spot[0]
+                for k, x in enumerate(steps):
+                    goal = (goal + x) % 3 if goal is not None else 0 if x > 0 else 2
+                    if not k and NAMES[goal] == now: goal = (goal + x) % 3
+            spot[0] = goal; w.active(NAMES[goal], 1.5); last.clear(); assert rects() == places, 'a group switch moved thumbnails'
+        elif a == 'previous' and len(last) > 1 and last[1] in w.clients: done[-1] += f' {last[1]}'; w.tap('ctrl', 'f15'); switched(last[1], now, places)
+        elif a == 'click' and visible(w.thumbs()[n]) and not flag(B, 'ClickThroughActive'): done[-1] += f' {n}'; u.PostMessageW(w.thumbs()[n], 0x201, 1, 0); switched(n, now, places)
+        elif a == 'drag' and visible(w.thumbs()[n]) and not flag(B, 'ClickThroughActive'):
+            c = w.center(n); drag(w, c, (min(1800, max(60, c[0] + r.randint(-90, 90))), min(900, max(60, c[1] + r.randint(-15, 90)))), ctrl=r.random() < .3, both=r.random() < .3)
+            if flag(B, 'LockThumbnailPositions'): assert {x: y[:2] for x, y in rects().items()} == {x: y[:2] for x, y in places.items()}, 'locked, but moved'
+        elif a == 'login':
+            for x in ('EVE', 'EVE - ' + n): rename(h, x); time.sleep(r.random() / 5)
+            last.clear()
+        elif a == 'new' and len(w.clients) < 8:
+            extra += 1; n = f'Extra {extra}'; w.client('EVE - ' + n); until(lambda: n in w.thumbs(), 'new thumbnail', 4); last.clear(); until(lambda: not wrong(), wrong, 2)  # it gets its place before it is shown
+            if flag(B, 'ShiftThumbsCollisionCheck') and flag(B, 'ShiftThumbsForLoggedInCharacters') and not opt('Thumbnail Positions', n):
+                over = lambda a: [m for m, b in a.items() if m != n and m not in hidden() and a[n][0] < b[0] + b[2] and b[0] < a[n][0] + a[n][2] and a[n][1] < b[1] + b[3] and b[1] < a[n][1] + a[n][3]]; until(lambda: not over(rects()), lambda: f'{n} on {over(rects())}: {rects()}', 2)
+            with contextlib.suppress(AssertionError): until(lambda: fg() == w.clients[n], 'in front')
+        elif a == 'close' and n not in NAMES: u.PostMessageW(h, 0x10, 0, 0); del w.clients[n]; last.clear()
+        elif a == 'other':
+            w.focus(o); time.sleep(r.random() * 1.6)
+            if flag(T, 'HideThumbnailsOnLostFocus') and r.random() < 0.5: until(lambda: not any(map(visible, w.thumbs().values())), 'hidden while another program is active')
+            w.focus(w.clients[NAMES[1]]); last.clear()
+        elif a == 'options':
+            g_ = Gui(w); pages = [i[5][10:].split('"')[0] for i in g_.items() if i[5].startswith('MenuPage("')]; g_.page(r.choice([p for p in pages if p not in ('Profiles',)]))
+            for _ in range(r.randint(1, 4)):
+                x = [i for i in g_.items() if i[5].startswith('Switch(') and i[6].startswith(('Some(Toggle(Path(["p"', 'Some(Toggle(Share(false')) and 'ShowThumbnailsAlwaysOnTop' not in i[6] and 'Tray Menu' not in i[6]]
+                if x: i = r.choice(x); done.append(i[6][12:-2]); g_.click(i[6][5:-1])
+            if g_.find('Apply'): g_.click('Apply'); until(lambda: not g_.find('Apply'), 'applied')
+            seen = lambda a: {n: x for n, x in a.items() if n not in hidden()}; until(lambda: seen(rects()) == seen(places), lambda: f'Apply moved thumbnails: {places} -> {rects()}', 1)
+            u.PostMessageW(g_.h, 0x10, 0, 0); until(lambda: not u.IsWindow(g_.h), 'closed'); w.focus(w.clients[NAMES[2]]); last.clear()
+        elif a == 'reload': spot[0] = None; w.menu('Reload'); until(lambda: set(w.thumbs()) == set(w.clients), 'thumbnails after Reload'); last.clear()
+        elif a == 'minimize': u.ShowWindow(h, 6); time.sleep(0.1); last.clear()
+    while time.time() < end:
+        try: step(); assert w.app.poll() is None, 'crashed'; assert u.SendMessageTimeoutW(w.main(), 0, 0, 0, 2, 2500, C.byref(C.c_size_t())), 'hangs'; until(lambda: not wrong(), wrong, 2)
+        except Exception as e:
+            p = w.saved()['_Profiles']; odd = {f'{a}/{k}': opt(a, k) for a in d if isinstance(d[a], dict) for k, v in d[a].items() if not isinstance(v, (dict, list)) and str(opt(a, k)) != str(v)}
+            raise AssertionError(f'{e!r} after {done[-16:]} (seed {seed})\n      options {odd}\n      {p["T"].get("SharedSections")} {opt(T, "ShowAllColoredBorders")} {p["T"][T]} {p["T"]["Client Settings"]}\n      rects {rects()}, front {title(fg() or 0)!r}') from e
+    seen = [k for h in w.clients.values() for k in w.keys(h) if k.split()[1] in ('7C', '7D', '7E', '7F', 'E8') or 'hotkey' in k]; assert not seen, f'keys of shortcuts reached a client: {seen}'; assert len(done) > 20
 
 def t_random_settings(w):
     """Random use of the settings window with a fleet for a while: no crash, and the program always answers."""

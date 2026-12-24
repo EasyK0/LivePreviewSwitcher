@@ -10,6 +10,7 @@ Fixed:
 - The alert "Officer NPC" did not know the ten officers in frigates and cruisers, for example Ramaku Basta.
 - The page "Shared sections" did not say that some sections also hold options of other pages, for example "Hotkeys Settings" those of the page Switching behavior.
 - Scrolling very slowly with a touchpad moved the settings window too little or not at all.
+- The README says that the solar system on the thumbnails is only tested with the English game client.
 
 ## [2.0.0] - 2026-12-24
 

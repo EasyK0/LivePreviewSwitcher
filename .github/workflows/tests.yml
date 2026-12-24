@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       random_seconds:
-        description: Length of each of the two tests with random use
+        description: Length of each of the three tests with random use
         default: '25'
 
 permissions:

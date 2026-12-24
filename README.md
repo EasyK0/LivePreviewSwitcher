@@ -81,7 +81,7 @@ Up to version 1.5.2 there were three AutoHotkey builds. Version 2 replaces them 
 
 The program reads every character's `Documents\EVE\logs\Gamelogs` file while the game writes it and shows the average damage of the last 10 seconds. The number of seconds, incoming damage and the smallest value to show are settings.
 
-DPS and alerts understand the log lines of the English game client only.
+DPS and alerts understand the log lines of the English game client only, and the solar system is only tested with it.
 
 ## Fair play
 

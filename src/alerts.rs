@@ -103,8 +103,8 @@ fn kind_of(name: &str, on: &[bool; 18]) -> usize {
     let name = name.trim();
     match NPCS.special.get(name) {
         Some(kind) if on[*kind] => *kind,
-        // a player's corporation tag or a player with the name of nothing in the game
         _ if NPCS.general.contains(&name.to_lowercase()) => NPC,
+        // a player's corporation tag, or the name of nothing in the game
         _ => PLAYER,
     }
 }
