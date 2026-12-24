@@ -14,6 +14,9 @@ Fixed:
 - With one shortcut on Enter and another one on the Enter of the number pad, the number pad could run the wrong one. The same with Ctrl and right Ctrl, where both could run.
 - Two lines in the lists of other programs whose titles fit the same window, like "Notes" and "Notes old", could both open that window while the other one was left out.
 - Closing the settings window cut off the sound of an alert.
+- "Save positions and sizes automatically" did not save a move that Windows cut off, for example with Ctrl+Alt+Del.
+- When the active client left the Quick Group, the next group shortcut went on from the client before it.
+- The first key of a combination like "XButton1 & 1" could count as held after it was let go, when the profile was changed meanwhile.
 - "Pause Live Previews" no longer hides the reason when Windows still cannot show the pictures.
 - Scrolling very slowly with a touchpad moved the settings window too little or not at all.
 - The README says that the solar system on the thumbnails is only tested with the English game client.

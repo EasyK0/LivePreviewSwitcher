@@ -499,6 +499,7 @@ impl App {
     /// Runs every 50 ms, or as often as chosen, and whenever another window comes to the front.
     pub fn tick(&mut self) {
         let start = Instant::now();
+        self.lost_drag();
         let logins = !fleet::state().data.logins.is_empty();
         if std::mem::replace(&mut self.fleet, logins) != logins {
             self.update_hotkeys();
@@ -1039,6 +1040,7 @@ impl App {
             h = newest.iter().find(|n| n.same_keys(h) && live(n))?;
         }
         let mut command = None;
+        self.not_quick(self.current());
         // a character can have two windows, for example a disconnected one: the one used last counts
         let order = self.find_clients();
         let place = |h: HWND| [&self.history, &order].map(|list| list.iter().position(|o| *o == h).unwrap_or(usize::MAX));
@@ -1408,7 +1410,10 @@ impl App {
     fn used(&mut self, eve: HWND) {
         self.history.retain(|h| *h != eve);
         self.history.insert(0, eve);
-        // a group goes on from here, not from its place before the Quick Group
+        self.not_quick(eve);
+    }
+    /// A group goes on from this client, not from its place before the Quick Group, unless it is in the Quick Group.
+    fn not_quick(&mut self, eve: HWND) {
         self.after_quick.take_if(|h| !h.is_null() && self.clients.iter().any(|c| c.eve == eve && c.quick.is_none()));
     }
     /// Another client is active now.
@@ -1665,7 +1670,10 @@ impl App {
     /// A thumbnail that is hidden or closed while it is held gets no release.
     fn lost_drag(&mut self) {
         // SAFETY: state query
-        self.drag.take_if(|d| unsafe { GetCapture() } != d.thumb);
+        let lost = self.drag.take_if(|d| unsafe { GetCapture() } != d.thumb);
+        if let Some(d) = lost.filter(|d| d.moved && self.cfg.extra.auto_save) {
+            self.save_moved(&d);
+        }
     }
     /// The mouse moved or a button was released.
     fn gesture_to(&mut self, released: bool, keys: u32, at: (i32, i32)) {
@@ -2087,7 +2095,7 @@ unsafe extern "system" fn thumb_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
         WM_CLOSE => return 0,
         WM_LBUTTONDOWN | WM_RBUTTONDOWN => _ = with(|a| a.gesture(h, keys, mouse_of(h, l))),
         WM_MOUSEMOVE | WM_LBUTTONUP | WM_RBUTTONUP => _ = with(|a| a.gesture_to(m != WM_MOUSEMOVE, keys, mouse_of(h, l))),
-        WM_CAPTURECHANGED => _ = with(|a| a.drag = None),
+        WM_CAPTURECHANGED => _ = with(|a| a.lost_drag()),
         WM_DESTROY => {}
         _ => return unsafe { DefWindowProcW(h, m, w, l) },
     }
