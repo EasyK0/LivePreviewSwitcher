@@ -631,6 +631,16 @@ def t_login_screen_pushed_aside(w):
     w.stop(); s['_Profiles']['T']['Thumbnails Behavior'].update(PreserveThumbPosOnLogout=0); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5); rename(w.clients[Y], 'EVE'); until(lambda: Y not in w.thumbs(), 'logged out')
     s = Gui(w); s.page('Layout'); [s.click(f'Toggle(Path(["p", "Thumbnails Behavior", "{k}"]))') for k in ('PreserveThumbPosOnLogout', 'AutoSaveThumbnailPositions')]; s.apply(); assert w.profile()['Thumbnail Positions'][Y] == P
 
+def t_login_screen_of_a_replaced_client(w):
+    """The character is logged in on another client: the old one goes back to the login screen and does not stay behind the new one."""
+    s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1)); w.start(s); a, X = w.clients[NAMES[0]], NAMES[0]; P = rect(w.thumbs()[X]); w.client('EVE - ' + X); until(lambda: len(wins('LpsThumb', w.app.pid)) == 5, 'the second one'); rename(a, 'EVE')
+    until(lambda: '' in w.thumbs(), 'login screen'); time.sleep(0.2); assert rect(w.thumbs()[X]) == P != rect(w.thumbs()['']), 'moved aside'
+
+def t_window_made_again(w):
+    """A new window right after another one was closed takes its place, although the old thumbnail is still there for a moment."""
+    w.start(new()); a = w.client('EVE'); until(lambda: '' in w.thumbs(), 'login screen'); time.sleep(0.2); P = rect(w.thumbs()['']); b, E = w.client('EVE - Elin Marsh'), 'Elin Marsh'; until(lambda: E in w.thumbs(), 'another one'); time.sleep(0.2); assert rect(w.thumbs()[E]) != P
+    u.ShowWindow(b, 0); until(lambda: E not in w.thumbs(), 'hidden'); u.PostMessageW(a, 0x10, 0, 0); until(lambda: not u.IsWindow(a), 'closed'); u.ShowWindow(b, 4); until(lambda: E in w.thumbs(), 'back'); time.sleep(0.8); assert rect(w.thumbs()[E]) == P, (rect(w.thumbs()[E]), P)
+
 def t_places_of_programs(w):
     """Programs keep their turn in the row, and their place belongs to the line of the list that their title fits."""
     o = w.client('My notes', w.other); s = new(); s['_Profiles']['T']['Thumbnail Positions'] = {}; s['_Profiles']['T']['Non-EVE Applications'] = dict(NonEVEHotkeys=dict(exe=['other.exe', 'other.exe'], title=['My', ''], hotkey=['F17', 'F18'])); w.start(s, wait=False); until(lambda: w.app and w.main() and len(w.thumbs()) == 5, 'thumbnails', 5)
@@ -1260,7 +1270,7 @@ def t_fleet_logins_and_old_connections(w):
         game.RequestHandlerClass.timeout = 2; authorize = game.RequestHandlerClass.authorize
         def slow(self, q): c = socket.create_connection(('127.0.0.1', 8766)); idle.append(c); authorize(self, q)
         game.RequestHandlerClass.authorize = slow; s.click('Fleet(Login)'); until(lambda: members_shown(s) and not s.has('Working'), 'fleet', 14); assert len(idle) == 1
-        game.login = pid('Bram Kestrel'); s.page('Characters and shortcuts'); s.click('Fleet(Login)'); until(lambda: len(load(w.fleet)['chars']) == 2, lambda: f'second login, {[i[5] for i in s.items() if "8766" in i[5]]}', 14); assert not s.has('8766')
+        game.login = pid('Bram Kestrel'); s.page('Characters and shortcuts'); s.click('Fleet(Login)'); until(lambda: len(load(w.fleet)['chars']) == 2, lambda: f'second login, {[i[5] for i in s.items() if "needs port" in i[5]]}', 14); assert not s.has('needs port')
         s.page('Groups'); u.PostMessageW(s.h, 0x10, 0, 0); until(lambda: not u.IsWindow(s.h), 'closed'); time.sleep(4); w.focus(w.clients[NAMES[0]]); n = len(game.invites); w.tap('ctrl', 'alt', 'f10'); until(lambda: pid(NAMES[3]) in game.invites, 'invited after a pause', 6)
     finally: game.RequestHandlerClass.timeout = old; game.RequestHandlerClass.authorize = authorize; [c.close() for c in idle]
 

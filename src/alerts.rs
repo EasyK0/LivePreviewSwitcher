@@ -232,7 +232,7 @@ impl Meter {
     fn now(&self) -> i64 {
         self.clock.map_or(0, |(t, at)| t + at.elapsed().as_secs() as i64)
     }
-    fn add(&mut self, line: &str, text: &str, types: bool) {
+    fn add(&mut self, line: &str, text: &str) {
         let Some((incoming, damage, name, weapon)) = damage_in(text) else { return };
         let Some(time) = log_time(line) else { return };
         if self.clock.is_none() || time > self.now() {
@@ -244,11 +244,9 @@ impl Meter {
             return;
         }
         s.0 += damage;
-        if types {
-            match mix_of(name, weapon) {
-                Some(mix) => mix.iter().zip(&mut s.2).for_each(|(share, sum)| *sum += damage * share),
-                None => s.2[4] += damage,
-            }
+        match mix_of(name, weapon) {
+            Some(mix) => mix.iter().zip(&mut s.2).for_each(|(share, sum)| *sum += damage * share),
+            None => s.2[4] += damage,
         }
     }
     /// "DPS: In: 12 | Out: 34" and "% EM 25 Th 75".
@@ -310,7 +308,7 @@ impl Watch {
                     if line.contains("(combat)") {
                         let text = plain(line);
                         if dps {
-                            m.add(line, &text, cfg.dps.types);
+                            m.add(line, &text);
                         }
                         if cfg.on[STOPPED] && is_shot(&text) {
                             m.shot = Some(Instant::now());
@@ -486,7 +484,7 @@ mod tests {
         let d = Dps { incoming: Some(0.0), outgoing: Some(0.0), types: true, outgoing_first: false, seconds: 10 };
         let mut m = Meter::default();
         let hit = |t: u32, dmg: u32, dir: &str, weapon: &str| format!("[ 2026.10.10 12:00:{t:02} ] (combat) <b>{dmg}</b> <font size=10>{dir}</font> <b>Test Pilot[X](Drake)</b> - {weapon} - Hits");
-        let mut add = |l: String| m.add(&l, &plain(&l), true);
+        let mut add = |l: String| m.add(&l, &plain(&l));
         add(hit(0, 9000, "from", "x")); // too old in the end
         add(hit(10, 300, "from", "Inferno Rage Heavy Assault Missile"));
         add(hit(12, 100, "from", "Heavy Pulse Laser II"));
