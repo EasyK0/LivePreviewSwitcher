@@ -653,7 +653,8 @@ impl App {
         let visible = !(self.never_shown(i) || c.hidden || self.paused || x.hide_all || x.hide_active && c.eve == self.active && !self.away);
         show(c.thumb, visible);
         show(c.overlay, visible && self.cfg.show_text);
-        show(c.border, visible);
+        // see `hide_all`
+        show(c.border, visible && !(self.hiding && c.name.is_empty()));
     }
 
     fn create(&mut self, eve: HWND, title: String, program: &str) {
