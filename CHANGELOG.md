@@ -6,9 +6,10 @@ All notable changes to LivePreviewSwitcher. Adding a new version at the top publ
 
 Fixed:
 
-- 93 NPCs that came into the game lately, for example Lieutenant Marshal, Renouncer Retribution and Repelling Drekavac, were reported as "Under attack by a player". The list of NPC names now agrees with the game data of 2026-12-17.
+- NPCs that were missing in the list of names, for example Lieutenant Marshal, Renouncer Retribution and Repelling Drekavac, were reported as "Under attack by a player". The list now agrees with the game data of 2026-12-17.
+- The damage types of the Academy drones and of the fighters Shadow and Standup Shadow were not known.
 - The alert "Officer NPC" did not know the ten officers in frigates and cruisers, for example Ramaku Basta.
-- The page "Shared sections" did not say that some sections also hold options of other pages, for example "Hotkeys Settings" those of the page Switching behavior.
+- The page "Shared sections" did not say that some sections also hold options of other pages, for example "Keyboard shortcuts, Quick Group" those of the page Switching behavior.
 - Scrolling very slowly with a touchpad moved the settings window too little or not at all.
 - The README says that the solar system on the thumbnails is only tested with the English game client.
 
