@@ -548,8 +548,9 @@ def t_press_after_a_client_closed(w):
     """A shortcut right after a client was closed goes on to the next one."""
     s = new(Hotkeys_Settings=dict(SwitchToPreviousWindow_Hotkey='F17')); s['_Profiles']['T']['Hotkey Groups']['Main']['Characters'] = NAMES; w.start(s)
     for n in (2, 0, 1): w.focus(w.clients[NAMES[n]])
-    u.PostMessageW(w.clients.pop(NAMES[1]), 0x10, 0, 0); time.sleep(0.05); w.focus(w.clients[NAMES[0]]); w.tap('ctrl', 'f13'); w.active(NAMES[2], 0.4)
-    time.sleep(0.8); w.focus(w.clients[NAMES[0]]); w.focus(w.clients[NAMES[3]]); u.PostMessageW(w.clients.pop(NAMES[0]), 0x10, 0, 0); time.sleep(0.05); w.tap('f17'); w.active(NAMES[2], 0.4)
+    def closed(n): h = w.clients.pop(n); u.PostMessageW(h, 0x10, 0, 0); until(lambda: not u.IsWindow(h), 'closed')
+    closed(NAMES[1]); w.focus(w.clients[NAMES[0]]); w.tap('ctrl', 'f13'); w.active(NAMES[2], 0.4)
+    time.sleep(0.8); w.focus(w.clients[NAMES[0]]); w.focus(w.clients[NAMES[3]]); closed(NAMES[0]); w.tap('f17'); w.active(NAMES[2], 0.4)
 
 def t_minimize_right_after_a_switch(w):
     w.start(new()); w.focus(w.clients[NAMES[0]]); h = w.clients[NAMES[1]]; w.click(NAMES[1]); w.active(NAMES[1]); key('lctrl', True); mouse(2); mouse(4); key('lctrl', False); until(lambda: u.IsIconic(h), 'minimized'); stays(lambda: u.IsIconic(h), 'and stays so', 0.8)
