@@ -1309,8 +1309,9 @@ impl App {
             let old = lock(&PROGRAMS).clone();
             let windows = program_windows();
             let fit = |p: &Program, w: &(HWND, String, String)| w.1 == p.0.to_lowercase() && w.2.to_lowercase().contains(&p.1.to_lowercase()) && !self.clients.iter().any(|c| c.eve == w.0 && !c.is_program());
-            // the one with the least choice first, then the longest title
-            wanted.sort_by_cached_key(|p| (windows.iter().filter(|w| fit(p, w)).count(), Reverse(p.1.len()), *p));
+            let held = |p: &Program| old.iter().position(|o| o.0 == *p && windows.iter().any(|w| w.0 as isize == o.1 && fit(p, w)));
+            // the one with the least choice first, then the one that has its window already, then the longest title
+            wanted.sort_by_cached_key(|p| (p.1.is_empty(), windows.iter().filter(|w| fit(p, w)).count(), held(p).unwrap_or(usize::MAX), Reverse(p.1.len()), *p));
             wanted.dedup();
             for p in wanted {
                 let fits = |w: &&(HWND, String, String)| fit(p, w);
