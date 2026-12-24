@@ -10,12 +10,14 @@ Fixed:
 - The damage types of the Academy drones and of the fighters Shadow and Standup Shadow were not known.
 - The alert "Officer NPC" did not know the ten officers in frigates and cruisers, for example Ramaku Basta.
 - The page "Shared sections" did not say that some sections also hold options of other pages, for example "Keyboard shortcuts, Quick Group" those of the page Switching behavior.
-- On a slow disk, saving the settings could stop the program for up to half a second.
+- On a slow disk, saving the settings could stop the program for a moment.
 - With one shortcut on Enter and another one on the Enter of the number pad, the number pad could run the wrong one. The same with Ctrl and right Ctrl, where both could run.
 - Two lines in the lists of other programs whose titles fit the same window, like "Notes" and "Notes old", could both open that window while the other one was left out.
+- Taking over the settings of an older version at the first start left the groups, layouts and logins of the fleet behind (`EVE-X-Preview-Fleet.json`).
+- "Save Client Positions" in the moment after a client was closed replaced its saved position with an empty one.
 - Closing the settings window cut off the sound of an alert.
 - "Save positions and sizes automatically" did not save a move that Windows cut off, for example with Ctrl+Alt+Del.
-- When the active client left the Quick Group, the next group shortcut went on from the client before it.
+- With "Other groups start over afterwards" off: when the active client left the Quick Group, the next group shortcut went on from the client before it.
 - The first key of a combination like "XButton1 & 1" could count as held after it was let go, when the profile was changed meanwhile.
 - "Pause Live Previews" no longer hides the reason when Windows still cannot show the pictures.
 - Scrolling very slowly with a touchpad moved the settings window too little or not at all.

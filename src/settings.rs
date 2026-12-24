@@ -567,7 +567,10 @@ impl Settings {
         (r.2 > 0 && r.3 > 0).then_some(r)
     }
     pub fn set_thumb_pos(&mut self, name: &str, r: Rect4) {
-        self.set(&["p", "Thumbnail Positions", name], serde_json::json!({"x": r.0, "y": r.1, "width": r.2, "height": r.3}));
+        // a window that is just being closed has no size
+        if r.2 > 0 && r.3 > 0 {
+            self.set(&["p", "Thumbnail Positions", name], serde_json::json!({"x": r.0, "y": r.1, "width": r.2, "height": r.3}));
+        }
     }
     pub fn client_pos(&self, name: &str) -> Option<(Rect4, bool)> {
         let v = self.get(&["p", "Client Possitions", name]);
@@ -575,8 +578,10 @@ impl Settings {
         (r.2 > 0 && r.3 > 0).then_some((r, on(&v["IsMaximized"])))
     }
     pub fn set_client_pos(&mut self, name: &str, r: Rect4, maximized: bool) {
-        let v = serde_json::json!({"x": r.0, "y": r.1, "width": r.2, "height": r.3, "IsMaximized": maximized as i32});
-        self.set(&["p", "Client Possitions", name], v);
+        if r.2 > 0 && r.3 > 0 {
+            let v = serde_json::json!({"x": r.0, "y": r.1, "width": r.2, "height": r.3, "IsMaximized": maximized as i32});
+            self.set(&["p", "Client Possitions", name], v);
+        }
     }
 }
 
@@ -902,7 +907,12 @@ mod tests {
         assert_eq!((c.start, c.snap, c.minimize_delay, c.global_hotkeys), ((5, 6, 70, 80), None, 200, false));
         assert_eq!((c.text_size, c.background, c.hide_on_lost_focus, c.always_maximize), (9, 0x332211, true, false));
         assert!(on(s.get(&["p", "Thumbnails Visuals", "AnonymizeThumbnails"])));
-        assert_eq!((s.thumb_pos("Bob"), s.client_pos("Bob")), (Some((1, 2, 3, 4)), Some(((0, 0, 800, 600), false))));
+        let places = (Some((1, 2, 3, 4)), Some(((0, 0, 800, 600), false)));
+        assert_eq!((s.thumb_pos("Bob"), s.client_pos("Bob")), places);
+        // a window that has just been closed
+        s.set_thumb_pos("Bob", (0, 0, 0, 0));
+        s.set_client_pos("Bob", (0, 0, 0, 0), false);
+        assert_eq!((s.thumb_pos("Bob"), s.client_pos("Bob")), places);
         assert_eq!(s.hotkeys(), [("Eve Two".to_string(), "F1".to_string())]);
         assert_eq!(s.list(&["p", "Hotkey Groups", "main", "Characters"]), ["Bob", "Eve Two"]);
         let forward = |s: &Settings| text(s.get(&["p", "Hotkey Groups", "main", "ForwardsHotkey"]));

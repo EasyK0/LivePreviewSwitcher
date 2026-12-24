@@ -1305,33 +1305,17 @@ impl App {
             return self.programs.0.iter().filter(|p| unsafe { IsWindow(p.0) } != 0).cloned().collect();
         }
         self.programs.1 = Some(Instant::now());
-        let mut wanted: Vec<&Program> = x.programs.iter().map(|p| &p.0).chain(x.program_groups.iter().flat_map(|g| &g.programs)).collect();
+        let wanted: Vec<&Program> = x.programs.iter().map(|p| &p.0).chain(x.program_groups.iter().flat_map(|g| &g.programs)).collect();
         let mut open: Vec<(Program, isize)> = vec![];
         if !wanted.is_empty() {
-            let old = lock(&PROGRAMS).clone();
-            let windows = program_windows();
-            let fit = |p: &Program, w: &(HWND, String, String)| w.1 == p.0.to_lowercase() && w.2.to_lowercase().contains(&p.1.to_lowercase()) && !self.clients.iter().any(|c| c.eve == w.0 && !c.is_program());
-            let held = |p: &Program| old.iter().position(|o| o.0 == *p && windows.iter().any(|w| w.0 as isize == o.1 && fit(p, w)));
-            // the one with the least choice first, then the one that has its window already, then the longest title
-            wanted.sort_by_cached_key(|p| (p.1.is_empty(), windows.iter().filter(|w| fit(p, w)).count(), held(p).unwrap_or(usize::MAX), Reverse(p.1.len()), *p));
-            wanted.dedup();
-            for p in wanted {
-                let fits = |w: &&(HWND, String, String)| fit(p, w);
-                // the same window as before, the one with exactly this title, or the top one
-                let same = old.iter().find(|o| o.0 == *p).and_then(|o| windows.iter().filter(fits).find(|w| w.0 as isize == o.1));
-                let free = |w: &&(HWND, String, String)| !open.iter().any(|o| o.1 == w.0 as isize);
-                let exact = windows.iter().filter(fits).find(|w| w.2 == p.1);
-                if let Some(w) = same.filter(free).or(exact).or_else(|| windows.iter().filter(fits).find(free)).or_else(|| windows.iter().find(fits)) {
-                    open.push((p.clone(), w.0 as isize));
-                }
-            }
+            let mut windows = program_windows();
+            windows.retain(|w| !self.clients.iter().any(|c| c.eve == w.0 && !c.is_program()));
+            open = own_windows(wanted, &lock(&PROGRAMS), &windows);
         }
-        let mut list: Vec<(HWND, String)> = vec![];
-        for ((exe, title), h) in &open {
-            if !list.iter().any(|l| l.0 as isize == *h) {
-                list.push((*h as HWND, if title.is_empty() { exe.clone() } else { title.clone() }));
-            }
-        }
+        // always in the same order, because the places are given in this order
+        let mut first: Vec<_> = open.iter().enumerate().filter(|(i, o)| !open[..*i].iter().any(|p| p.1 == o.1)).map(|o| o.1).collect();
+        first.sort_by_key(|o| (o.0.1.is_empty(), &o.0));
+        let list: Vec<(HWND, String)> = first.into_iter().map(|((exe, title), h)| (*h as HWND, if title.is_empty() { exe.clone() } else { title.clone() })).collect();
         *lock(&PROGRAMS) = open;
         self.programs.0.clone_from(&list);
         list
@@ -2002,6 +1986,37 @@ fn client_place(eve: HWND) -> (Rect4, bool) {
         (if snapped || moved { (now.0 - x, now.1 - y, now.2, now.3) } else { normal }, if small { p.flags & WPF_RESTORETOMAXIMIZED != 0 } else { big })
     }
 }
+/// Which line of the list of programs has which window. As many lines as possible get one of their own. A line keeps
+/// the one it has (`old`); otherwise it gets the one with exactly its title or the top one. Lines without a window
+/// of their own come last and share one.
+fn own_windows(mut lines: Vec<&Program>, old: &[(Program, isize)], windows: &[(HWND, String, String)]) -> Vec<(Program, isize)> {
+    let fits = |p: &Program, w: usize| windows[w].1 == p.0.to_lowercase() && windows[w].2.to_lowercase().contains(&p.1.to_lowercase());
+    let had = |p: &Program| old.iter().position(|o| o.0 == *p && (0..windows.len()).any(|w| windows[w].0 as isize == o.1 && fits(p, w)));
+    lines.sort_by_cached_key(|p| (p.1.is_empty(), had(p).unwrap_or(usize::MAX), Reverse(p.1.len()), *p));
+    lines.dedup();
+    // for each line its windows, for each window its line
+    let choice: Vec<Vec<usize>> = lines.iter().map(|p| (0..windows.len()).filter(|w| fits(p, *w)).collect()).collect();
+    let mut owner: Vec<Option<usize>> = vec![None; windows.len()];
+    let best = |line: usize, w: usize, taken: bool| {
+        let had = |own: bool| old.iter().any(|o| o.1 == windows[w].0 as isize && (o.0 == *lines[line]) == own);
+        if had(true) && !taken { 0 } else if windows[w].2 == lines[line].1 { 1 } else { 2 + (taken || had(false)) as i32 }
+    };
+    // a window that is taken is given away when its line can have another one
+    fn give(line: usize, choice: &[Vec<usize>], best: &dyn Fn(usize, usize, bool) -> i32, owner: &mut [Option<usize>], seen: &mut [bool]) -> bool {
+        while let Some(w) = choice[line].iter().copied().filter(|w| !seen[*w]).min_by_key(|w| best(line, *w, owner[*w].is_some())) {
+            seen[w] = true;
+            if owner[w].is_none_or(|o| give(o, choice, best, owner, seen)) {
+                owner[w] = Some(line);
+                return true;
+            }
+        }
+        false
+    }
+    let shared: Vec<usize> = (0..lines.len()).filter(|l| !give(*l, &choice, &best, &mut owner, &mut vec![false; windows.len()])).collect();
+    let own = (0..lines.len()).filter_map(|l| Some((l, owner.iter().position(|o| *o == Some(l))?)));
+    let shared = shared.into_iter().filter_map(|l| Some((l, choice[l].iter().copied().min_by_key(|w| best(l, *w, false))?)));
+    own.chain(shared).map(|(l, w)| (lines[l].clone(), windows[w].0 as isize)).collect()
+}
 /// A client that was closed stays in the list for a moment.
 fn alive(h: HWND) -> bool {
     // SAFETY: state query
@@ -2135,7 +2150,44 @@ unsafe extern "system" fn border_proc(h: HWND, m: u32, w: usize, l: isize) -> is
 
 #[cfg(test)]
 mod tests {
-    use super::snap;
+    use super::{Program, own_windows, snap};
+
+    /// The number of the window for each line, as in the list of the settings.
+    fn windows_of(lines: &[&str], old: &mut Vec<(Program, isize)>, open: &[(isize, &str)]) -> Vec<isize> {
+        let lines: Vec<Program> = lines.iter().map(|t| ("A.exe".to_string(), t.to_string())).collect();
+        let open: Vec<_> = open.iter().map(|w| (w.0 as _, "a.exe".to_string(), w.1.to_string())).collect();
+        *old = own_windows(lines.iter().collect(), old, &open);
+        lines.iter().map(|p| old.iter().find(|o| o.0 == *p).map_or(0, |o| o.1)).collect()
+    }
+    #[test]
+    fn windows_of_programs() {
+        let (dotlan, mail, notes, old_notes) = ((1, "Dotlan - Browser"), (2, "Mail - Browser"), (3, "Notes"), (4, "Notes old"));
+        // the more general text is the longer one: it moves on, but does not take the window of the other line
+        let (lines, old) = (["Dotlan", "Browser"], &mut vec![]);
+        assert_eq!(windows_of(&lines, old, &[dotlan, mail]), [1, 2]);
+        assert_eq!(windows_of(&lines, old, &[dotlan]), [1, 1]);
+        assert_eq!(windows_of(&lines, old, &[dotlan]), [1, 1]);
+        assert_eq!(windows_of(&lines, old, &[(5, "Mail - Browser"), dotlan]), [1, 5]);
+        // one text is the beginning of the other
+        let (lines, old) = (["Notes", "Notes old"], &mut vec![]);
+        assert_eq!(windows_of(&lines, old, &[old_notes]), [4, 4]);
+        assert_eq!(windows_of(&lines, old, &[old_notes, notes]), [3, 4]);
+        assert_eq!(windows_of(&lines, old, &[old_notes]), [4, 4]);
+        assert_eq!(windows_of(&lines[..1], &mut vec![], &[old_notes, notes]), [3]);
+        // a new line gets the window with exactly its title, and no window is left out
+        let old = &mut vec![];
+        assert_eq!(windows_of(&["Not"], old, &[notes, old_notes]), [3]);
+        assert_eq!(windows_of(&["Not", "Notes"], old, &[notes, old_notes]), [4, 3]);
+        assert_eq!(windows_of(&["Not", "Notes"], old, &[old_notes, notes]), [4, 3]);
+        // a line without a title takes what is left, also when it had the window first
+        let old = &mut vec![];
+        assert_eq!(windows_of(&["", "Mail"], old, &[dotlan]), [1, 0]);
+        assert_eq!(windows_of(&["", "Mail"], old, &[(1, "Mail")]), [1, 1]);
+        assert_eq!(old[0].0.1, "Mail");
+        assert_eq!(windows_of(&["", "Mail"], old, &[(1, "Mail"), notes]), [3, 1]);
+        // a window that comes to the front changes nothing
+        assert_eq!(windows_of(&["", "Mail"], old, &[notes, (1, "Mail")]), [3, 1]);
+    }
 
     #[test]
     fn snapping() {
