@@ -63,15 +63,16 @@ fn switch_of(shortcut: &str) -> Slot {
 fn face(command: Command, s: &State, busy: bool, asked: bool) -> Face {
     let d = &s.data;
     let there = s.boss.is_some();
-    let number = |n: usize, what: &str| if there { format!("{n} {what}") } else { "no fleet found".into() };
+    // without a page of the fleet open, the program looks for the fleet only at a click
+    let number = |n: usize, what: &str, who: &str| if there { format!("{n} {what}") } else { who.into() };
     let group = d.groups.get(&d.group).is_some_and(|g| !g.is_empty());
     let (title, text) = match command {
         Command::KickGroup if !group => ("Kick".into(), "choose a group".into()),
         Command::KickGroup if asked => (if there { format!("Kick {}?", s.to_kick()) } else { "Kick?".into() }, "click again".into()),
         // the number first, a long name is cut
         Command::KickGroup => ("Kick".into(), if there { format!("{} \u{b7} {}", s.to_kick(), d.group) } else { d.group.clone() }),
-        Command::InviteBack => ("Invite back".into(), number(s.back, if s.back == 1 { "pilot" } else { "pilots" })),
-        Command::InviteAll => ("Invite all".into(), number(s.to_invite(), "outside")),
+        Command::InviteBack => ("Invite back".into(), number(s.back, if s.back == 1 { "pilot" } else { "pilots" }, "the last kick")),
+        Command::InviteAll => ("Invite all".into(), number(s.to_invite(), "outside", "running clients")),
         Command::Arrange => ("Arrange".into(), if d.layout.is_empty() { "choose a layout".into() } else { d.layout.clone() }),
     };
     let step = match command {
@@ -180,6 +181,11 @@ pub fn update(s: &Settings, shown: bool, no_capture: bool) {
     }
     PANELS.set(now);
 }
+/// In front of the thumbnails again.
+pub fn raise() {
+    // SAFETY: our own windows
+    PANELS.with_borrow(|p| p.iter().for_each(|p| _ = unsafe { SetWindowPos(p.0, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) }));
+}
 fn create(name: &str, r: Rect4, no_capture: bool) -> HWND {
     // SAFETY: a window of this thread; older Windows versions only refuse the round corners
     unsafe {
@@ -250,7 +256,9 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize
         MOUSE.set(Some(mouse));
         repaint(h);
     };
-    match (m, MOUSE.get()) {
+    // a window that goes away while it is held gets no release
+    // SAFETY: state query
+    match (m, MOUSE.get().filter(|_| unsafe { GetCapture() } == h)) {
         (WM_ERASEBKGND, _) => return 1,
         (WM_PAINT, _) => unsafe { paint(h) },
         (WM_MOUSEACTIVATE, _) => return MA_NOACTIVATE as isize,
@@ -262,11 +270,11 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize
         }
         (WM_RBUTTONDOWN, None) => {
             if app::with(|a| a.extra().locked) == Some(false) {
-                hold(Mouse::Move(h, mouse_then(), window_rect(h)));
+                hold(Mouse::Move(h, mouse_of(h, l), window_rect(h)));
             }
         }
         (WM_MOUSEMOVE | WM_RBUTTONUP, Some(Mouse::Move(_, from, r))) => {
-            let to = mouse_then();
+            let to = mouse_of(h, l);
             place(h, (r.0 + to.0 - from.0, r.1 + to.1 - from.1, r.2, r.3));
             if m == WM_RBUTTONUP {
                 // SAFETY: releases our own capture
@@ -357,7 +365,7 @@ mod tests {
         assert_eq!(text(Command::Arrange, &s, true), is("Arrange", "Site 12", Step::Now));
         s.boss = None;
         assert_eq!(text(Command::KickGroup, &s, true), is("Kick?", "click again", Step::Sure));
-        assert_eq!(text(Command::InviteAll, &s, false), is("Invite all", "no fleet found", Step::Now));
+        assert_eq!(text(Command::InviteAll, &s, false), is("Invite all", "running clients", Step::Now));
         s.data.groups.clear();
         s.data.layout.clear();
         assert_eq!(text(Command::KickGroup, &s, true), is("Kick", "choose a group", Step::Now));
