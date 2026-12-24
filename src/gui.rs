@@ -836,8 +836,9 @@ impl Ui {
         }
         let dirty = self.dirty();
         let fleet = matches!(page.more, More::Fleet(_)) && self.search.is_empty();
-        // the page Members has a list of its own after a login, far below when the window is narrow
-        let news = self.fleet.state.log.first().filter(|_| fleet && (page.name != "Members" || self.fleet.state.data.logins.is_empty() || width < d(fleet_pages::TWO_COLUMNS)));
+        // the page Members has a list of its own after a login, often far below
+        let seen = items.iter().any(|i| matches!(&i.look, Look::Heading(t) if t == fleet_pages::LOG) && (area.1..area.1 + area.3 - d(80)).contains(&i.r.1));
+        let news = self.fleet.state.log.first().filter(|_| fleet && !seen);
         let status = if !self.note.is_empty() {
             Look::Warn(self.note.clone())
         } else if let Some(e) = news {
@@ -1322,7 +1323,10 @@ fn end_edit(keep: bool) -> bool {
     }
     let mut fine = true;
     let table = if let Slot::Cell(t, row, _) = &e.slot { ui(|u| (t.clone(), *row, t.rows(&u.draft))) } else { None };
-    if keep && value.trim() != e.before.trim() {
+    if keep && matches!(e.slot, Slot::Cell(_, _, 0)) && value.trim().is_empty() && !e.before.trim().is_empty() {
+        // often only cleared to look up the spelling: the row must not go with its colors or shortcut
+        ui(|u| u.note = "The name cannot be empty. The cross removes the row.".into());
+    } else if keep && value.trim() != e.before.trim() {
         match ui(|u| e.slot.check(&u.draft, e.kind, &value)) {
             Some(Ok(mut v)) => {
                 if e.kind == Kind::Name {
@@ -1958,9 +1962,11 @@ pub fn is_dialog_message(msg: &MSG) -> bool {
             next_item(unsafe { GetKeyState(VK_SHIFT as i32) } < 0);
         }
         k @ (VK_UP | VK_DOWN) if matches!(kind, Kind::Int(..) | Kind::Slider(..)) => {
-            if end_edit(true) {
-                step(&slot, kind, if k == VK_UP { 1 } else { -1 });
+            if !end_edit(true) {
+                focus();
+                return true;
             }
+            step(&slot, kind, if k == VK_UP { 1 } else { -1 });
             start_edit(slot, kind);
         }
         _ => return false,

@@ -431,7 +431,7 @@ impl Page_<'_> {
         let tiles = [
             ("Kick group", group.map_or(first, |_| format!("{}: {there} in the fleet", s.data.group)), there == 0),
             ("Invite back", if s.back == 0 { "Nobody to invite".into() } else { count(s.back, "pilot") }, s.back == 0),
-            ("Invite all", format!("{} outside", count(free, "client")), free == 0),
+            ("Invite all", if free == 0 && s.waiting() > 0 { format!("{} waiting for Accept", s.waiting()) } else { format!("{} outside", count(free, "client")) }, free == 0),
             ("Arrange fleet", if layout.is_empty() { "Choose a layout on the page Layouts".into() } else { format!("Layout: {layout}") }, layout.is_empty()),
         ];
         let n = if self.w >= d(760) { 4 } else { 2 };
@@ -540,7 +540,7 @@ impl Page_<'_> {
     fn outside(&mut self, s: &State, ok: bool) {
         self.frame(Look::Card, d(12), |p| {
             p.card_title("Running, not in the fleet", Some(s.outside.len()));
-            let marked = p.ui.fleet.marked(false).len();
+            let marked = p.ui.fleet.marked(false).into_iter().filter(|id| !s.outside.contains(&(*id, true))).count();
             let mut right = p.x + p.w;
             if marked > 0 {
                 p.before(&mut right, p.y - d(3), Look::Button, &format!("Invite {marked}"), Do::InviteMarked, !ok);
@@ -572,7 +572,7 @@ impl Page_<'_> {
     }
     fn activity(&mut self, s: &State) {
         self.frame(Look::Card, d(12), |p| {
-            p.card_title("What happened", None);
+            p.card_title(LOG, None);
             p.y += d(26);
             for e in s.log.iter().take(30) {
                 let time = net::local_time(e.time).split_off(11);
@@ -862,8 +862,10 @@ impl Page_<'_> {
         self.items[first].r.3 = self.y - y;
     }
 }
+/// Title of the list of messages.
+pub const LOG: &str = "What happened";
 /// The page Members is this wide or wider when it has two columns.
-pub const TWO_COLUMNS: i32 = 760;
+const TWO_COLUMNS: i32 = 760;
 fn chip_width(name: &str, take: bool) -> i32 {
     width(name, NORMAL) + d(if take { 35 + 16 } else { 35 })
 }
@@ -1131,6 +1133,8 @@ pub fn run_fleet(act: Do, r: Box4) {
             let target = ui(|u| u.fleet.design.as_ref().map(|d| d.target)).flatten().unwrap_or_default();
             return drop_at(Load::Pilot(id, true), Place::Members(target.0, target.1));
         }
+        // a search shows every folder that has a match
+        Do::Carry(Load::Folder(_)) if ui(|u| u.fleet.text(&Entry::Pilots).is_empty()) != Some(true) => {}
         Do::Carry(Load::Folder(f)) => change(move |d| d.toggle_folder(&f)),
         Do::AddFolder(f) => return add_folder(&f, None),
         Do::NewFolder => {

@@ -310,7 +310,11 @@ impl State {
     }
     /// Pilots "Invite all" would invite.
     pub fn to_invite(&self) -> usize {
-        self.outside.iter().filter(|o| !o.1).count()
+        self.outside.len() - self.waiting()
+    }
+    /// Invited, but not in the fleet yet.
+    pub fn waiting(&self) -> usize {
+        self.outside.iter().filter(|o| o.1).count()
     }
     /// In one of the two lists: in the fleet, or running or invited.
     pub fn listed(&self, id: u64) -> bool {
@@ -726,6 +730,7 @@ impl Desk {
             // its fleet cannot be read any more, even when the look below finds nothing
             self.no_fleet();
         }
+        self.say(format!("The login of {} is removed", self.data.name(id)));
         self.save();
         self.refresh();
     }
@@ -859,6 +864,7 @@ impl Desk {
         self.look_at_clients();
         let mut status = Status::NoFleet;
         let mut offline = false;
+        let (before, mut other) = (self.boss, false);
         let mut ids: Vec<u64> = self.data.logins.keys().copied().filter(|id| all || !self.expired.contains(id)).collect();
         ids.sort_by_key(|id| Some(*id) != self.boss);
         for id in ids {
@@ -868,6 +874,7 @@ impl Desk {
                         status = Status::NotBoss;
                     }
                     if self.boss == Some(id) {
+                        other = found.is_some();
                         self.no_fleet();
                     }
                     continue;
@@ -893,7 +900,10 @@ impl Desk {
             self.no_fleet();
             self.status = status;
             if std::mem::take(&mut self.offline) {
-                self.say(format!("The EVE servers answer again{}", if status == Status::NoFleet && self.expired.is_empty() { ", the fleet has ended" } else { "" }));
+                self.say("The EVE servers answer again".into());
+            }
+            if let Some(id) = before.filter(|id| !self.expired.contains(id)) {
+                self.say(format!("{} is not {} any more", self.data.name(id), if other { "the boss of the fleet" } else { "in a fleet" }));
             }
         } else if self.boss.is_none() {
             self.status = Status::Offline; // else the known fleet stays
@@ -1423,8 +1433,8 @@ impl Desk {
         let watched = WATCHED.load(Relaxed);
         let s = match self.boss {
             _ if self.data.logins.is_empty() => 3600,
-            Some(_) if watched => (self.next_poll - self.now()).clamp(1, 5),
-            Some(_) => (self.next_poll - self.now()).min(60),
+            // more clients can be running
+            Some(_) => (self.next_poll - self.now()).min(5),
             None if watched => 5,
             None => 3600,
         };
@@ -2075,7 +2085,7 @@ mod tests {
         let rows = std::mem::take(&mut t.game().rows);
         t.game().broken = Some(("/members", 404));
         t.poll();
-        assert_eq!((t.d.boss, t.d.offline, t.d.log[0].text.as_str()), (None, false, "The EVE servers answer again, the fleet has ended"));
+        assert_eq!((t.d.boss, t.d.offline, t.d.log[0].text.as_str()), (None, false, "Pilot 0 is not in a fleet any more"));
         t.game().rows = rows;
         t.game().broken = Some(("/fleet", 503));
         t.d.refresh();
@@ -2225,7 +2235,7 @@ mod tests {
     fn reads_rarely_when_nobody_looks() {
         let mut t = Test::new("slow");
         t.poll();
-        assert_eq!((t.d.next_poll, t.d.rest()), (NEW + 30, Duration::from_secs(30)));
+        assert_eq!((t.d.next_poll, t.d.rest()), (NEW + 30, Duration::from_secs(5)));
         assert_eq!((seconds_each("150/15m"), seconds_each("3600/1h"), seconds_each("x"), seconds_each("0/1m"), seconds_each("5/")), (6.0, 1.0, 0.0, 0.0, 0.0));
         t.d.invite(&[1015]);
         assert_eq!(t.d.next_poll, NEW + 5, "waiting for Accept");

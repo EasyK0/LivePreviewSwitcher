@@ -73,6 +73,7 @@ fn face(command: Command, s: &State, busy: bool, asked: bool) -> Face {
         // the number first, a long name is cut
         Command::KickGroup => ("Kick".into(), if there { format!("{} \u{b7} {}", s.to_kick(), d.group) } else { d.group.clone() }),
         Command::InviteBack => ("Invite back".into(), number(s.back, if s.back == 1 { "pilot" } else { "pilots" }, "the last kick")),
+        Command::InviteAll if s.to_invite() == 0 && s.waiting() > 0 => ("Invite all".into(), number(s.waiting(), "waiting", "running clients")),
         Command::InviteAll => ("Invite all".into(), number(s.to_invite(), "outside", "running clients")),
         Command::Arrange => ("Arrange".into(), if d.layout.is_empty() { "choose a layout".into() } else { d.layout.clone() }),
     };
@@ -381,6 +382,8 @@ mod tests {
         assert_eq!(text(Command::KickGroup, &s, true), is("Kick 0?", "click again", Step::Sure));
         assert_eq!(text(Command::InviteBack, &s, true), is("Invite back", "1 pilot", Step::Now));
         assert_eq!(text(Command::InviteAll, &s, true), is("Invite all", "2 outside", Step::Now));
+        s.outside.iter_mut().for_each(|o| o.1 = true);
+        assert_eq!(text(Command::InviteAll, &s, true).1, format!("{} waiting", s.outside.len()));
         assert_eq!(text(Command::Arrange, &s, true), is("Arrange", "Site 12", Step::Now));
         s.boss = None;
         assert_eq!(text(Command::KickGroup, &s, true), is("Kick?", "click again", Step::Sure));
