@@ -9,12 +9,13 @@ pub const FILE: &str = "EVE-X-Preview.json";
 
 pub fn defaults() -> Value {
     let mut v = serde_json::from_str(include_str!("default.json")).expect("default.json is valid");
-    merge_missing(&new_defaults(), &mut v);
+    merge_missing(&extra_defaults(), &mut v);
     v
 }
-/// The settings that came with version 2, with the names of the EVE-X-Preview by khivus.
-fn new_defaults() -> Value {
-    serde_json::from_str(include_str!("new.json")).expect("new.json is valid")
+/// The settings the AutoHotkey version does not have: alerts, DPS, labels, groups, mouse actions, the fleet and more.
+/// Settings that the EVE-X-Preview by khivus has too have the key names used there.
+fn extra_defaults() -> Value {
+    serde_json::from_str(include_str!("extra.json")).expect("extra.json is valid")
 }
 
 pub enum LoadError {
@@ -198,7 +199,7 @@ fn convert(root: &Value, default: &Value) -> Value {
             }
     };
     let source = |profile: &str, group: &str, section: &str| &profiles[if inherited(profile, group, section) { "Default" } else { profile }];
-    // the place of the settings that came with version 2
+    // group and section there of the settings in extra.json
     let place = |section: &'static str, key: &str| match (section, key) {
         (BEHAVIOR, "HideThumbnails" | "HideThumbForActiveWin" | "ExcludeThumbnailsFromCapture" | "PreserveCharNameOnLogout") => (section, "visibility"),
         (BEHAVIOR, "ClickThroughActive") => (section, "mouse-actions"),
@@ -226,7 +227,7 @@ fn convert(root: &Value, default: &Value) -> Value {
         (CLIENT, _) => (section, "close-protection"),
         _ => (section, "performance"),
     };
-    let extra = new_defaults();
+    let extra = extra_defaults();
     let mut new = serde_json::json!({"global_Settings": {}, "_Profiles": {}});
     let mut put = |path: &[&str], v: &Value| {
         if !v.is_null() {
@@ -982,7 +983,7 @@ mod tests {
     #[test]
     fn all_settings_of_the_khivus_version() {
         let d = dir("khivus-all");
-        let mut p = new_defaults()["_Profiles"]["Default"].clone();
+        let mut p = extra_defaults()["_Profiles"]["Default"].clone();
         for (section, key, v) in [
             ("Thumbnails Behavior", "ShiftThumbsDirection", Value::from(7)),
             ("Thumbnails Interactions", "HideThumbnail", serde_json::json!({"lmb": 1, "rmb": 1, "shift": 1, "ctrl": 0})),

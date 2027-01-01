@@ -1,4 +1,4 @@
-//! The settings that came with version 2, in ready-to-use form.
+//! Settings for alerts, DPS, labels, groups, mouse actions, panels and other programs, in ready-to-use form.
 use crate::alerts::{Dps, EVENTS, Figures, LONGEST_AVERAGE, LogCfg};
 use crate::settings::{Settings, clean_title, int, on, parse_color, stored_color, text};
 use std::collections::{HashMap, HashSet};

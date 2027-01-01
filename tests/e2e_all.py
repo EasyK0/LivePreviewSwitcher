@@ -365,7 +365,7 @@ def filled(s, more):
         else: s.setdefault(k, v)
     return s
 def t_every_page(w):
-    s = new(); more = json.load(open(os.path.join(ROOT, 'src', 'new.json'), encoding='utf-8')); filled(s, more); filled(s['_Profiles']['T'], more['_Profiles']['Default']); w.start(s); s = Gui(w); pages = [i[6][5:-1] for i in s.items() if i[5].startswith('MenuPage')]; assert len(pages) == 33, len(pages)
+    s = new(); more = json.load(open(os.path.join(ROOT, 'src', 'extra.json'), encoding='utf-8')); filled(s, more); filled(s['_Profiles']['T'], more['_Profiles']['Default']); w.start(s); s = Gui(w); pages = [i[6][5:-1] for i in s.items() if i[5].startswith('MenuPage')]; assert len(pages) == 33, len(pages)
     for p in pages:
         s.click(p); acts = {i[6] for i in s.items() if 'Toggle(' in i[6]}
         for a in sorted(acts): s.click(a[5:-1]); s.click(a[5:-1])
@@ -1608,7 +1608,7 @@ def t_random_options(w):
     import random
     seed = int(os.environ.get('SEED') or time.time()); r = random.Random(seed); print(f'      seed {seed}', flush=True); done = []; end = time.time() + e2e.RANDOM; extra = 0; last = []; spot = [None]
     on = lambda v: str(v) not in ('', '0', 'False', 'false', 'None')
-    s = base(); d = json.load(open(os.path.join(ROOT, 'src', 'new.json'), encoding='utf-8'))['_Profiles']['Default']; t = s['_Profiles']['T']
+    s = base(); d = json.load(open(os.path.join(ROOT, 'src', 'extra.json'), encoding='utf-8'))['_Profiles']['Default']; t = s['_Profiles']['T']
     for k, v in d.items(): t[k] = {**t.get(k, {}), **v} if isinstance(v, dict) else v
     t['Hotkeys Settings']['SwitchToPreviousWindow_Hotkey'] = '^F15'
     leave = ('HideThumbnails', 'SuspendHotkeys', 'cColorActive')
