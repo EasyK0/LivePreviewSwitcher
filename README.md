@@ -10,7 +10,7 @@ It is written in Rust: one small exe, nothing to install. It is based on **[EVE-
 
 ![Four demo windows are switched one after the other; an orange border marks the thumbnail of the active one](docs/demo.gif)
 
-*Recorded in December 2026 with the AutoHotkey version (1.x), before the program was rewritten in Rust. The windows are made up, not real game clients.*
+*The windows are made up, not real game clients.*
 
 ## What it does
 
@@ -26,7 +26,7 @@ It does not play for you: one click or hotkey brings one window to the front, se
 | --- | --- | --- |
 | ![Members of the fleet and running clients](docs/fleet.png) | ![Wings and squads with pilots](docs/layout.png) | ![Settings window](docs/settings.png) |
 
-*Version 2.0, with made-up characters. Version 2.1 has more pages in the list on the left.*
+*The characters are made up.*
 
 ## How it works
 
