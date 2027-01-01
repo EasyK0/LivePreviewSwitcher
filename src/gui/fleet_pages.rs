@@ -345,8 +345,8 @@ impl Page_<'_> {
         self.y = self.column(x + pad, w - 2 * pad, f) + pad;
         self.items[first].r.3 = self.y - y;
     }
-    /// An empty place in the text style of the page.
-    fn nothing(&mut self, text: &str) {
+    /// A muted note, with a little space above it.
+    fn hint(&mut self, text: &str) {
         self.y += d(4);
         self.note(text, Look::Muted);
     }
@@ -385,7 +385,7 @@ impl Page_<'_> {
                     "A character with a CSPA charge cannot be invited from here. Set the charge to 0 on your alts.",
                     "The program talks only to the official servers of EVE. It never reads or changes the game client.",
                 ] {
-                    self.nothing(rule);
+                    self.hint(rule);
                 }
                 return;
             }
@@ -491,9 +491,9 @@ impl Page_<'_> {
                 p.before(&mut right, y, Look::Danger, "Kick", Do::KickMarked, false);
                 p.y += d(LINE + 7);
             } else if s.members.len() > 1 {
-                p.nothing("Click pilots to select them, then kick them or save them as a group.");
+                p.hint("Click pilots to select them, then kick them or save them as a group.");
             } else if s.members.is_empty() {
-                p.nothing("The members of your fleet are shown here.");
+                p.hint("The members of your fleet are shown here.");
             }
             let mut list = sorted(s, s.members.iter().map(|m| m.id));
             list.sort_by_key(|m| Some(m.0) != s.boss);
@@ -560,7 +560,7 @@ impl Page_<'_> {
                 p.y += d(ROW);
             }
             if s.outside.is_empty() {
-                p.nothing(if ok { "Every running client is in the fleet." } else { "Running clients that are not in the fleet are listed here." });
+                p.hint(if ok { "Every running client is in the fleet." } else { "Running clients that are not in the fleet are listed here." });
             }
             p.y += d(6);
             let (mut right, y) = (p.x + p.w, p.y);
@@ -583,7 +583,7 @@ impl Page_<'_> {
                 p.y += h + d(5);
             }
             if s.log.is_empty() {
-                p.nothing("Nothing yet.");
+                p.hint("Nothing yet.");
             }
         });
     }
@@ -621,7 +621,7 @@ impl Page_<'_> {
             self.y += d(8);
         }
         if s.data.groups.is_empty() {
-            self.nothing("No groups yet.");
+            self.hint("No groups yet.");
         }
     }
     fn layouts(&mut self) {
@@ -661,7 +661,7 @@ impl Page_<'_> {
             self.y += d(8);
         }
         if s.data.layouts.is_empty() {
-            self.nothing("No layouts yet.");
+            self.hint("No layouts yet.");
         }
     }
     fn history(&mut self) {
@@ -696,7 +696,7 @@ impl Page_<'_> {
             self.y += d(ROW);
         }
         if list.is_empty() {
-            self.nothing(if s.data.history.is_empty() { "No history yet." } else { "Nobody found." });
+            self.hint(if s.data.history.is_empty() { "No history yet." } else { "Nobody found." });
         }
     }
     fn logins(&mut self) {

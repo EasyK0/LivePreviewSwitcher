@@ -1549,7 +1549,7 @@ impl App {
         self.changed();
     }
 
-    // --- groups, alerts and the other functions of version 2 ---
+    // --- other programs, labels and live pictures ---
 
     /// Tells the keyboard hook, the log reader and the fleet about the clients.
     fn share_clients(&self) {
@@ -1684,7 +1684,7 @@ impl App {
         }
     }
 
-    // automatic places
+    // --- automatic places ---
 
     /// Finds a place for a thumbnail that has no saved one.
     fn auto_place(&mut self, i: usize) {
@@ -1799,7 +1799,7 @@ impl App {
         n
     }
 
-    // groups
+    // --- groups ---
 
     /// The client the next switch starts from. A switch still on its way counts as done, so fast presses move on.
     /// No window is in front for a moment while a late client opens, and some other one while the client is minimized once more.
@@ -1856,7 +1856,7 @@ impl App {
         self.shape_border(i);
     }
 
-    // mouse actions
+    // --- mouse actions ---
 
     fn gesture(&mut self, thumb: HWND, keys: u32, at: (i32, i32)) {
         self.lost_drag();
@@ -1942,7 +1942,7 @@ impl App {
         }
     }
 
-    // alerts
+    // --- alerts ---
 
     /// The alert to show on a thumbnail right now.
     fn alert_on(&self, c: &Client) -> Option<usize> {
@@ -2031,7 +2031,7 @@ impl App {
         }
     }
 
-    // switches in the tray menu
+    // --- applying settings ---
 
     /// Settings from the settings window. Thumbnails stay where they are, unless their place was changed there.
     /// `sizes`: the ones with a saved place get their saved size.

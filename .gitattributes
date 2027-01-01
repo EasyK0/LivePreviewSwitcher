@@ -1,4 +1,4 @@
-# The scripts are embedded into the exe as LF text; never convert line endings
+# The legacy scripts are embedded into their exes as LF text; never convert line endings
 * -text
 # The original author's script, kept unchanged
 legacy/upstream/** linguist-vendored
