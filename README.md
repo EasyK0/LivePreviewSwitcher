@@ -4,45 +4,53 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/EasyK0/LivePreviewSwitcher)](https://github.com/EasyK0/LivePreviewSwitcher/releases)
 
-A small Windows program for playing EVE Online with several clients. It shows a live thumbnail of every game client (through Windows DWM), switches clients with a click or a hotkey, minimizes inactive clients and keeps a layout per profile. On the thumbnails you can also see each character's **solar system**, **live DPS** and **alerts** from the game logs. It also has a **fleet manager**: kick, invite and arrange your characters with a click or a shortcut.
+EVE Online is an online space game, and some players run several characters at the same time, each in its own game window. LivePreviewSwitcher is a small Windows program for them. It shows a live picture (thumbnail) of every game window and brings a window to the front with a click or a keyboard shortcut. On the thumbnails you can also see each character's **solar system**, **live DPS** (damage per second) and **alerts** from the game logs. It also has a **fleet manager**: kick, invite and arrange your characters in a fleet (a group of players in the game) with a click or a shortcut.
 
 It is written in Rust: one small exe, nothing to install. It is based on **[EVE-X-Preview](https://github.com/g0nzo83/EVE-X-Preview)** v1.0.4 by **g0nzo83** (AutoHotkey, MIT). All credit for the original program and its design goes to its author.
+
+![Four demo windows are switched one after the other; an orange border marks the thumbnail of the active one](docs/demo.gif)
+
+*Recorded in December 2026 with the AutoHotkey version (1.x), before the program was rewritten in Rust. The windows are made up, not real game clients.*
+
+## What it does
+
+- **Live thumbnails** of all game windows, with the character name, solar system and DPS as text on them.
+- **Switching** with a click, a hotkey per character or a hotkey per group. Windows that are not in use can be minimized.
+- **Alerts** from the game logs, for example when a character is attacked: a text, a flashing border and a sound.
+- **Fleet manager**: who is in the fleet, saved groups, and a designer for who sits where.
+- **Profiles**, each with its own layout and settings, and a settings window with search, light and dark.
+
+It does not play for you: one click or hotkey brings one window to the front, see [Fair play](#fair-play). The full list is under [All functions](#all-functions).
+
+| Fleet | Layout designer | Settings |
+| --- | --- | --- |
+| ![Members of the fleet and running clients](docs/fleet.png) | ![Wings and squads with pilots](docs/layout.png) | ![Settings window](docs/settings.png) |
+
+*Version 2.0, with made-up characters. Version 2.1 has more pages in the list on the left.*
+
+## How it works
+
+The program calls the Windows API directly and has no GUI framework; the settings window is drawn by its own code. The program itself uses two libraries: [`windows-sys`](https://crates.io/crates/windows-sys) for the API and [`serde_json`](https://crates.io/crates/serde_json) for the settings file.
+
+- **Live pictures.** The program registers a thumbnail for each game window with DWM, the part of Windows that draws the desktop, and Windows draws the live picture into it. The program itself never copies the picture of the game. ([`src/app.rs`](src/app.rs))
+- **Threads.** The main thread has the thumbnails, the settings window and the switching. Windows waits for a keyboard hook before it passes a key on, so the hook runs on a thread of its own with a very high priority: it decides, sends a message to the main thread and returns. A busy window of the program therefore does not delay typing. Reading the game logs and talking to the game's servers have their own threads too. ([`src/hook.rs`](src/hook.rs), [`src/main.rs`](src/main.rs), [`src/fleet.rs`](src/fleet.rs))
+- **Hotkeys.** `Engine` is a state machine that makes no Windows calls. It gets one key event at a time and answers two questions: must this key be kept from other programs, and which hotkey goes off? It remembers which keys are down and what they have set off, which covers key repeat, lost releases and combinations of two keys. Tests feed it made-up events. ([`src/hotkeys.rs`](src/hotkeys.rs))
+- **Bringing a window to the front.** Windows lets a program do this only right after input, so the program presses a key that exists on no keyboard, gets it back as its own hotkey and then switches. After that it checks with a timer that the window really came to the front, and tries again if it did not. (`activate`, `own_key` and `ensure` in [`src/app.rs`](src/app.rs))
+- **Login for the fleet manager.** OAuth 2.0 in the browser with PKCE, because a program on the user's PC cannot keep a secret. The answer comes back to `127.0.0.1` and counts only with the random `state` of a login that was started here. Windows encrypts the saved login (DPAPI). ([`src/fleet.rs`](src/fleet.rs), [`src/net.rs`](src/net.rs))
+- **Saving.** A settings file is written to a temporary file, flushed to the disk and then moved over the old one, and the last version is kept as `.bak`. A crash does not leave half a file, and a damaged file is kept under another name. (`replace_file` in [`src/settings.rs`](src/settings.rs))
+- **Testing.** The fleet code gets its HTTP function, the list of running clients and the clock from outside, so the unit tests use a made-up game server and a made-up time. The end-to-end tests start the real program with [made-up game windows](examples/fake_client.rs) and a [made-up game server](tests/fleet_server.py) and use it like a player. Version 2.1.0 has 117 unit tests and 246 end-to-end tests. See [Tests](#tests).
 
 ## Download
 
 Get `EVE-X-Preview.exe` from the [latest release](https://github.com/EasyK0/LivePreviewSwitcher/releases/latest) and run it; no install is needed. The settings file is created next to the exe, so put the exe in a folder of its own. The settings window opens at the first start; later, double-click the tray icon near the clock (Windows may hide it behind the small arrow there). The exe is not code-signed, so Windows SmartScreen may warn the first time: choose "More info", then "Run anyway".
 
-### Keep your settings from an older version
+### Requirements
 
-Your profiles, hotkeys, colours and thumbnail positions are in the file `EVE-X-Preview.json` next to the old exe. It works with the new version as it is, whether it comes from High, Systems, Ultimate or the original EVE-X-Preview.
+Windows 10 or 11, 64-bit. If EVE runs as administrator, start this program as administrator too; otherwise Windows keeps your hotkeys from it while a client is active.
 
-1. Close the old program (right-click its tray icon, Exit).
-2. Do one of these:
-   - put the new exe into the folder of the old one, or
-   - start the new exe anywhere, answer **Yes** when it asks about the settings of an older version, and choose the old `EVE-X-Preview.json`. The file is copied, together with `EVE-X-Preview-Fleet.json` (the groups, layouts and logins of the fleet) if there is one; the old ones stay as they are. If the settings use folders or sounds on another computer, you are asked whether you want them: say yes only if you know that computer.
-3. Change your shortcuts and autostart entries to `EVE-X-Preview.exe` and delete the old exe. High, Systems and Ultimate had other file names, so an old shortcut still starts the old program, and the two must not run at the same time.
+## All functions
 
-Files of the [EVE-X-Preview by khivus](https://github.com/khivus/EVE-X-Preview) (settings version 1 to 3) work too. Settings that belong to a whole profile there but to the whole program here (thumbnail snapping, start position, delay before minimizing, "Suspend Hotkeys", the background color, the smallest size and when switching shortcuts work) are taken from the profile that was active. The file as it was is kept as `EVE-X-Preview.json.original`.
-
-All settings are taken over except the ones for things this program does not have: colour themes, update check, switch counter, debug tooltips and the number of attempts to activate a window.
-
-To move to another PC, copy `EVE-X-Preview.json` next to the exe there, while the program is closed. `EVE-X-Preview-Fleet.json` (groups, layouts and history of the fleet) can be copied too, but the characters have to log in again on the new PC.
-
-## Screenshots
-
-Screenshots use made-up demo windows, not real game clients.
-
-![Switching between clients](docs/demo.gif)
-
-| Thumbnails | Switching | Settings |
-| --- | --- | --- |
-| ![Thumbnails over the desktop](docs/thumbnails.png) | ![Active-client border moved to another client](docs/switching.png) | ![Settings window](docs/settings.png) |
-
-| Fleet | Layout designer | Buttons on the screen |
-| --- | --- | --- |
-| ![Members of the fleet and running clients](docs/fleet.png) | ![Wings and squads with pilots](docs/layout.png) | ![The four fleet buttons two by two](docs/buttons.png) |
-
-## What it does
+A "client" is one running game window, an "NPC" an opponent that the game controls, and "DPS" is damage per second.
 
 - **Live thumbnails** with the character name, the current **solar system** (from the Local chat logs) and the **DPS** (from the combat logs). The text is white and sized to fit the thumbnail, or in the font, size and colour you choose.
 - **Switching** with a click, a hotkey per character or a hotkey per group.
@@ -76,13 +84,11 @@ For players who lead a fleet of their own characters. It does what [PochvenFleet
 - **Shortcuts**, as soon as a character is logged in: Ctrl+Alt+F8 kick the group, F9 invite back, F10 invite all, F11 arrange the fleet. You can change them.
 - **Buttons on the screen** for the same four things, if you turn them on (page "Characters and shortcuts", switch "On screen"). They stay in front of the game, never take the focus from it and are the same in all profiles. Put them in a row, in a column, two by two or each at its own place, and move them with the right mouse button ("Lock positions and sizes" holds them too). "Kick" asks for a second click.
 
+  ![The fleet buttons in a row, in a column, two by two and each at its own place](docs/buttons.png)
+
 To start, open the settings, choose "Members" and log in the character that leads the fleet. The login opens the EVE website in your browser; it shows the application name PochvenFleetMaker, because both programs use the same registration. The other characters need no login. If you use PochvenFleetMaker on this PC, one button takes over its logins, groups and layouts. Use only one of the two programs at a time.
 
 The game sets some limits: only the fleet boss can invite and kick, every invited pilot has to press "Accept" in the game, and a character that charges for contact (CSPA charge) cannot be invited this way.
-
-### High, Systems and Ultimate
-
-Up to version 1.5.2 there were three AutoHotkey builds. Version 2 replaces them and does everything they did. Their scripts are in [`legacy/`](legacy), their exes in the [older releases](https://github.com/EasyK0/LivePreviewSwitcher/releases/tag/v1.5.2); they get no more changes.
 
 ### Live DPS from combat logs
 
@@ -101,6 +107,32 @@ The fleet manager uses only the official interface CCP offers for such programs 
 The program reads only the game's own log files, its settings file and the file of the fleet manager (on the first start also older ones, if you choose them). It also reads the sound files you choose, how much computing time and memory the clients use (if you want to see it), the names and window titles of the open programs (to find the ones you list), whether Windows is set to light or dark and, for the button that takes over its data, the file of PochvenFleetMaker. It does not write to the registry, and the only program it opens is your browser, for the login of the fleet manager. The program only writes its settings file `EVE-X-Preview.json` with its backups, the file of the fleet manager `EVE-X-Preview-Fleet.json` (a damaged one is kept under another name) and, if you ask for it, the diagnostic log.
 
 The program uses the internet only for the fleet manager and only after you have logged in a character for it. Then it talks to the two official servers of EVE Online (`login.eveonline.com` and `esi.evetech.net`) and to nobody else. It asks for two rights: to read your fleet and to change it. Your password never reaches the program, and the saved login is encrypted by Windows for your account on this PC. Without a login there is no network traffic at all, also no update check.
+
+## Coming from an older version
+
+### Keep your settings from an older version
+
+Your profiles, hotkeys, colours and thumbnail positions are in the file `EVE-X-Preview.json` next to the old exe. It works with the new version as it is, whether it comes from High, Systems, Ultimate or the original EVE-X-Preview.
+
+1. Close the old program (right-click its tray icon, Exit).
+2. Do one of these:
+   - put the new exe into the folder of the old one, or
+   - start the new exe anywhere, answer **Yes** when it asks about the settings of an older version, and choose the old `EVE-X-Preview.json`. The file is copied, together with `EVE-X-Preview-Fleet.json` (the groups, layouts and logins of the fleet) if there is one; the old ones stay as they are. If the settings use folders or sounds on another computer, you are asked whether you want them: say yes only if you know that computer.
+3. Change your shortcuts and autostart entries to `EVE-X-Preview.exe` and delete the old exe. High, Systems and Ultimate had other file names, so an old shortcut still starts the old program, and the two must not run at the same time.
+
+Files of the [EVE-X-Preview by khivus](https://github.com/khivus/EVE-X-Preview) (settings version 1 to 3) work too. Settings that belong to a whole profile there but to the whole program here (thumbnail snapping, start position, delay before minimizing, "Suspend Hotkeys", the background color, the smallest size and when switching shortcuts work) are taken from the profile that was active. The file as it was is kept as `EVE-X-Preview.json.original`.
+
+All settings are taken over except the ones for things this program does not have: colour themes, update check, switch counter, debug tooltips and the number of attempts to activate a window.
+
+To move to another PC, copy `EVE-X-Preview.json` next to the exe there, while the program is closed. `EVE-X-Preview-Fleet.json` (groups, layouts and history of the fleet) can be copied too, but the characters have to log in again on the new PC.
+
+### High, Systems and Ultimate
+
+Up to version 1.5.2 there were three AutoHotkey builds. Version 2 replaces them and does everything they did. Their scripts are in [`legacy/`](legacy), their exes in the [older releases](https://github.com/EasyK0/LivePreviewSwitcher/releases/tag/v1.5.2); they get no more changes.
+
+| Thumbnails in the AutoHotkey version | Switching |
+| --- | --- |
+| ![Thumbnails over the desktop](docs/thumbnails.png) | ![Active-client border moved to another client](docs/switching.png) |
 
 ## Repository layout
 
@@ -142,10 +174,6 @@ Measured on 14 made-up windows, 100 switches per interval and version, no switch
 | 2.0.0 (Rust) | 100 ms | 10 / 20 | 25 / 38 |
 
 Switching itself is as fast as before; the border follows a little sooner. Private memory is 2.2 MB instead of 5.7 MB.
-
-## Requirements
-
-Windows 10 or 11, 64-bit. If EVE runs as administrator, start this program as administrator too; otherwise Windows keeps your hotkeys from it while a client is active.
 
 ## Contributing
 
