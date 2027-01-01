@@ -441,10 +441,10 @@ impl Fail {
     }
 }
 type Answer<T> = Result<T, Fail>;
-type Send_ = Box<dyn FnMut(&str, &str, &str, &[u8]) -> Result<Reply, String> + Send>;
+type SendFn = Box<dyn FnMut(&str, &str, &str, &[u8]) -> Result<Reply, String> + Send>;
 
 pub struct Desk {
-    send: Send_,
+    send: SendFn,
     clients: Box<dyn Fn() -> Vec<String> + Send>,
     now: Box<dyn Fn() -> i64 + Send>,
     path: PathBuf,
@@ -490,7 +490,7 @@ pub struct Desk {
 }
 
 impl Desk {
-    fn new(dir: &Path, send: Send_, clients: Box<dyn Fn() -> Vec<String> + Send>, now: Box<dyn Fn() -> i64 + Send>) -> Self {
+    fn new(dir: &Path, send: SendFn, clients: Box<dyn Fn() -> Vec<String> + Send>, now: Box<dyn Fn() -> i64 + Send>) -> Self {
         let mut d = Desk {
             send,
             clients,

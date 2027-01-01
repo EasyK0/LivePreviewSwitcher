@@ -310,7 +310,7 @@ fn file_name(path: &str) -> &str {
 // --- layout ---
 
 /// Puts the items of one page below each other.
-struct Page_<'a> {
+struct PageView<'a> {
     ui: &'a Ui,
     items: Vec<Item>,
     keys: Vec<(Slot, String, Hotkey)>,
@@ -321,7 +321,7 @@ struct Page_<'a> {
     /// Height of the pilot list.
     pool: i32,
 }
-impl Page_<'_> {
+impl PageView<'_> {
     fn put(&mut self, r: Box4, look: Look, act: Option<Act>, off: bool) {
         self.items.push(Item { r, look, act: act.filter(|_| !off), zone: self.zone, off });
     }
@@ -845,7 +845,7 @@ impl Ui {
         let designing = matches!(page.more, More::Fleet(Tab::Layouts)) && self.fleet.design.is_some();
         let title = if !self.search.is_empty() { "Search" } else if designing { "Layout" } else { page.name }.to_string();
         put((x, d(14), width, d(34)), Look::Title(title), None, Zone::Fixed);
-        let mut p = Page_ { ui: self, items, keys: shortcuts(&self.draft), x, y: area.1 - self.scroll, w: width, zone: Zone::Page, pool: 0 };
+        let mut p = PageView { ui: self, items, keys: shortcuts(&self.draft), x, y: area.1 - self.scroll, w: width, zone: Zone::Page, pool: 0 };
         if p.ui.search.is_empty() {
             p.warnings(page);
             p.note(if designing { "" } else { page.help }, Look::Muted);

@@ -263,7 +263,7 @@ fn count(n: usize, what: &str) -> String {
 
 // --- the pages ---
 
-impl Page_<'_> {
+impl PageView<'_> {
     pub fn fleet(&mut self, tab: Tab) {
         match tab {
             Tab::Members => self.members(),
