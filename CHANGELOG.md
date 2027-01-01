@@ -8,7 +8,8 @@ Documentation only; the program is the same as in 2.1.0.
 
 - `.gitattributes`: the original script in `legacy/upstream/` counts as third-party code, so it is left out of the language statistics on GitHub.
 - `CONTRIBUTING.md` says where the changelog line goes and that a new version section publishes a release. `SECURITY.md` names the private report form of GitHub first, for the time it is switched on.
-- README: begins with what the program does, a picture and a new section "How it works" with links to the source files. Download, all functions and the notes about older versions come after that. Captions say which version a picture shows.
+- README: begins with what the program does, a picture and a new section "How it works" with links to the source files. Download, all functions and the notes about older versions come after that.
+- New animation and new pictures of the fleet pages and the settings, all from version 2.1. The windows, characters and the fleet in them are made up.
 - README: the speed and memory numbers are from an early Rust build of 2026-12-22 and not from a released version 2.x. The text says so now.
 
 ## [2.1.0] - 2026-12-24
