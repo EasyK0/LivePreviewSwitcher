@@ -207,11 +207,11 @@ pub struct View {
     /// Folder with an open name field.
     renaming: Option<String>,
     /// PochvenFleetMaker has data on this PC.
-    old: bool,
+    has_fleet_maker: bool,
 }
 impl View {
     pub fn new() -> Self {
-        View { state: fleet::state(), old: fleet::old_program().is_some(), ..View::default() }
+        View { state: fleet::state(), has_fleet_maker: fleet::fleet_maker_data().is_some(), ..View::default() }
     }
     pub fn text(&self, e: &Entry) -> String {
         match e {
@@ -417,7 +417,7 @@ impl PageView<'_> {
     }
     fn login_card(&mut self) {
         let mut buttons = vec![("Log in\u{2026}", 90, Act::Fleet(Do::Login), false)];
-        if self.ui.fleet.old {
+        if self.ui.fleet.has_fleet_maker {
             buttons.insert(0, ("Take over from PochvenFleetMaker", 240, Act::Fleet(Do::TakeOver), false));
         }
         self.buttons("Log in a character", "The EVE website opens in your browser.", &buttons);
@@ -711,7 +711,7 @@ impl PageView<'_> {
             self.login_card();
         } else {
             self.buttons("Log in another character", "", &[("Log in\u{2026}", 90, Act::Fleet(Do::Login), false)]);
-            if self.ui.fleet.old {
+            if self.ui.fleet.has_fleet_maker {
                 self.buttons("Take over from PochvenFleetMaker", "Logins, groups, layouts and settings. What is here already stays.", &[("Take over", 90, Act::Fleet(Do::TakeOver), false)]);
             }
         }
@@ -1181,14 +1181,14 @@ fn save_design(state: &State) {
 }
 /// Logins, groups, layouts and the settings of PochvenFleetMaker.
 fn take_over() {
-    let Some(v) = fleet::old_program() else { return };
+    let Some(v) = fleet::fleet_maker_data() else { return };
     let s = &v["settings"];
     let text = |v: &serde_json::Value| v.as_str().map(|t| t.trim().to_string());
     let mut new: Vec<(&str, String)> = vec![];
     // the first versions had other defaults, which newer ones no longer use
     let old = [("kick_group", "Ctrl+Alt+K"), ("invite_back", "Ctrl+Alt+B"), ("invite_all", "Ctrl+Alt+I"), ("apply_layout", "Ctrl+Alt+L")];
     for ((key, default), (_, place)) in old.into_iter().zip(SHORTCUTS) {
-        new.extend(text(&s["hotkeys"][key]).filter(|t| t != default).map(|t| (place, fleet::old_shortcut(&t))));
+        new.extend(text(&s["hotkeys"][key]).filter(|t| t != default).map(|t| (place, fleet::fleet_maker_shortcut(&t))));
     }
     new.extend(text(&s["boss_position"]).filter(|t| ["wing", "squad", "none"].contains(&t.as_str())).map(|t| ("BossPosition", t)));
     // the logins that are here already count only for the application they were made with

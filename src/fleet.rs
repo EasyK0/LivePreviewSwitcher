@@ -1693,12 +1693,12 @@ pub fn watch(on: bool) {
     }
 }
 /// What PochvenFleetMaker has saved on this PC.
-pub fn old_program() -> Option<Value> {
+pub fn fleet_maker_data() -> Option<Value> {
     let path = PathBuf::from(std::env::var_os("APPDATA")?).join("PochvenFleetMaker").join("data.json");
     serde_json::from_slice(&std::fs::read(path).ok()?).ok().filter(Value::is_object)
 }
 /// A shortcut of PochvenFleetMaker ("Ctrl+Alt+F8") the way this program writes it ("^!F8").
-pub fn old_shortcut(text: &str) -> String {
+pub fn fleet_maker_shortcut(text: &str) -> String {
     let mut parts: Vec<&str> = text.split('+').map(str::trim).filter(|p| !p.is_empty()).collect();
     let Some(key) = parts.pop() else { return String::new() };
     let signs: String = parts.iter().filter_map(|p| ["Ctrl", "Alt", "Shift", "Win"].iter().position(|m| m.eq_ignore_ascii_case(p))).map(|i| ['^', '!', '+', '#'][i]).collect();
@@ -2580,7 +2580,7 @@ mod tests {
         assert_eq!((clean_name("  a b  "), clean_name(" "), clean_name(&"x".repeat(60)).unwrap().len()), (Some("a b".into()), None, 40));
     }
     #[test]
-    fn file_of_the_old_program() {
+    fn file_of_pochven_fleet_maker() {
         let token = net::protect("token 1000").unwrap();
         let old = json!({
             "chars": {"1000": {"name": "Pilot 0", "refresh": token}},
@@ -2596,7 +2596,7 @@ mod tests {
         assert_eq!(d, t.d.data);
         assert_eq!((d.group.as_str(), d.layout.as_str(), d.history[&1001].times, d.layouts["A"].pilots.len(), d.folders["Mine"].len()), ("Out", "A", 3, 1, 1));
         for (a, b) in [("Ctrl+Alt+F8", "^!F8"), ("Shift+K", "+K"), ("Numpad7", "Numpad7"), ("Ctrl+Mouse4", "~^XButton1"), ("", "")] {
-            assert_eq!(old_shortcut(a), b);
+            assert_eq!(fleet_maker_shortcut(a), b);
             use crate::hotkeys::{Action, Hotkey, Scope};
             assert!(b.is_empty() || Hotkey::parse(b, Scope::Always, Action::Suspend).is_ok(), "{b}");
         }
