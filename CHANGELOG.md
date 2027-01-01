@@ -2,6 +2,12 @@
 
 All notable changes to LivePreviewSwitcher. Adding a new version at the top publishes a GitHub release for it.
 
+## [Unreleased]
+
+Documentation only; the program is the same as in 2.1.0.
+
+- `.gitattributes`: the original script in `legacy/upstream/` counts as third-party code, so it is left out of the language statistics on GitHub.
+
 ## [2.1.0] - 2026-12-24
 
 New options. All of them are off until you turn them on in the settings, and one that is off does no work: nothing is searched for in the logs, nothing is measured and there is no window for it. **Updating:** close the program and replace `EVE-X-Preview.exe`; your settings stay as they are.
