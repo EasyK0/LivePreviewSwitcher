@@ -1,5 +1,5 @@
 #Requires AutoHotkey v2.0
-; Rapid switching test. Usage: tester3.ahk <evex_pid> <out_file> <switches> <interval_ms> <label>
+; Rapid switching test. Usage: switch_test.ahk <evex_pid> <out_file> <switches> <interval_ms> <label>
 DetectHiddenWindows true
 SetTitleMatchMode 3
 DllCall("winmm\timeBeginPeriod", "UInt", 1)

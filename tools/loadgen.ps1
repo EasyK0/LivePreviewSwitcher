@@ -12,8 +12,7 @@ param(
     [string]$LogDir = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'EVE\logs\Gamelogs')
 )
 if (-not $Names) { $Names = 1..$Chars | % { 'Pilot {0:D2}' -f $_ } }
-$names = $Names | Select -First $Chars
-$dir = $LogDir
+$Names = $Names | Select -First $Chars
 $enc = [Text.UTF8Encoding]::new($false)
 $now = (Get-Date).ToUniversalTime()
 $streams = @(); $paths = @()
@@ -21,10 +20,10 @@ $hitTpl = '[ {0} ] (combat) <color=0xff00ffff><b>{1}</b> <color=0x77ffffff><font
 $written = 0
 try {
     Start-Sleep $StartDelay
-    for ($i = 0; $i -lt $names.Count; $i++) {
-        $p = Join-Path $dir ($now.ToString('yyyyMMdd_HHmmss') + '_99999' + ('{0:D4}' -f $i) + '.txt')
+    for ($i = 0; $i -lt $Names.Count; $i++) {
+        $p = Join-Path $LogDir ($now.ToString('yyyyMMdd_HHmmss') + '_99999' + ('{0:D4}' -f $i) + '.txt')
         $fs = [IO.FileStream]::new($p, 'CreateNew', 'Write', 'ReadWrite')
-        $hdr = "------------------------------------------------------------`r`n  Gamelog`r`n  Listener: $($names[$i])`r`n  Session Started: $($now.ToString('yyyy.MM.dd HH:mm:ss'))`r`n------------------------------------------------------------`r`n"
+        $hdr = "------------------------------------------------------------`r`n  Gamelog`r`n  Listener: $($Names[$i])`r`n  Session Started: $($now.ToString('yyyy.MM.dd HH:mm:ss'))`r`n------------------------------------------------------------`r`n"
         $b = $enc.GetBytes($hdr); $fs.Write($b, 0, $b.Length)
         if ($PrefillMB -gt 0) {
             $old = $enc.GetBytes(($hitTpl -f $now.AddHours(-3).ToString('yyyy.MM.dd HH:mm:ss'), 80))
