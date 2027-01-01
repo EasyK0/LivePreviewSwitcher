@@ -1,11 +1,11 @@
 # One build script for all EVE-X-Preview variants (except the original).
 #
-#   python build\build.py                  -> builds High, Systems, Ultimate, Test into dist\ and copies them to ..\EVE-X
-#   python build\build.py Test             -> only the named variants
-#   python build\build.py --no-install     -> dist\ only, no copy to ..\EVE-X
+#   python legacy\build\build.py                  -> builds High, Systems, Ultimate, Test into legacy\dist\ and copies them to the --target folder (default: EVE-X in this repo)
+#   python legacy\build\build.py Test             -> only the named variants
+#   python legacy\build\build.py --no-install     -> legacy\dist\ only, no copy to the target folder
 #
 # Each exe = the original EVE-X-Preview.exe + the AHK script from src\ (resource RCDATA #1) + recolored icons.
-# Test = the Ultimate script + the diagnostic layer from build\diag_patches.py (the only variant with a log).
+# Test = the Ultimate script + the diagnostic layer from diag_patches.py (the only variant with a log).
 import sys, os, io, struct, shutil, colorsys, ctypes, hashlib, argparse
 from ctypes import wintypes
 import pefile
@@ -110,7 +110,7 @@ def sha(path):
 def main():
     ap = argparse.ArgumentParser(description='Builds the EVE-X-Preview variants.')
     ap.add_argument('variants', nargs='*', help='High, Systems, Ultimate, Test (default: all)')
-    ap.add_argument('--target', default=os.path.join(os.path.dirname(ROOT), 'EVE-X'), help='folder with the original EVE-X-Preview.exe, built exes are copied there (default: EVE-X next to this repo)')
+    ap.add_argument('--target', default=os.path.join(os.path.dirname(ROOT), 'EVE-X'), help='folder with the original EVE-X-Preview.exe, built exes are copied there (default: EVE-X in this repo)')
     ap.add_argument('--no-install', action='store_true', help='do not copy the built exes to the target folder')
     a = ap.parse_args()
     names = a.variants or list(VARIANTS)

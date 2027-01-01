@@ -1,7 +1,8 @@
-param([string[]]$Tags)
-$S = Split-Path -Parent $MyInvocation.MyCommand.Path
+# Slow calls and the last statistics in the logs of the Test build.
+# $Folder: where the rapid_<tag> folders of tools\rapid.ps1 are, normally tools
+param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string[]]$Tags)
 foreach ($t in $Tags) {
-    $log = Join-Path $S "rapid_$t\EVE-X-diag.log"
+    $log = Join-Path $Folder "rapid_$t\EVE-X-diag.log"
     "=== $t"
     $rows = Get-Content $log -Encoding UTF8 | ? { $_ -match ' SLOW (\S+) took ([\d\.]+) ms' } | Select -Skip 2 | % {
         $null = $_ -match ' SLOW (\S+) took ([\d\.]+) ms(?: \(thread CPU ~([\d\.]+) ms\))?'
