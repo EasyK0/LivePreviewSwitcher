@@ -25,4 +25,4 @@ The program before it was rewritten in Rust. It gets no more changes; it is kept
 | Test v1 | 166 ms (6/s) | 27.0 / 31.7 / 38.0 | 0 | 29.9 / 34.1 / 94.7 | 0 |
 | Test v1 | 100 ms (10/s) | 24.3 / 31.7 / 90.1 | 0 | 29.4 / 32.2 / 39.4 | 2 |
 
-Test v1 is a build of the Test variant, which writes a diagnostic log. Both builds bring a client to the front in about 25 ms. At 10 switches per second Ultimate lost 2 of 60 (one arrived 141 ms late, one never).
+Both builds bring a client to the front in about 25 ms. At 10 switches per second Ultimate lost 2 of 60 (one arrived 141 ms late, one never).
