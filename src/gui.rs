@@ -17,7 +17,7 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
-use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
@@ -782,7 +782,7 @@ fn shown_color(v: &str) -> String {
 }
 /// 0xRRGGBB of a colour text.
 fn color_of(v: &str) -> Option<u32> {
-    parse_color(v).map(|c| (c & 0xFF) << 16 | c & 0xFF00 | c >> 16)
+    parse_color(v).map(swapped)
 }
 
 impl Ui {
@@ -1041,7 +1041,7 @@ impl Ui {
                     }
                     Look::Slider(v) => {
                         let (x, y) = slider(r);
-                        let knob = x + (r.2 - d(16)) as f32 as i32 * (v * 1000.0) as i32 / 1000;
+                        let knob = x + (r.2 - d(16)) * (v * 1000.0) as i32 / 1000;
                         let bar = |to: i32| (r.0 + d(2), y - d(2), to - r.0 - d(2), d(4));
                         c.rounded(bar(r.0 + r.2 - d(2)), d(2) as f32, Some(p.edge), None);
                         c.rounded(bar(knob), d(2) as f32, Some(if i.off { p.muted } else { p.accent }), None);
@@ -1265,7 +1265,7 @@ fn update() {
     // SAFETY: our own window; older Windows versions only refuse the attribute
     unsafe {
         fleet::watch(fleet && IsIconic(h) == 0);
-        DwmSetWindowAttribute(h, 20, &dark as *const i32 as _, 4); // dark title bar
+        DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, &dark as *const i32 as _, 4);
         InvalidateRect(h, null(), 0);
     }
 }
@@ -2224,12 +2224,11 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, w: usize, l: isize) -> is
         }
         WM_CTLCOLOREDIT => {
             let p = ui(|u| palette(&u.draft)).unwrap_or(&LIGHT);
-            let swap = |c: u32| (c & 0xFF) << 16 | c & 0xFF00 | c >> 16;
             // SAFETY: the DC Windows passes
             unsafe {
-                SetTextColor(w as HDC, swap(p.text));
-                SetBkColor(w as HDC, swap(p.input));
-                SetDCBrushColor(w as HDC, swap(p.input));
+                SetTextColor(w as HDC, swapped(p.text));
+                SetBkColor(w as HDC, swapped(p.input));
+                SetDCBrushColor(w as HDC, swapped(p.input));
                 return GetStockObject(DC_BRUSH) as isize;
             }
         }

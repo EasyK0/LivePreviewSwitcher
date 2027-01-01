@@ -5,6 +5,7 @@ use crate::extra::RIGHT;
 use crate::fleet::{Command, SHORTCUTS, State};
 use crate::place::{monitor_at, overlap};
 use crate::settings::Rect4;
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL};
 
 /// Names of the lists.
 pub const CLIENTS_LIST: &str = "Clients";
@@ -306,7 +307,7 @@ fn create(name: &str, r: Rect4, no_capture: bool) -> HWND {
     // SAFETY: a window of this thread; older Windows versions only refuse the round corners
     unsafe {
         let h = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, windows_sys::w!("LpsPanel"), wide(name).as_ptr(), WS_POPUP, r.0, r.1, r.2, r.3, tray::main_window(), null_mut(), null_mut(), null());
-        DwmSetWindowAttribute(h, 33, &3i32 as *const i32 as _, 4); // small round corners
+        DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &DWMWCP_ROUNDSMALL as *const i32 as _, 4);
         if no_capture {
             SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
         }
