@@ -39,7 +39,7 @@ A fleet is a group of players in the game. The fleet pages are for players who l
 
 To start, open the settings, choose "Members" and log in the character that leads the fleet; the others need no login. The login opens the EVE website in your browser. It shows the application name PochvenFleetMaker, because this program uses the same registration as [PochvenFleetMaker](https://github.com/EasyK0/PochvenFleetMaker), a separate program for the same job. One button takes over its logins, groups and layouts. Use only one of the two programs at a time.
 
-Once a character is logged in, these shortcuts work, also in other programs: Ctrl+Alt+F8 kicks the chosen group, F9 invites it back, F10 invites all and F11 arranges the fleet. You can change them on the page "Characters and shortcuts".
+Once a character is logged in, these shortcuts work, also in other programs: Ctrl+Alt+F8 kicks the chosen group, Ctrl+Alt+F9 invites it back, Ctrl+Alt+F10 invites all and Ctrl+Alt+F11 arranges the fleet. You can change them on the page "Characters and shortcuts".
 
 The game sets some limits: only the fleet boss can invite and kick, every invited pilot has to press "Accept" in the game, and a character that charges for contact (CSPA charge) cannot be invited this way.
 
@@ -88,7 +88,7 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-The end-to-end tests need Python. They start the program with made-up game windows and a made-up game server and use it like a player. They take over the screen, mouse and keyboard for about 25 minutes, so close the game first. `-k <name>` runs only the tests with this name, `-part 0/4` a quarter of them.
+The end-to-end tests need Python. They start the program with made-up game windows and a made-up game server and use it like a player. They take over the screen, mouse and keyboard for about 25 minutes, so close the game first. `-k <name>` runs only the tests with this name, `-part 0/4` a quarter of them. On GitHub they run only when started by hand (Actions > Tests > Run workflow).
 
 ```
 cargo build
