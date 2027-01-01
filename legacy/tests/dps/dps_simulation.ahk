@@ -102,6 +102,7 @@ interval := span / (c.ticks - 1)
 return Round(c.total / Max(1, span + interval)) " DPS"
 }
 }
+; Usage: dps_simulation.ahk <out dir>
 dir := A_Args[1]
 EVE_GameLog.Dir := dir
 day := FormatTime(A_NowUTC, "yyyyMMdd")

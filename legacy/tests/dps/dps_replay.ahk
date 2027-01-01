@@ -102,7 +102,7 @@ interval := span / (c.ticks - 1)
 return Round(c.total / Max(1, span + interval)) " DPS"
 }
 }
-; Usage: replay.ahk <source gamelog> <out dir> <delay s> <label>
+; Usage: dps_replay.ahk <source gamelog> <out dir> <delay s> <label>
 src := A_Args[1], dir := A_Args[2], delay := Integer(A_Args[3]), label := A_Args[4]
 EVE_GameLog.Dir := dir
 txt := FileRead(src, "UTF-8")
