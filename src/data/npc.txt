@@ -1,6 +1,6 @@
 # NPC names for the alerts, one per line. From the EVE-X-Preview by khivus (MIT), which made the general list from
 # the EVE Ref reference data of 2026-09-10 (https://docs.everef.net/datasets/reference-data). Game data belongs to CCP hf.
-# Compared with the static data of CCP of 2026-12-17: new names are at the end of the general list. To be repeated before a release.
+# Compared with the static data of CCP of 2026-12-17: new names are at the end of the general list.
 [faction]
 Domination Cherubim
 Domination Commander

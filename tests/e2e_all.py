@@ -1,7 +1,5 @@
-"""Runs all end-to-end tests: the ones here (settings window, alerts, groups, mouse actions) and the ones of e2e.py.
-
-  cargo build && cargo build --example fake_client && python tests/e2e_all.py [exe] [-k ...] [-not ...] [-from ...]
-"""
+"""Runs all end-to-end tests: the ones here (settings window, alerts, groups, mouse actions) and the ones of e2e.py,
+which also says how to start them."""
 import base64
 import e2e
 from e2e import *
@@ -1096,7 +1094,7 @@ def t_dps_order_and_types(w):
         log.write('\r\n'.join([hit(700, 'from', 'Scourge Heavy Missile'), f'[ {log.now()} ] {hit(900, "to")}'])); until(lambda: ink(w, NAMES[1], 'FFFFFF', 1), 'DPS', 1.5); time.sleep(0.15); look[order, types, seconds] = frozenset(ink(w, NAMES[1], 'FFFFFF', 1)); w.stop(); time.sleep(1.1)
     assert len(set(look.values())) == 4 and columns(look[1, 0, 10]) == columns(look[2, 0, 10]), {k: (len(v), columns(v)) for k, v in look.items()}
 
-# ---------------------------------------------------------------- options that had no test yet
+# ---------------------------------------------------------------- more options, the tray menu and bad timing
 
 def t_always_on_top(w):
     for top in (1, 0):

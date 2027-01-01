@@ -3,7 +3,7 @@ the program is started with made-up game windows and used like a player would.
 
   cargo build && cargo build --example fake_client && python tests/e2e_all.py [exe] [-k part_of_a_test_name] [-not part_of_a_test_name] [-from test_name] [-part 0/4]
 
-Takes over the screen, mouse and keyboard for a few minutes. Close the game first.
+Takes over the screen, mouse and keyboard for about 25 minutes. Close the game first.
 Keys are only sent while a made-up window is active, so nothing is typed into other programs.
 """
 import contextlib, ctypes as C, json, os, shutil, subprocess, sys, tempfile, time, traceback
