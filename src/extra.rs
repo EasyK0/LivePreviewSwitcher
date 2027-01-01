@@ -56,7 +56,7 @@ pub struct Extra {
     pub anonymous: bool,
     pub aliases: Vec<String>,
     pub labels: HashMap<String, String>, // by lowercase name
-    pub border_clear_delay: Option<u32>,
+    pub border_clear_delay: u32,
     pub alert_layout: i32, // 1 = inside the active border, 2 = around it, 3 = instead of it
     pub locked: bool,
     pub auto_save: bool,
@@ -237,7 +237,7 @@ impl Extra {
             anonymous: flag(LOOK, "AnonymizeThumbnails"),
             aliases: text(s.get(&["p", LOOK, "AnonymousNames"])).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect(),
             labels: label_rows(s).into_iter().filter(|(n, l)| !n.is_empty() && !l.is_empty()).map(|(n, l)| (n.to_lowercase(), l)).collect(),
-            border_clear_delay: Some(number(LOOK, "UnfocusedBorderClearDelay", 0, 60_000) as u32),
+            border_clear_delay: number(LOOK, "UnfocusedBorderClearDelay", 0, 60_000) as u32,
             alert_layout: number(LOOK, "EventActiveBorderMode", 1, 3),
             locked: flag(BEHAVIOR, "LockThumbnailPositions"),
             auto_save: flag(BEHAVIOR, "AutoSaveThumbnailPositions"),

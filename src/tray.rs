@@ -206,7 +206,9 @@ fn optional(a: &app::App) -> Vec<(&'static str, usize, bool)> {
         };
         // a command that was switched on by hotkey must be here to switch it off
         let stuck = checked && matches!(id, SUSPEND | SUSPEND_ALL | HIDE | CLICK_THROUGH);
-        if if name.is_empty() { list.last().is_some_and(|l| !l.0.is_empty()) } else { stuck || a.extra().tray.contains(name) } {
+        // a separator only after a command
+        let wanted = if name.is_empty() { list.last().is_some_and(|l| !l.0.is_empty()) } else { stuck || a.extra().tray.contains(name) };
+        if wanted {
             list.push((name, id, checked));
         }
     }

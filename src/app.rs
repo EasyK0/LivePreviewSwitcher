@@ -768,10 +768,8 @@ impl App {
             self.timer(TIMER_HIDE, 500);
         }
         let since = self.unfocused.get_or_insert_with(Instant::now).elapsed();
-        if let Some(delay) = self.cfg.extra.border_clear_delay
-            && !self.lit.is_null()
-            && (since >= Duration::from_millis(delay as u64) || !self.cfg.highlight)
-        {
+        let delay = Duration::from_millis(self.cfg.extra.border_clear_delay as u64);
+        if !self.lit.is_null() && (since >= delay || !self.cfg.highlight) {
             self.lit = null_mut();
             self.update_borders();
         }
@@ -1770,7 +1768,8 @@ impl App {
                 let o = window_rect(self.clients[*n].thumb);
                 *n != i && !self.never_shown(*n) && if kept { place::covered(r, &[o]) } else { place::overlap(&r, &o) }
             };
-            if (if empty { login } else { named && self.saved_place(i).is_none() }) && new.iter().any(in_the_way) {
+            let may_move = if empty { login } else { named && self.saved_place(i).is_none() };
+            if may_move && new.iter().any(in_the_way) {
                 self.auto_place(i);
             }
         }
