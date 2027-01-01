@@ -286,7 +286,8 @@ def t_draft_and_program(w):
 
 
 def t_rows_that_move(w):
-    """The click that ends the input must hit the row it was meant for, also when rows move or go away."""
+    """The click that ends the input must hit the row it was meant for, also when rows move or go
+    away."""
     s = new(Thumbnail_Visibility={"Bob Hill": 1, "Cid Lane": 1})
     s["_Profiles"]["T"]["Hotkey Groups"]["Main"]["Characters"] = ["Ann", "Bob", "Cid"]
     w.start(s)
@@ -341,7 +342,8 @@ def t_rows_that_move(w):
 
 
 def t_apply_leaves_the_clients(w):
-    """Saved positions come back after a login, a reload and with another profile, not with every changed setting."""
+    """Saved positions come back after a login, a reload and with another profile, not with every
+    changed setting."""
     place = dict(x=333, y=222, width=700, height=400, IsMaximized=0)
     s = new(
         Client_Possitions={n: place for n in NAMES[:2]},
@@ -390,7 +392,8 @@ def t_rename_profile(w):
 
 
 def t_profile_with_the_name_of_a_deleted_one(w):
-    """The profile in use is deleted, and another one gets its name: it is not the same profile, so its places count."""
+    """The profile in use is deleted, and another one gets its name: it is not the same profile, so
+    its places count."""
     s = new()
     s["_Profiles"]["Other"] = json.loads(json.dumps(s["_Profiles"]["T"]))
     places = s["_Profiles"]["Other"]["Thumbnail Positions"] = {
@@ -519,7 +522,8 @@ def t_input_next_to_a_box(w):
 
 
 def t_menu_waits_for_a_choice(w):
-    """With no room below it a menu opens over the mouse. Letting go of the button must not choose something."""
+    """With no room below it a menu opens over the mouse. Letting go of the button must not choose
+    something."""
     w.start(new())
     s = Gui(w)
     menu = lambda: any(map(visible, wins("#32768", w.app.pid)))
@@ -549,7 +553,8 @@ def t_menu_waits_for_a_choice(w):
 
 
 def spot(s, act, dx=None, dy=None):
-    """A point of an item on the screen, its middle by default. The window goes below the thumbnails first."""
+    """A point of an item on the screen, its middle by default. The window goes below the thumbnails
+    first."""
     u.SetWindowPos(s.h, None, 40, 180, 1180, 800, 4)
     x, y, a, b, *_ = s.scroll_to(act)
     p = W.POINT(
@@ -561,7 +566,8 @@ def spot(s, act, dx=None, dy=None):
 
 
 def t_held_key_after_its_modifier(w):
-    """Ctrl+F13 is the group, F13 a character. Ctrl is let go before F13, which goes on repeating."""
+    """Ctrl+F13 is the group, F13 a character. Ctrl is let go before F13, which goes on
+    repeating."""
     w.start(new())
     w.focus(w.clients[NAMES[1]])
     key("ctrl", True)
@@ -778,7 +784,8 @@ def busy(h, ms):
 
 
 def t_loading_and_minimized(w):
-    """Commands wait in a client that is loading. The one chosen last stays open, and nothing takes the focus back."""
+    """Commands wait in a client that is loading. The one chosen last stays open, and nothing takes
+    the focus back."""
     s = base(MinimizeInactiveClients=1)
     s["_Profiles"]["T"]["Thumbnails Behavior"] = dict(ThumbnailPollingInterval=1000)
     w.start(s)
@@ -804,7 +811,8 @@ def t_loading_and_minimized(w):
 
 
 def t_slow_clients_and_fast_presses(w):
-    """Minimized clients that open late come to the front by themselves. They neither keep the front nor count as the place in the group."""
+    """Minimized clients that open late come to the front by themselves. They neither keep the front
+    nor count as the place in the group."""
     import random
 
     r = random.Random(3)
@@ -839,7 +847,8 @@ def t_slow_clients_and_fast_presses(w):
 
 
 def t_press_while_no_window_is_in_front(w):
-    """That is so for a moment while a client opens late. The press still goes on from the client chosen last."""
+    """That is so for a moment while a client opens late. The press still goes on from the client
+    chosen last."""
     s = base()
     s["_Profiles"]["T"]["Hotkey Groups"]["Main"]["Characters"] = NAMES
     w.start(s)
@@ -881,7 +890,8 @@ def t_back_to_a_client_that_is_being_minimized(w):
 
 
 def t_left_before_it_is_minimized(w):
-    """A client that hangs and is left again with a click on another window does not come back to the front when it wakes up."""
+    """A client that hangs and is left again with a click on another window does not come back to
+    the front when it wakes up."""
     s = base(MinimizeInactiveClients=1, Dont_Minimize_Clients=[NAMES[0]])
     s["_Profiles"]["T"]["Hotkey Groups"]["Main"]["Characters"] = NAMES
     w.start(s)
@@ -964,7 +974,8 @@ def t_close_all_while_loading(w):
 
 
 def t_switch_that_did_not_come(w):
-    """The client is loading, so the player goes on in the old one: that is the active client, which is not closed."""
+    """The client is loading, so the player goes on in the old one: that is the active client, which
+    is not closed."""
     s = new(
         Hotkeys_Settings=dict(Close_All_EVE_Win_Hotkey="F18"),
         Client_Settings=dict(dontCloseActiveClient=1),
@@ -1261,7 +1272,8 @@ def t_profiles(w):
 
 
 def t_without_a_name(w):
-    """Older versions could make a profile and a group without a name: they can be chosen and get one."""
+    """Older versions could make a profile and a group without a name: they can be chosen and get
+    one."""
     s = new()
     s["_Profiles"][""] = json.loads(json.dumps(s["_Profiles"]["T"]))
     s["_Profiles"][""]["Hotkey Groups"][""] = dict(
@@ -1286,7 +1298,8 @@ def t_without_a_name(w):
 
 
 def t_profile_behind_a_dialog(w):
-    """The profile changes by shortcut while a color is being chosen: the color is not for the other profile."""
+    """The profile changes by shortcut while a color is being chosen: the color is not for the other
+    profile."""
     s = new()
     s["_Profiles"]["Other"] = json.loads(json.dumps(s["_Profiles"]["T"]))
     s["_Profiles"]["Other"]["ActivationHotkey"] = "F21"
@@ -1457,7 +1470,8 @@ def t_quick_group(w):
 
 
 def t_quick_group_keeps_places(w):
-    """After the Quick Group a group goes on from the client before it, also from a clicked one, but not after a click on another client."""
+    """After the Quick Group a group goes on from the client before it, also from a clicked one, but
+    not after a click on another client."""
     w.start(
         new(Hotkeys_Settings=dict(QuickGroupHotkey="F17", QuickGroupResetsPosition=0))
     )
@@ -1610,7 +1624,8 @@ def t_switches_by_hotkey(w):
 
 
 def t_smooth_wheel(w):
-    """A smooth wheel or a touchpad sends a notch in small parts: one switch for each notch, and the game gets nothing of it."""
+    """A smooth wheel or a touchpad sends a notch in small parts: one switch for each notch, and the
+    game gets nothing of it."""
     s = base()
     s["_Profiles"]["T"]["Hotkey Groups"]["Main"].update(
         Characters=NAMES, ForwardsHotkey="^WheelDown", BackwardsHotkey="^WheelUp"
@@ -1676,7 +1691,8 @@ def arrow(h, vk):
 
 
 def t_slider_and_arrows(w):
-    """A slider follows the mouse and the arrow keys. The small arrows and the arrow keys in a field change a number by one and stop at the end."""
+    """A slider follows the mouse and the arrow keys. The small arrows and the arrow keys in a field
+    change a number by one and stop at the end."""
     w.start(new())
     s = Gui(w)
     w.focus(s.h)
@@ -1727,7 +1743,8 @@ def t_slider_and_arrows(w):
 
 
 def t_scroll_bar_and_keys(w):
-    """The bar at the side goes with the mouse to the end and back, the keys scroll too. Ctrl+F searches, Tab and Shift+Tab go to the next and the last field."""
+    """The bar at the side goes with the mouse to the end and back, the keys scroll too. Ctrl+F
+    searches, Tab and Shift+Tab go to the next and the last field."""
     w.start(new())
     s = Gui(w)
     u.SetWindowPos(s.h, None, 0, 0, 1000, 600, 0x14)
@@ -1798,7 +1815,8 @@ def t_scroll_bar_and_keys(w):
 
 
 def t_positions_at_once(w):
-    """The buttons that save where thumbnails and clients are, and the one that brings thumbnails back."""
+    """The buttons that save where thumbnails and clients are, and the one that brings thumbnails
+    back."""
     s = new()
     s["_Profiles"]["T"]["Thumbnail Positions"][NAMES[1]]["x"] = 9000
     w.start(s)
@@ -1897,7 +1915,8 @@ def middle(h):
 
 
 def t_saved_position_in_the_background(w):
-    """A client that gets its saved place, also a maximized one, does not come in front of the one in use."""
+    """A client that gets its saved place, also a maximized one, does not come in front of the one
+    in use."""
     a, b = w.clients[NAMES[0]], w.clients[NAMES[1]]
     x, y, *_ = rect(a)
     for big in (1, 0):
@@ -2029,7 +2048,8 @@ def box(w):
 
 
 def t_exit_question_in_front(w):
-    """The question about changes that are not applied yet is in front of the game, and there is only one."""
+    """The question about changes that are not applied yet is in front of the game, and there is
+    only one."""
     s = new(Hotkeys_Settings=dict(Exit_Program_Hotkey="F23"))
     w.start(s)
     s = Gui(w)
@@ -2061,7 +2081,8 @@ def t_exit_question_in_front(w):
 
 
 def t_slow_disk(w):
-    """The program goes on while Windows still writes the settings, saves what is changed meanwhile, and waits for it at the end."""
+    """The program goes on while Windows still writes the settings, saves what is changed meanwhile,
+    and waits for it at the end."""
     k = C.WinDLL("kernel32", use_last_error=True)
     k.CreateFileW.restype = k.CreateEventW.restype = W.HANDLE
     k.DeviceIoControl.argtypes = [
@@ -2328,7 +2349,8 @@ def t_mouse_actions(w):
 
 
 def t_action_with_both_buttons(w):
-    """The right button comes first and begins to move the thumbnail; the action of both buttons counts all the same, but not after a real move."""
+    """The right button comes first and begins to move the thumbnail; the action of both buttons
+    counts all the same, but not after a real move."""
     w.start(
         new(
             Thumbnails_Interactions=dict(
@@ -2498,7 +2520,8 @@ def t_move_all(w):
 
 
 def t_places_when_a_row_is_full(w):
-    """The start position near the corner has two places. The other thumbnails go to the rest of the screen, not on top of each other."""
+    """The start position near the corner has two places. The other thumbnails go to the rest of the
+    screen, not on top of each other."""
     s = new()
     s["_Profiles"]["T"]["Thumbnail Positions"] = {}
     W_, H = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
@@ -2515,7 +2538,8 @@ def t_places_when_a_row_is_full(w):
 
 
 def t_login_while_moving_all(w):
-    """A character that logs in while all thumbnails are being moved gets its saved place and keeps it."""
+    """A character that logs in while all thumbnails are being moved gets its saved place and keeps
+    it."""
     s = new(Thumbnails_Behavior=dict(AutoSaveThumbnailPositions=1))
     s["_Profiles"]["T"]["Thumbnail Positions"]["Elin Marsh"] = dict(
         x=900, y=600, width=260, height=150
@@ -2551,7 +2575,8 @@ def t_login_while_moving_all(w):
 
 
 def t_closed_while_moving_all(w):
-    """When the client of the held thumbnail closes, the others stay where they are, also when the mouse comes back later."""
+    """When the client of the held thumbnail closes, the others stay where they are, also when the
+    mouse comes back later."""
     w.start(looks())
     w.focus(w.clients[NAMES[0]])
     x, y = w.center(NAMES[1])
@@ -2640,7 +2665,8 @@ def t_logout(w):
 
 
 def t_same_character_again(w):
-    """A thumbnail moved by hand but not saved stays there when the character logs out and in again, also when it covers a bit of the next one."""
+    """A thumbnail moved by hand but not saved stays there when the character logs out and in again,
+    also when it covers a bit of the next one."""
     s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1))
     s["_Profiles"]["T"]["Thumbnail Positions"] = {}
     w.start(s)
@@ -2674,7 +2700,8 @@ def t_same_character_again(w):
 
 
 def t_places_of_offline_characters(w):
-    """A new character does not get the place of one that is not running. Saved, both would be at the same place."""
+    """A new character does not get the place of one that is not running. Saved, both would be at
+    the same place."""
     s = new(Thumbnails_Behavior=dict(AutoSaveThumbnailPositions=1))
     s["_Profiles"]["T"]["Thumbnail Positions"] = {}
     w.start(s)
@@ -2696,7 +2723,8 @@ def t_places_of_offline_characters(w):
 
 
 def t_login_screen_moved_by_hand(w):
-    """A login screen that was moved stays there when a character without a saved place logs in, but not at the place of another character."""
+    """A login screen that was moved stays there when a character without a saved place logs in, but
+    not at the place of another character."""
     s = new()
     s["_Profiles"]["T"]["Thumbnail Positions"] = {
         "Elin Marsh": dict(x=700, y=300, width=250, height=140)
@@ -2730,7 +2758,8 @@ def t_login_screen_moved_by_hand(w):
 
 
 def t_start_position_outside(w):
-    """The start position is on a monitor that is gone, and login screens are not placed: the character comes to the screen when it logs in."""
+    """The start position is on a monitor that is gone, and login screens are not placed: the
+    character comes to the screen when it logs in."""
     s = new(Thumbnails_Behavior=dict(ShiftThumbsForLoginScreen=0))
     s["_Profiles"]["T"]["Thumbnail Positions"] = {}
     s["global_Settings"]["ThumbnailStartLocation"] = dict(
@@ -2750,7 +2779,8 @@ def t_start_position_outside(w):
 
 
 def t_only_the_new_one_needs_room(w):
-    """A thumbnail without a saved place covers a bit of a saved one. It stays when a third character comes that stands elsewhere, and goes when one comes to its place."""
+    """A thumbnail without a saved place covers a bit of a saved one. It stays when a third
+    character comes that stands elsewhere, and goes when one comes to its place."""
     s = new()
     p = s["_Profiles"]["T"]["Thumbnail Positions"] = {
         n: dict(x=x, y=y, width=250, height=140)
@@ -2783,7 +2813,8 @@ def t_only_the_new_one_needs_room(w):
 
 
 def t_place_taken_meanwhile(w):
-    """Login screens have no thumbnail. Somebody else got the place of the character that logs in again."""
+    """Login screens have no thumbnail. Somebody else got the place of the character that logs in
+    again."""
     s = new(
         Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1),
         Thumbnail_Visibility={"": 1},
@@ -2868,7 +2899,8 @@ def t_hung_client(w):
 
 
 def t_neighbours_stay(w):
-    """A character that comes back to its own place moves nobody, and its login screen goes only when it is covered."""
+    """A character that comes back to its own place moves nobody, and its login screen goes only
+    when it is covered."""
     s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1))
     s["global_Settings"]["ThumbnailSnap"] = 0
     s["_Profiles"]["T"]["Thumbnail Positions"] = {
@@ -2905,7 +2937,8 @@ def t_neighbours_stay(w):
 
 
 def t_order_after_apply(w):
-    """A new start size keeps the order of the thumbnails without a saved place, whatever client was used last."""
+    """A new start size keeps the order of the thumbnails without a saved place, whatever client was
+    used last."""
     s = new()
     s["_Profiles"]["T"]["Thumbnail Positions"] = {}
     w.start(s)
@@ -2938,7 +2971,7 @@ def t_order_after_apply(w):
 
 
 def t_reset_sizes_unsaved(w):
-    """ "Reset sizes" also for a size that was changed with the mouse and never saved."""
+    """The button "Reset sizes" also for a size that was changed with the mouse and never saved."""
     w.start(new())
     w.focus(w.clients[NAMES[0]])
     s = Gui(w)
@@ -2993,7 +3026,8 @@ def t_reset_sizes_unsaved(w):
 
 
 def t_row_without_free_places(w):
-    """Without the search for free places the next one goes one further, but a login screen in the row stays when somebody logs in there."""
+    """Without the search for free places the next one goes one further, but a login screen in the
+    row stays when somebody logs in there."""
     s = new(
         Thumbnails_Behavior=dict(
             ShiftThumbsCollisionCheck=0,
@@ -3020,7 +3054,8 @@ def t_row_without_free_places(w):
 
 
 def t_start_position_and_login_screens(w):
-    """A new start position does not move a login screen that keeps the saved place of its character."""
+    """A new start position does not move a login screen that keeps the saved place of its
+    character."""
     s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1))
     w.start(s)
     r = rect(w.thumbs()[NAMES[1]])
@@ -3035,7 +3070,8 @@ def t_start_position_and_login_screens(w):
 
 
 def t_login_screens_shown_again(w):
-    """The login screen of a character with a saved place goes there, and nobody makes room for it somewhere else."""
+    """The login screen of a character with a saved place goes there, and nobody makes room for it
+    somewhere else."""
     s = new(
         Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1),
         Thumbnail_Visibility={"": 1},
@@ -3059,7 +3095,8 @@ def t_login_screens_shown_again(w):
 
 
 def t_login_screen_pushed_aside(w):
-    """A login screen that is not at the place of its character does not cover others, and the character keeps its saved place."""
+    """A login screen that is not at the place of its character does not cover others, and the
+    character keeps its saved place."""
     X, Y = NAMES[0], "Finn Tarrow"
     P = dict(x=20, y=20, width=260, height=150)
     s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1))
@@ -3098,7 +3135,8 @@ def t_login_screen_pushed_aside(w):
 
 
 def t_login_screen_of_a_replaced_client(w):
-    """The character is logged in on another client: the old one goes back to the login screen and does not stay behind the new one."""
+    """The character is logged in on another client: the old one goes back to the login screen and
+    does not stay behind the new one."""
     s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1))
     w.start(s)
     a, X = w.clients[NAMES[0]], NAMES[0]
@@ -3125,7 +3163,8 @@ def t_login_screen_of_a_replaced_client(w):
 
 
 def t_window_made_again(w):
-    """A new window right after another one was closed takes its place, although the old thumbnail is still there for a moment."""
+    """A new window right after another one was closed takes its place, although the old thumbnail
+    is still there for a moment."""
     w.start(new())
     a = w.client("EVE")
     until(lambda: "" in w.thumbs(), "login screen")
@@ -3146,7 +3185,8 @@ def t_window_made_again(w):
 
 
 def t_places_of_programs(w):
-    """Programs keep their turn in the row, and their place belongs to the line of the list that their title fits."""
+    """Programs keep their turn in the row, and their place belongs to the line of the list that
+    their title fits."""
     o = w.client("My notes", w.other)
     s = new()
     s["_Profiles"]["T"]["Thumbnail Positions"] = {}
@@ -3190,7 +3230,8 @@ def t_places_of_programs(w):
 
 
 def t_login_screens_after_reload(w):
-    """A login screen without a place makes room for one that has a place, and a place of somebody who is not running is not saved for another."""
+    """A login screen without a place makes room for one that has a place, and a place of somebody
+    who is not running is not saved for another."""
     A, Z = NAMES[0], "Zed Quill"
     s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1))
     s["_Profiles"]["T"]["Thumbnail Positions"] = {
@@ -3228,7 +3269,8 @@ def place_of(a, b):
 
 
 def t_login_screen_goes_back(w):
-    """Reload with two login screens: the one with a saved place gets it, although the other one comes first."""
+    """Reload with two login screens: the one with a saved place gets it, although the other one
+    comes first."""
     s = new(Thumbnails_Behavior=dict(PreserveThumbPosOnLogout=1))
     s["_Profiles"]["T"]["Thumbnail Positions"] = {
         n: dict(x=20 + 300 * i, y=60 + 200 * (i > 0), width=250, height=140)
@@ -3301,7 +3343,8 @@ def t_buttons_one_after_the_other(w):
 
 
 def t_active_one_comes_back(w):
-    """The hidden thumbnail of the active client comes back when EVE is left, also when somebody logs in at that moment."""
+    """The hidden thumbnail of the active client comes back when EVE is left, also when somebody
+    logs in at that moment."""
     s = new(Thumbnails_Behavior=dict(HideThumbForActiveWin=1))
     s["_Profiles"]["T"]["Thumbnail Settings"]["HideThumbnailsOnLostFocus"] = 0
     o = w.client("Other program", w.other)
@@ -3315,7 +3358,8 @@ def t_active_one_comes_back(w):
 
 
 def t_pile_of_login_screens(w):
-    """Without the search for free places: login screens in a pile go to places of their own when somebody logs in there."""
+    """Without the search for free places: login screens in a pile go to places of their own when
+    somebody logs in there."""
     s = new(
         Thumbnails_Behavior=dict(
             ShiftThumbsCollisionCheck=0, ShiftThumbsForLoginScreen=0
@@ -3345,7 +3389,8 @@ def t_pile_of_login_screens(w):
 
 
 def t_recover_login_screen(w):
-    """ "Bring back" for a login screen counts for its character too. Only the thumbnail that was moved is saved after a drag."""
+    """The button "Bring back" for a login screen counts for its character too. Only the thumbnail
+    that was moved is saved after a drag."""
     s = new(
         Thumbnails_Behavior=dict(
             PreserveThumbPosOnLogout=1, AutoSaveThumbnailPositions=1
@@ -3381,7 +3426,8 @@ def t_recover_login_screen(w):
 
 
 def t_test_thumbnail_minimized(w):
-    """A setting changed in the tray menu while the settings window with the test thumbnail is minimized."""
+    """A setting changed in the tray menu while the settings window with the test thumbnail is
+    minimized."""
     w.start(new())
     s = Gui(w)
     s.click("Test")
@@ -3534,7 +3580,8 @@ def t_other_programs(w):
 
 
 def t_changed_application_group(w):
-    """The place in a group is one in the list as it was: a changed list starts at its first program again."""
+    """The place in a group is one in the list as it was: a changed list starts at its first program
+    again."""
     h = [w.client(n, w.other) for n in ("My notes", "Second notes", "Third notes")]
     s = new(Hotkeys_Settings=dict(KeepGroupsPositions=1))
     s["_Profiles"]["T"]["Non-EVE Applications"] = dict(
@@ -3603,7 +3650,8 @@ def t_switched_on_alert(w):
 
 
 def t_log_folder(w):
-    """The folder above the logs works too, and one that is not there or has no logs is told on the page. Taken out again, nothing is read from it."""
+    """The folder above the logs works too, and one that is not there or has no logs is told on the
+    page. Taken out again, nothing is read from it."""
     auto = w.logs
     other = os.path.join(w.dir, "other", "logs")
     shutil.copytree(w.logs, other)
@@ -3650,7 +3698,8 @@ def t_log_folder(w):
 
 
 def t_log_folder_on_a_computer_that_is_off(w):
-    """Windows gives up after 20 seconds; the settings window and the shortcuts do not wait for it."""
+    """Windows gives up after 20 seconds; the settings window and the shortcuts do not wait for
+    it."""
     w.start(new(Game_Logs_Monitoring=dict(gameLogsDirectory=r"\\192.0.2.1\logs")))
     s = Gui(w)
     start = time.time()
@@ -3696,7 +3745,8 @@ def t_alerts(w):
     until(lambda: edge(w, NAMES[1]) != "2196F3", "it ends")
     assert edge(w, NAMES[2]) != "2196F3"
     log.write(
-        "(combat) <color=0xffffffff><b>Warp scramble attempt</b> <color=0x77ffffff><font size=10>from</font> <b>Test Pilot</b> <font size=10>to <b>you!</b>"
+        "(combat) <color=0xffffffff><b>Warp scramble attempt</b> "
+        "<color=0x77ffffff><font size=10>from</font> <b>Test Pilot</b> <font size=10>to <b>you!</b>"
     )
     until(lambda: edge(w, NAMES[1]) == "F2FF00", "second alert")
     w.tap("f14")
@@ -3731,7 +3781,8 @@ def t_alert_on_a_busy_computer(w):
 
 
 def t_alerts_at_once(w):
-    """Two alerts in one reading: both are heard, each kind once. A sound that is not there is told in the log."""
+    """Two alerts in one reading: both are heard, each kind once. A sound that is not there is told
+    in the log."""
     s = new(
         Game_Logs_Monitoring=dict(
             monitoredEvents=events(
@@ -3763,7 +3814,8 @@ def t_alerts_at_once(w):
 
 
 def t_hidden_active_thumbnail(w):
-    """It comes back while another program is active, so an alert is seen, and while the client is minimized."""
+    """It comes back while another program is active, so an alert is seen, and while the client is
+    minimized."""
     s = new(
         Thumbnails_Behavior=dict(HideThumbForActiveWin=1),
         Game_Logs_Monitoring=dict(
@@ -3795,7 +3847,8 @@ def t_hidden_active_thumbnail(w):
 
 
 def t_alert_ends_on_return(w):
-    """Also when the client was the one used last. An alert nobody saw does not hold back the next one."""
+    """Also when the client was the one used last. An alert nobody saw does not hold back the next
+    one."""
     s = new(
         Game_Logs_Monitoring=dict(
             monitoredEvents=events(
@@ -3918,7 +3971,8 @@ def picture(h):
 
 
 def ink(w, name, color, part=None):
-    """Pixels of a color in a thumbnail without its border; part 0-2 = only the upper, middle or lower third."""
+    """Pixels of a color in a thumbnail without its border; part 0-2 = only the upper, middle or
+    lower third."""
     h = w.thumbs()[name]
     _, _, a, b = rect(h)
     return {
@@ -3958,7 +4012,10 @@ SCRAM = "(combat) <b>Warp scramble attempt</b> from <b>Test Pilot</b> to <b>you!
 
 
 def hit(damage, way, weapon="Gun"):
-    return f"(combat) <color=0xff00ffff><b>{damage}</b> <color=0x77ffffff><font size=10>{way}</font> <b><color=0xffffffff>Test Target</b><font size=10><color=0x77ffffff> - {weapon} - Hits"
+    return (
+        f"(combat) <color=0xff00ffff><b>{damage}</b> <color=0x77ffffff><font size=10>{way}</font> "
+        f"<b><color=0xffffffff>Test Target</b><font size=10><color=0x77ffffff> - {weapon} - Hits"
+    )
 
 
 def system(log, name):
@@ -3969,7 +4026,8 @@ def system(log, name):
 
 
 def t_alert_as_text(w):
-    """The text of an alert, in both ways to write on a thumbnail. It has priority when there is little room."""
+    """The text of an alert, in both ways to write on a thumbnail. It has priority when there is
+    little room."""
     for fit, color in ((1, "FFFFFF"), (0, "00FF80")):
         s = looks(
             dict(FitText=fit, ThumbnailTextColor=color, ThumbnailTextSize=16),
@@ -4059,7 +4117,8 @@ def t_own_text(w):
 
 
 def t_labels_and_other_names(w):
-    """A label, a made-up name and the name kept on the login screen are what the thumbnail really shows."""
+    """A label, a made-up name and the name kept on the login screen are what the thumbnail really
+    shows."""
     look = lambda n: ink(w, n, "FFFFFF", 0)
     start = lambda **k: (
         w.start(looks(**k)),
@@ -4263,7 +4322,8 @@ def t_inactive_borders(w):
 
 
 def t_inactive_border_after_leaving(w):
-    """Without a border around the active client its thumbnail is like the others as soon as another program is used."""
+    """Without a border around the active client its thumbnail is like the others as soon as another
+    program is used."""
     s = looks(
         dict(
             ShowClientHighlightBorder=0,
@@ -4397,7 +4457,8 @@ def t_shooting_stopped(w):
 
 
 def t_sound_settings(w):
-    """Which sounds are played: not again within the chosen time, none for the client in use, at most the chosen number at once."""
+    """Which sounds are played: not again within the chosen time, none for the client in use, at
+    most the chosen number at once."""
     logs = dict(
         monitoredEvents=events(gateJumped=dict(sound="no1.wav")),
         monitoringInterval=100,
@@ -4429,7 +4490,8 @@ def t_sound_settings(w):
 
 
 def t_alert_details(w):
-    """A double-click on an event opens its details. Color, sound and volume can be changed there and in the list."""
+    """A double-click on an event opens its details. Color, sound and volume can be changed there
+    and in the list."""
     c = looks(
         Game_Logs_Monitoring=dict(
             gameLogsMonitoringEnabled=1,
@@ -4517,7 +4579,8 @@ def t_alert_details(w):
 
 
 def t_first_alert_with_many_sounds(w):
-    """Keep the first alert, no pause between sounds: many equal lines in one reading are one sound."""
+    """Keep the first alert, no pause between sounds: many equal lines in one reading are one
+    sound."""
     s = looks(
         Game_Logs_Monitoring=dict(
             monitoredEvents=events(
@@ -4696,7 +4759,8 @@ def t_changes_behind_a_hidden_thumbnail(w):
 
 
 def t_hidden_borders_of_login_screens(w):
-    """While another program is in front login screens stay without a border, also the one used last."""
+    """While another program is in front login screens stay without a border, also the one used
+    last."""
     s = looks(dict(HideThumbnailsOnLostFocus=1, ShowAllColoredBorders=1))
     a, b = w.client("EVE"), w.client("EVE")
     w.clients.pop("EVE")
@@ -5113,7 +5177,8 @@ def t_released_while_busy(w):
 
 
 def t_closed_while_held(w):
-    """A client that closes while its thumbnail is held, or buttons that go away while one is held, stop no later click."""
+    """A client that closes while its thumbnail is held, or buttons that go away while one is held,
+    stop no later click."""
     c = looks()
     c["global_Settings"]["Fleet"] = dict(InviteAllButton=1, ArrangeButton=1)
     s, game = fleet(w, saved={}, settings=c)
@@ -5137,7 +5202,8 @@ def t_closed_while_held(w):
 
 
 def t_busy_taskbar(w):
-    """The thumbnails do not wait for a taskbar that is busy, like right after the logon. The icon comes later."""
+    """The thumbnails do not wait for a taskbar that is busy, like right after the logon. The icon
+    comes later."""
     if not os.environ.get("GITHUB_ACTIONS"):
         return  # not on a computer somebody works with
 
@@ -5193,7 +5259,8 @@ def t_pictures_one_after_another(w):
 
 
 def t_shared_colors(w):
-    """Profiles that share a section have the same colors, also after a change in one of them. Another profile keeps its own."""
+    """Profiles that share a section have the same colors, also after a change in one of them.
+    Another profile keeps its own."""
     s = looks()
     for i, n in enumerate(("Mining", "Own")):
         s["_Profiles"][n] = json.loads(json.dumps(s["_Profiles"]["T"]))
@@ -5225,7 +5292,8 @@ def t_shared_colors(w):
 
 
 def t_titles_of_programs(w):
-    """The title of another program in any spelling, and the hint to shorten the one of a second window."""
+    """The title of another program in any spelling, and the hint to shorten the one of a second
+    window."""
     o, p = w.client("My Notes", w.other), w.client("Second - 12:30", w.other)
     s = new()
     s["_Profiles"]["T"]["Non-EVE Applications"] = dict(
@@ -5253,7 +5321,8 @@ def t_titles_of_programs(w):
 
 
 def t_titles_that_overlap(w):
-    """Two lines of the list fit the same window: it belongs to the line that fits fewer windows, whatever comes first or was open first."""
+    """Two lines of the list fit the same window: it belongs to the line that fits fewer windows,
+    whatever comes first or was open first."""
 
     def lines(*titles):
         s = new()
@@ -5290,7 +5359,8 @@ def t_titles_that_overlap(w):
     until(lambda: len(w.thumbs()) == 6, "open again", 3)
     goes("f17", c)
     goes("f18", b)
-    # the general line has the longer text: the other one keeps its window and its place when they fit only this one
+    # the general line has the longer text: the other one keeps its window and its place when they
+    # fit only this one
     w.stop()
     rename(b, "Dotlan - Browser")
     rename(c, "Mail - Browser")
@@ -5319,7 +5389,8 @@ def t_titles_that_overlap(w):
 
 
 def t_who_is_next(w):
-    """Next logged-in character leaves out the excluded one and the Quick Group. One key for several: Quick Group, character, group."""
+    """Next logged-in character leaves out the excluded one and the Quick Group. One key for
+    several: Quick Group, character, group."""
     s = new(
         Hotkeys_Settings=dict(CycleEveryLoggedIn_Hotkey="F18", QuickGroupHotkey="F19")
     )
@@ -5360,7 +5431,8 @@ def t_who_is_next(w):
 
 
 def t_suspended_for_longer(w):
-    """Suspended shortcuts stay so with another profile and after Reload. The one of another program works."""
+    """Suspended shortcuts stay so with another profile and after Reload. The one of another program
+    works."""
     o = w.client("Notes", w.other)
     s = new(Non_EVE_Applications={})
     s["_Profiles"]["T"]["Non-EVE Applications"] = dict(
@@ -5395,7 +5467,8 @@ def t_suspended_for_longer(w):
 
 
 def t_minimize_and_maximize(w):
-    """Clients on the login screen are not minimized, the others after the chosen time. Maximized also by shortcut."""
+    """Clients on the login screen are not minimized, the others after the chosen time. Maximized
+    also by shortcut."""
     h = w.client("EVE")
     w.clients.pop("EVE")
     s = base(MinimizeInactiveClients=1, AlwaysMaximize=1)
@@ -5630,7 +5703,8 @@ def t_switch_while_moving(w):
 
 
 def t_drag_that_is_cut_off(w):
-    """Windows takes the mouse away in the middle of a move, as with Ctrl+Alt+Del, or the thumbnail is hidden: its new place is saved."""
+    """Windows takes the mouse away in the middle of a move, as with Ctrl+Alt+Del, or the thumbnail
+    is hidden: its new place is saved."""
     w.start(
         new(
             Thumbnails_Behavior=dict(AutoSaveThumbnailPositions=1),
@@ -5669,7 +5743,8 @@ def t_drag_that_is_cut_off(w):
 
 
 def t_button_held_while_the_profile_changes(w):
-    """The first key of a combination is let go when no shortcut needs the mouse any more: it does not count as held later."""
+    """The first key of a combination is let go when no shortcut needs the mouse any more: it does
+    not count as held later."""
     s = new()
     T = s["_Profiles"]["T"]
     s["_Profiles"]["Other"] = json.loads(json.dumps(T))
@@ -5699,7 +5774,8 @@ def t_button_held_while_the_profile_changes(w):
 
 
 def t_out_of_the_quick_group(w):
-    """A group goes on from the client in front, also when that one has just left the Quick Group."""
+    """A group goes on from the client in front, also when that one has just left the Quick
+    Group."""
     s = new(Hotkeys_Settings=dict(QuickGroupHotkey="F17", QuickGroupResetsPosition=0))
     s["_Profiles"]["T"]["Hotkey Groups"]["Main"]["Characters"] = NAMES
     w.start(s)
@@ -5805,7 +5881,8 @@ def protect(text):
 
 
 def fleet(w, inside=PILOTS[:3] + PILOTS[4:10], saved=None, settings=None):
-    """Starts with a made-up game server; `saved` = more for the file of the fleet, with a login of the boss."""
+    """Starts with a made-up game server; `saved` = more for the file of the fleet, with a login of
+    the boss."""
     w.game = FleetServer(inside)
     w.env["LPS_TEST_SERVER"] = w.game.url
     w.fleet = os.path.join(w.dir, "EVE-X-Preview-Fleet.json")
@@ -5999,7 +6076,8 @@ def on_screen(w):
 
 
 def push(h, n, of, out=False):
-    """Clicks button n of a window with `of` columns and rows; `out` = the mouse leaves it before the release."""
+    """Clicks button n of a window with `of` columns and rows; `out` = the mouse leaves it before
+    the release."""
     _, _, a, b = rect(h)
     x, y = (
         a * (2 * (n % of[0]) + 1) // (2 * of[0]),
@@ -6017,7 +6095,8 @@ LOOK = 'Choose(Path(["g", "Fleet", "ButtonLayout"])'
 
 
 def t_fleet_buttons(w):
-    """The shortcuts as buttons on the screen: off at first, kicking takes two clicks, four ways to arrange them."""
+    """The shortcuts as buttons on the screen: off at first, kicking takes two clicks, four ways to
+    arrange them."""
     s, game = fleet(
         w,
         saved=dict(
@@ -6110,7 +6189,8 @@ def t_fleet_buttons(w):
 
 
 def t_fleet_buttons_in_front(w):
-    """A button over a thumbnail stays in front of it, also when its client becomes the active one or another one starts, but not in front of a note."""
+    """A button over a thumbnail stays in front of it, also when its client becomes the active one
+    or another one starts, but not in front of a note."""
     c = looks()
     c["global_Settings"]["Fleet"] = dict(
         InviteAllButton=1, ButtonPlaces=dict(Together=dict(x=660, y=60))
@@ -6168,7 +6248,8 @@ def t_fleet_buttons_in_front(w):
 
 
 def t_apply_in_the_moment_of_a_login(w):
-    """A character that logs in just before Apply or a command of the tray menu gets its saved place, not that of the login screen."""
+    """A character that logs in just before Apply or a command of the tray menu gets its saved
+    place, not that of the login screen."""
     s = new(Thumbnails_Behavior=dict(ThumbnailPollingInterval=1000))
     s["_Profiles"]["T"]["Thumbnail Positions"]["Extra"] = dict(
         x=700, y=500, width=260, height=150
@@ -6194,7 +6275,8 @@ def t_apply_in_the_moment_of_a_login(w):
 
 
 def t_commands_right_after_a_login(w):
-    """A command that comes before the program has looked at the windows again (here once a second) knows who has just logged in."""
+    """A command that comes before the program has looked at the windows again (here once a second)
+    knows who has just logged in."""
     s = looks(
         Thumbnails_Behavior=dict(ThumbnailPollingInterval=1000),
         Client_Settings=dict(DontCloseClients=["Extra"]),
@@ -6279,7 +6361,8 @@ def t_commands_right_after_a_login(w):
 
 
 def t_settings_in_front(w):
-    """The settings window is in front of the thumbnails while it is used, behind the next client afterwards, and in front of the desktop."""
+    """The settings window is in front of the thumbnails while it is used, behind the next client
+    afterwards, and in front of the desktop."""
     s = new()
     s["_Profiles"]["T"]["Thumbnail Positions"]["Extra"] = dict(
         x=700, y=300, width=260, height=150
@@ -6356,7 +6439,8 @@ def t_settings_in_front(w):
 
 
 def t_fleet_buttons_moved(w):
-    """The buttons are moved like thumbnails, snap to each other, keep their place in all profiles and hide together with the thumbnails."""
+    """The buttons are moved like thumbnails, snap to each other, keep their place in all profiles
+    and hide together with the thumbnails."""
     c = new()
     c["global_Settings"]["Fleet"] = dict(
         KickGroupButton=1, ArrangeButton=1, ButtonLayout="separate"
@@ -6409,7 +6493,10 @@ def t_fleet_buttons_moved(w):
 
 QUICK = dict(monitoringInterval=100)
 BOUNTY = "(bounty) <font size=12><b><color=0xff00aa00>{} ISK</b><color=0x77ffffff> added to next bounty payout"
-MINED = "(mining) You mined <color=0xff8dc169>150</color> units of <color=0xffffffff>Veldspar</color> with a lost residue of <color=0xffff454b>50</color> units"
+MINED = (
+    "(mining) You mined <color=0xff8dc169>150</color> units of <color=0xffffffff>Veldspar</color> "
+    "with a lost residue of <color=0xffff454b>50</color> units"
+)
 
 
 def in_use(path):
@@ -6458,7 +6545,8 @@ def strip(w, name):
 
 
 def t_options_that_are_off(w):
-    """They cost nothing: no window, and nobody opens the logs of the game. Each option that needs them does."""
+    """They cost nothing: no window, and nobody opens the logs of the game. Each option that needs
+    them does."""
     log = Log(w, NAMES[1])
     settings = lambda **k: new(
         Game_Logs_Monitoring=QUICK, DPS_Monitoring=dict(outgoingDPSEnabled=0), **k
@@ -6489,7 +6577,8 @@ def t_options_that_are_off(w):
 
 
 def t_figures(w):
-    """ISK, ore, session time, CPU and memory: on a strip or as lines, and not on the active client if that is wanted."""
+    """ISK, ore, session time, CPU and memory: on a strip or as lines, and not on the active client
+    if that is wanted."""
     every = dict.fromkeys(
         (
             "bountyEnabled",
@@ -6585,7 +6674,8 @@ def t_figures(w):
 
 
 def t_client_list(w):
-    """A line for each client. A click switches, the thumbnails can be hidden meanwhile, and the place is kept."""
+    """A line for each client. A click switches, the thumbnails can be hidden meanwhile, and the
+    place is kept."""
     s = new(
         Client_List=dict(ShowClientList=1, HideThumbnails=1),
         Game_Logs_Monitoring=dict(
@@ -6654,7 +6744,8 @@ def t_client_list(w):
 
 
 def t_alert_history(w):
-    """The latest alerts, the newest one first. The same one again within a minute takes no second line. A click switches to the client."""
+    """The latest alerts, the newest one first. The same one again within a minute takes no second
+    line. A click switches to the client."""
     s = new(
         Alert_History=dict(ShowAlertHistory=1, Lines=3),
         Game_Logs_Monitoring=dict(
@@ -6736,7 +6827,8 @@ def t_alerts_of_one_reading(w):
 
 
 def t_lists_and_settings_window(w):
-    """The settings window is in front of the lists while it is used, or they could hide its buttons. More figures make the list wider."""
+    """The settings window is in front of the lists while it is used, or they could hide its
+    buttons. More figures make the list wider."""
     s = new(
         Client_List=dict(ShowClientList=1),
         Thumbnail_Figures=dict.fromkeys(
@@ -6765,7 +6857,8 @@ def t_lists_and_settings_window(w):
 
 
 def t_list_without_clients(w):
-    """Thumbnails that are hidden because of the client list come back when no client is left, and the list with it."""
+    """Thumbnails that are hidden because of the client list come back when no client is left, and
+    the list with it."""
     s = new(Client_List=dict(ShowClientList=1, HideThumbnails=1))
     s["_Profiles"]["T"]["Non-EVE Applications"] = dict(
         NonEVEHotkeys=dict(exe=["other.exe"], title=[""], hotkey=["F17"])
@@ -7021,7 +7114,8 @@ def t_newest_alert_and_minimize(w):
 
 
 def t_read_aloud(w):
-    """The voice of Windows is only loaded when an alert is read aloud. A computer without sound tells it in the log."""
+    """The voice of Windows is only loaded when an alert is read aloud. A computer without sound
+    tells it in the log."""
     told = lambda: (
         "could not be read aloud" in open(os.path.join(w.dir, "EVE-X-diag.log")).read()
     )
@@ -7277,7 +7371,8 @@ def t_fleet_no_answer(w):
 
 
 def t_fleet_marks_and_messages(w):
-    """Each list keeps its own marks. What went wrong is told, also while a setting waits for Apply."""
+    """Each list keeps its own marks. What went wrong is told, also while a setting waits for
+    Apply."""
     s, game = fleet(w, saved=dict(groups={"Out": [1005]}))
     x, y, *_ = rect(s.h)
     told = lambda: any('Muted("Kicked' in i[5] and i[4] == "Fixed" for i in s.items())
@@ -7311,7 +7406,8 @@ def t_fleet_marks_and_messages(w):
 
 
 def t_fleet_lists(w):
-    """Groups, folders, layouts and the history: select, invite, replace, delete, and names that exist already."""
+    """Groups, folders, layouts and the history: select, invite, replace, delete, and names that
+    exist already."""
     seat = lambda n, squad: dict(id=pid(n), role="squad_member", wing=0, squad=squad)
     s, game = fleet(
         w,
@@ -7483,7 +7579,8 @@ def t_fleet_full(w):
 
 
 def t_fleet_logins_and_old_connections(w):
-    """A browser keeps a connection to the login address open; the game server closes one that is not used."""
+    """A browser keeps a connection to the login address open; the game server closes one that is
+    not used."""
     import socket
 
     s, game = fleet(w)
@@ -7530,7 +7627,8 @@ def t_fleet_logins_and_old_connections(w):
 
 
 def t_fleet_layout_by_shortcut(w):
-    """Invite all and arrange the fleet by shortcut: straight into the seats of the layout, with a note about it."""
+    """Invite all and arrange the fleet by shortcut: straight into the seats of the layout, with a
+    note about it."""
     seat = lambda n, role, wing, squad: dict(
         id=pid(n), role=role, wing=wing, squad=squad
     )
@@ -7580,7 +7678,8 @@ def t_fleet_layout_by_shortcut(w):
 
 
 def t_random_options(w):
-    """Random switches of the settings and random use of the clients: thumbnails, borders, order and places must be what the settings say."""
+    """Random switches of the settings and random use of the clients: thumbnails, borders, order and
+    places must be what the settings say."""
     import random
 
     seed = int(os.environ.get("SEED") or time.time())
@@ -7906,7 +8005,10 @@ def t_random_options(w):
                 if not isinstance(v, (dict, list)) and str(opt(a, k)) != str(v)
             }
             raise AssertionError(
-                f"{e!r} after {done[-16:]} (seed {seed})\n      options {odd}\n      {p['T'].get('SharedSections')} {opt(T, 'ShowAllColoredBorders')} {p['T'][T]} {p['T']['Client Settings']}\n      rects {rects()}, front {title(fg() or 0)!r}"
+                f"{e!r} after {done[-16:]} (seed {seed})\n      options {odd}\n"
+                f"      {p['T'].get('SharedSections')} {opt(T, 'ShowAllColoredBorders')} "
+                f"{p['T'][T]} {p['T']['Client Settings']}\n"
+                f"      rects {rects()}, front {title(fg() or 0)!r}"
             ) from e
     seen = [
         k
@@ -7919,7 +8021,8 @@ def t_random_options(w):
 
 
 def t_random_settings(w):
-    """Random use of the settings window with a fleet for a while: no crash, and the program always answers."""
+    """Random use of the settings window with a fleet for a while: no crash, and the program always
+    answers."""
     import random
 
     seed = int(os.environ.get("SEED") or time.time())

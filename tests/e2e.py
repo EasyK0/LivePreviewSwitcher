@@ -1,7 +1,9 @@
 """End-to-end tests of thumbnails, switching and the settings file, and what e2e_all.py needs to run all tests:
 the program is started with made-up game windows and used like a player would.
 
-  cargo build && cargo build --example fake_client && python tests/e2e_all.py [exe] [-k part_of_a_test_name] [-not part_of_a_test_name] [-from test_name] [-part 0/4]
+  cargo build && cargo build --example fake_client && python tests/e2e_all.py
+
+It takes: [exe] [-k part_of_a_test_name] [-not part_of_a_test_name] [-from test_name] [-part 0/4]
 
 Takes over the screen, mouse and keyboard for about 25 minutes. Close the game first.
 Keys are only sent while a made-up window is active, so nothing is typed into other programs.
@@ -324,7 +326,8 @@ class World:
         )
 
     def keys(self, h):
-        # Windows hands only the release of the program's own unassigned key (vkE8) to the active window, as "alt-up" when that has no focus
+        # Windows hands only the release of the program's own unassigned key (vkE8) to the active window,
+        # as "alt-up" when that has no focus
         time.sleep(0.05)
         return [
             l
@@ -379,7 +382,8 @@ class World:
         until(
             lambda: not any(map(visible, wins("#32768", self.app.pid))),
             lambda: (
-                f"menu closed after a click on {text}; aimed {aim}, mouse at {at}, now {cursor()}, menus {[rect(h) for h in wins('#32768', self.app.pid)]}"
+                f"menu closed after a click on {text}; aimed {aim}, mouse at {at}, "
+                f"now {cursor()}, menus {[rect(h) for h in wins('#32768', self.app.pid)]}"
             ),
             1,
         )
@@ -787,7 +791,8 @@ def drag(w, frm, to, ctrl=False, both=False):
 
 
 def busy_drag(w, frm, to):
-    """The program is busy when the button is released, and the mouse has moved on before it looks."""
+    """The program is busy when the button is released, and the mouse has moved on before it
+    looks."""
     move(*frm)
     mouse(8)
     move(frm[0] + 10, frm[1] + 10)
@@ -1105,7 +1110,8 @@ def t_first_start(w):
 
 
 def t_first_start_next_to_an_old_version(w):
-    """The old version still runs and has the key: nothing is asked and written, and the next start is the first one."""
+    """The old version still runs and has the key: nothing is asked and written, and the next start
+    is the first one."""
     assert u.RegisterHotKey(None, 99, 0, 0xE8), "the key is free"
     try:
         w.start(None, wait=False)
@@ -1157,7 +1163,8 @@ def t_import_old_settings(w):
 
 
 def t_import_with_other_computers(w):
-    """Folders and sounds on other computers in the settings of somebody else are only used after a question."""
+    """Folders and sounds on other computers in the settings of somebody else are only used after a
+    question."""
     s = base()
     there, own = r"\\127.0.0.1\lps-none\a.wav", r"C:\own.wav"
     s["global_Settings"]["SoundLibrary"] = [there, own]
@@ -1331,7 +1338,8 @@ def t_system_and_dps(w):
     n = NAMES[1]
     with open(chat, "w", encoding="utf-16", newline="") as f:
         f.write(
-            f"\r\n  Channel Name:    Local\r\n  Listener:        {n}\r\n\r\n\ufeff[ {log()} ] EVE System > Channel changed to Local : Kino\r\n"
+            f"\r\n  Channel Name:    Local\r\n  Listener:        {n}\r\n\r\n"
+            f"\ufeff[ {log()} ] EVE System > Channel changed to Local : Kino\r\n"
         )
     with open(game, "w", newline="") as f:
         f.write(
@@ -1344,7 +1352,9 @@ def t_system_and_dps(w):
     for _ in range(4):
         with open(game, "a", newline="") as f:
             f.write(
-                f"[ {log()} ] (combat) <color=0xff00ffff><b>500</b> <color=0x77ffffff><font size=10>to</font> <b><color=0xffffffff>Test Target</b><font size=10><color=0x77ffffff> - Gun - Hits\r\n"
+                f"[ {log()} ] (combat) <color=0xff00ffff><b>500</b> "
+                f"<color=0x77ffffff><font size=10>to</font> <b><color=0xffffffff>Test Target</b>"
+                f"<font size=10><color=0x77ffffff> - Gun - Hits\r\n"
             )
         time.sleep(0.6)
     until(lambda: white(w, n, 1) > 5, "DPS", 3)
@@ -1369,7 +1379,8 @@ RANDOM = int(os.environ.get("RANDOM_SECONDS") or 25)
 
 
 def t_random_actions(w):
-    """Random use for a while; after every step the thumbnails, the border and the settings file must agree."""
+    """Random use for a while; after every step the thumbnails, the border and the settings file
+    must agree."""
     import random
 
     seed = int(os.environ.get("SEED") or time.time())
@@ -1496,7 +1507,8 @@ def t_random_actions(w):
             until(
                 lambda: agree(),
                 lambda: (
-                    f"agreement; thumbnails {sorted(w.thumbs())}, clients {sorted(w.clients)}, borders {[n for n in w.thumbs() if w.border(n)]}, front {title(fg() or 0)!r}"
+                    f"agreement; thumbnails {sorted(w.thumbs())}, clients {sorted(w.clients)}, "
+                    f"borders {[n for n in w.thumbs() if w.border(n)]}, front {title(fg() or 0)!r}"
                 ),
                 2,
             )
@@ -1515,7 +1527,9 @@ def shot(name):
                 "powershell",
                 "-NoProfile",
                 "-Command",
-                f"Add-Type -A System.Drawing; $b = New-Object Drawing.Bitmap {w}, {h}; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save('{os.path.join(d, name)}.png')",
+                f"Add-Type -A System.Drawing; $b = New-Object Drawing.Bitmap {w}, {h}; "
+                f"[Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); "
+                f"$b.Save('{os.path.join(d, name)}.png')",
             ]
         )
 
