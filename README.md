@@ -162,18 +162,20 @@ GitHub Actions runs the unit tests and the linter and builds the exe for each pu
 - **Load test** (in PowerShell): `.\tools\loadgen.ps1 -Chars 14 -Names <client names>` writes combat logs for a running preview and removes them afterwards. Meanwhile, `.\tools\monitor.ps1 -ProcId <pid>` logs CPU, memory, handles and hung or error windows.
 - **Switching test** (in PowerShell, needs AutoHotkey v2): with the EVE clients of a profile running, `.\tools\rapid.ps1 -Exes <exe>,<exe> -Labels <name>,<name> -Config <path to EVE-X-Preview.json> -PreviewProfile <profile>` clicks 60 random thumbnails at 166 ms and 100 ms intervals and measures how long until the client is in front and its border is visible.
 
-### Switching speed (2026-12-22)
+### Switching speed (early build of 2026-12-22)
+
+These numbers are from the first Rust builds, two days before 2.0.0. The fleet manager, the alerts and the sounds did not exist yet, and the program had about a quarter of the code it has now. The released versions 2.x have not been measured.
 
 Measured on 14 made-up windows, 100 switches per interval and version, no switch missed. Time from the thumbnail click, median / slowest in ms. With real game clients the times are longer, because the game itself needs time.
 
 | Version | Interval | Client in front | Border visible |
 |---|---|---|---|
 | 1.5.2 (AutoHotkey) | 166 ms | 9 / 23 | 32 / 58 |
-| 2.0.0 (Rust) | 166 ms | 11 / 19 | 26 / 47 |
+| Early Rust build | 166 ms | 11 / 19 | 26 / 47 |
 | 1.5.2 (AutoHotkey) | 100 ms | 8 / 20 | 32 / 47 |
-| 2.0.0 (Rust) | 100 ms | 10 / 20 | 25 / 38 |
+| Early Rust build | 100 ms | 10 / 20 | 25 / 38 |
 
-Switching itself is as fast as before; the border follows a little sooner. Private memory is 2.2 MB instead of 5.7 MB.
+In that build switching itself was as fast as in 1.5.2, and the border followed a little sooner. Private memory was 2.2 MB instead of 5.7 MB.
 
 ## Contributing
 
