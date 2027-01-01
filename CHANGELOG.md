@@ -4,13 +4,10 @@ All notable changes to LivePreviewSwitcher. Adding a new version at the top publ
 
 ## [Unreleased]
 
-Documentation only; the program is the same as in 2.1.0.
+The program works the same as 2.1.0.
 
-- `.gitattributes`: the original script in `legacy/upstream/` counts as third-party code, so it is left out of the language statistics on GitHub.
-- `CONTRIBUTING.md` says where the changelog line goes and that a new version section publishes a release. `SECURITY.md` names the private report form of GitHub first, for the time it is switched on.
-- README: begins with what the program does, a picture and a new section "How it works" with links to the source files. Download, all functions and the notes about older versions come after that.
-- New animation and new pictures of the fleet pages and the settings, all from version 2.1. The windows, characters and the fleet in them are made up.
-- README: the speed and memory numbers are from an early Rust build of 2026-12-22 and not from a released version 2.x. The text says so now.
+- Documentation and pictures updated for 2.1. The steps for coming from an older version are now in `docs/upgrading.md`.
+- Releases have the `LICENSE` file attached. `tools/tester3.ahk` is now `tools/switch_test.ahk`.
 
 ## [2.1.0] - 2026-12-24
 
@@ -79,7 +76,7 @@ The whole program is rewritten in Rust, with many new functions. There is one ve
 
 New:
 
-- One small exe that no longer contains AutoHotkey. Less than half the memory, and the border of the active client appears a little sooner. Switching itself takes the same time as before.
+- One small exe that no longer contains AutoHotkey. Less than half the memory, and the border of the active client appears a little sooner. Switching itself takes the same time as before. (Measured on an early build.)
 - On the first start in a folder without settings the program offers to take over the settings of an older version and opens the settings window.
 - Everything Ultimate had, plus the functions of the EVE-X-Preview by khivus: alerts with text, flashing border and sound; incoming DPS with damage types; hotkeys for the previous client, login screens, all logged-in characters and more; Quick Group; mouse actions of your choice; automatic placement; own or random names; other programs; profiles that share settings. No update check.
 - A fleet manager with everything PochvenFleetMaker does: members, kick, invite and invite back, saved groups, layouts with wings and squads to drag pilots into, history and shortcuts. The four things the shortcuts do can also be buttons on the screen, in front of the game: in a row, in a column, two by two or separate. One button takes over the logins, groups and layouts of PochvenFleetMaker, which stays as it is. The program uses the internet only for this, and only after you have logged in a character.
