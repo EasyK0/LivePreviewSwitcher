@@ -7,6 +7,7 @@ All notable changes to LivePreviewSwitcher. Adding a new version at the top publ
 Documentation only; the program is the same as in 2.1.0.
 
 - `.gitattributes`: the original script in `legacy/upstream/` counts as third-party code, so it is left out of the language statistics on GitHub.
+- `CONTRIBUTING.md` says where the changelog line goes and that a new version section publishes a release. `SECURITY.md` names the private report form of GitHub first, for the time it is switched on.
 
 ## [2.1.0] - 2026-12-24
 

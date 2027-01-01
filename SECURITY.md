@@ -18,7 +18,7 @@ A report is a security issue if a build does anything outside this list, for exa
 
 ## Reporting a problem
 
-Please don't post exploit details, log files or settings files in a public issue. Open an issue with only a short title such as "Security report" and ask for a private contact; the details can then be shared privately.
+Please don't post exploit details, log files or settings files in a public issue. If the [Security page](https://github.com/EasyK0/LivePreviewSwitcher/security) of this repository shows the button "Report a vulnerability", use it: such a report is private. If there is no button, open an issue with only a short title such as "Security report" and ask for a private contact; the details can then be shared privately.
 
 ## What is never committed
 
