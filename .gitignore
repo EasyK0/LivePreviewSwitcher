@@ -6,12 +6,11 @@ dist/
 # live user config (the program rewrites it)
 EVE-X-Preview.json*
 EVE-X-Preview-Fleet.json*
-*.json.backup*
 __pycache__/
 # raw test output
 tests/results/
 # local output of the test tools
-tools/val_*.txt
+legacy/tools/val_*.txt
 tools/loadgen_*.txt
 # working output of the switching tester
 tools/rapid_*/
