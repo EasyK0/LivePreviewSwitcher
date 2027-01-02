@@ -53,7 +53,7 @@ It uses the internet only for the fleet manager, only after you have logged in a
 
 You need Windows 10 or 11, 64-bit. Get `EVE-X-Preview.exe` from the [latest release](https://github.com/EasyK0/LivePreviewSwitcher/releases/latest), put it in a folder of its own and run it. The settings file is created next to the exe. The settings window opens at the first start; later, double-click the tray icon near the clock.
 
-The exe is not code-signed, so Windows SmartScreen may warn the first time: choose "More info", then "Run anyway". If EVE runs as administrator, start this program as administrator too; otherwise Windows keeps your hotkeys from it while a client is active.
+The exe is not code-signed, so Windows SmartScreen may warn the first time: choose "More info", then "Run anyway". Releases after 2.1.0 have a `SHA256SUMS.txt` with the checksum of the exe; `Get-FileHash EVE-X-Preview.exe` in PowerShell shows the one of your download. If EVE runs as administrator, start this program as administrator too; otherwise Windows keeps your hotkeys from it while a client is active.
 
 If you used the AutoHotkey version, the original or the EVE-X-Preview by khivus, your settings can be kept: see [Coming from an older version](docs/upgrading.md). Close the old program first, the two must not run at the same time.
 

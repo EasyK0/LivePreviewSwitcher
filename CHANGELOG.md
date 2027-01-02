@@ -7,7 +7,7 @@ All notable changes to LivePreviewSwitcher. Adding a new version at the top publ
 The program works the same as 2.1.0.
 
 - Documentation and pictures updated for 2.1. The steps for coming from an older version are now in `docs/upgrading.md`.
-- Releases have the `LICENSE` file attached. `tools/tester3.ahk` is now `tools/switch_test.ahk`.
+- Releases have the `LICENSE` file and `SHA256SUMS.txt`, the checksum of the exe, attached. `tools/tester3.ahk` is now `tools/switch_test.ahk`.
 
 ## [2.1.0] - 2026-12-24
 

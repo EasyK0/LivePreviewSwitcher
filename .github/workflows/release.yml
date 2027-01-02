@@ -1,7 +1,7 @@
 name: Release
 
 # Publishes a GitHub release (and its tag) for the newest version in CHANGELOG.md,
-# with the exe and the license attached. A version that is already released is left alone.
+# with the exe, its checksum and the license attached. A version that is already released is left alone.
 on:
   push:
     branches: [main]
@@ -44,4 +44,6 @@ jobs:
       - name: Publish the release
         if: steps.version.outputs.tag
         shell: bash
-        run: gh release create "${{ steps.version.outputs.tag }}" --target "$GITHUB_SHA" --title "${{ steps.version.outputs.tag }}" --notes-file notes.md dist/EVE-X-Preview.exe LICENSE
+        run: |
+          (cd dist && sha256sum EVE-X-Preview.exe > SHA256SUMS.txt)
+          gh release create "${{ steps.version.outputs.tag }}" --target "$GITHUB_SHA" --title "${{ steps.version.outputs.tag }}" --notes-file notes.md dist/EVE-X-Preview.exe dist/SHA256SUMS.txt LICENSE
